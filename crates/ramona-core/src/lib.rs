@@ -17,6 +17,7 @@ pub mod blitter;
 pub mod bus;
 pub mod cia;
 pub mod cpu;
+pub mod floppy;
 pub mod paula;
 
 pub use bus::{Bus, BusError, FunctionCode, InterruptAck};

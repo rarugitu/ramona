@@ -5,6 +5,9 @@ version = 4
 [[package]]
 name = "ramona-core"
 version = "0.0.0"
+dependencies = [
+ "ramona-disk",
+]
 
 [[package]]
 name = "ramona-disk"
