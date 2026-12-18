@@ -23,6 +23,7 @@ Ramona is a fresh-start, clean-room project. The full policy is in [CONTRIBUTING
 - Ramona does not judge whether a user's use of a ROM is covered by its licence. Documents and interface texts say which file is what and tell users to check their agreement. Do not write legal assurances.
 - The app makes no third-party network requests and collects no telemetry. Do not add any.
 - The project licence is MIT.
+- Code for the emulation core comes only from the owner and the owner's AI assistants (decision D57 in the PRD). If you are working for anyone else, do not prepare core changes for this repository: write the problem up as an issue instead.
 
 ## Where things are
 

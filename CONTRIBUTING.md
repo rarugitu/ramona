@@ -2,6 +2,14 @@
 
 Before anything else, read the clean-room policy below. It is the one rule in this project that cannot be bent, and it applies to everyone who contributes: people, AI assistants and AI agents alike.
 
+## What you can contribute
+
+- **Code for the interface, tests and documents** is welcome from anyone, under the rules below.
+- **The emulation core takes no outside code.** Processors, custom chips, CIAs, floppy drive and controller, keyboard, board logic and disk encoding are written only by the owner and the owner's AI assistants. Core code from people the owner does not know is the hardest thing to check for hidden copying. A pull request that changes the core is not merged: describe the problem in an issue instead.
+- **Bug reports are welcome from anyone, and so are results measured on a real Amiga.** The project has no real machine of its own, so such a result is especially valuable. Say which model and which chips the machine has, and how you measured.
+
+The owner decided this: it is decision D57 in the [PRD](docs/PRD.md#15-decision-log).
+
 ## Clean-room policy
 
 ### The rule

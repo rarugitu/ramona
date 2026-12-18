@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | **Product** | Ramona: an Amiga emulator for your web browser |
-| **Status** | Draft 1, reviewed with the owner: all assumptions are settled and one question is open (Q3) |
+| **Status** | Draft 1, reviewed with the owner: assumptions and risks have been gone through, and three questions are open (Q3, Q14, Q15) |
 | **Date** | 2026-12-18 |
 | **Owner** | Repository owner (see `.github/CODEOWNERS`) |
 | **Companion documents** | [ROM guide](rom-guide.md) · [Contributing and clean-room policy](../CONTRIBUTING.md) |
 
-This document records what Ramona is, who it is for, what version 1.0 must do and in what order it gets there. It was produced from a question-and-answer session with the owner on 2026-12-18. Every decision from that session is listed in [section 15](#15-decision-log). The assumptions made while writing it were put to the owner as well and are settled. The one open question is in [section 14](#14-assumptions-and-open-questions).
+This document records what Ramona is, who it is for, what version 1.0 must do and in what order it gets there. It was produced from a question-and-answer session with the owner on 2026-12-18. Every decision from that session is listed in [section 15](#15-decision-log). The assumptions made while writing it were put to the owner as well and are settled. The open questions are in [section 14](#14-assumptions-and-open-questions).
 
 ## Contents
 
@@ -456,9 +456,10 @@ The owner's instructions, given on 2026-12-18: *this code should be a fresh star
 3. **All emulation is our own.** Processors, custom chips, CIAs, floppy drive and controller, keyboard, board logic and disk encoding are written here. Third-party code serves only generic purposes such as compression, hashing, WebAssembly bindings, interface and testing tools.
 4. **No consulting of GPL projects.** GPL-licensed emulators and hardware re-implementations are not a source for anything in this repository: neither their source code nor their documentation, wikis, websites, issue trackers or release notes. A licence that is copyleft, mixed or unclear counts as GPL.
 5. **Where knowledge comes from.** Only from manufacturer documentation (hardware reference manuals, processor manuals, data sheets), schematics, documentation published by rights holders such as Cloanto, hardware research published in prose outside GPL projects, measurements on real machines, and the results of test programs. No emulator's source code is among these sources, whatever its licence.
-6. **Comparison.** Results are compared with real machines, with the sources in point 5, with our own tests and with how the games are remembered. GPL emulators are never run for comparison, neither by people nor by AI, not even as black boxes outside the repository. No data produced with one is used (decision D36).
+6. **Comparison.** Results are compared with the sources in point 5, with our own tests and with how the games are remembered. The owner has no real Amiga (decision D50), so measurements on real machines count when others provide them. GPL emulators are never run for comparison, neither by people nor by AI, not even as black boxes outside the repository. No data produced with one is used (decision D36).
 7. **For AI and all.** The rule binds AI assistants and agents exactly as it binds people. An assistant is never pointed at a GPL project or asked to reproduce one. It does not fetch or search such projects and does not ask for network access to them. The person who submits a change answers for it.
 8. **Recorded origin.** Hardware behaviour that is not obvious is implemented with a note of where the knowledge came from.
+9. **Who writes the core.** The emulation core takes no outside code: it is written only by the owner and the owner's AI assistants (decision D57).
 
 ### 8.3 Accuracy
 
@@ -476,6 +477,8 @@ The family list is the gate, not exactness for its own sake. Still, many titles 
 | Speed | Benchmarks of the core, tracked for every change | Public CI |
 
 Public CI never needs and never contains a copyrighted ROM or game. Whatever needs them runs on the owner's machine.
+
+No real Amiga is at hand to confirm what the test programs should show (decision D50). Their expected results are derived from manufacturer documentation and carry a note of the source. A result measured on a real machine, when someone provides one, takes precedence.
 
 ## 9. Architecture constraints
 
@@ -535,7 +538,7 @@ This section states the project's position. It is not legal advice.
 In each tier-1 browser on a Mac with Apple silicon (decision D37), with the original Kickstart for the game's machine:
 
 1. It starts from a click in the library with no further configuration.
-2. Picture and sound show no fault caused by the emulation, judged against a real machine or a recording of one.
+2. Picture and sound show no fault caused by the emulation, judged against a recording that is known to come from a real machine, or against how the game is remembered. The owner has no real Amiga (decision D50).
 3. The speed is right and the sound has no dropouts.
 4. It can be played to the full depth without a crash or hang caused by the emulation. The full depth is to the end, or one hour including every disk for games without an end.
 5. Disk swapping works, and what the game saves to disk is still there after the app is restarted.
@@ -549,7 +552,7 @@ Nothing is measured automatically, so these are checked by hand at each release.
 
 | Measure | Target |
 |---|---|
-| Family list | 100% plays correctly: A500 titles at 0.1, all titles at 1.0 |
+| Family list | 100% plays correctly: A500 titles at 0.1, all titles at 1.0. A title without a working plain disk image does not count (decision D53) |
 | Offline | With networking off: start the app, play, save, quit, start again, continue |
 | Setup | An Amiga Forever owner gets from first visit to a running game in at most 5 minutes, using only what the app tells them |
 | Ease | A family member starts a game unaided in at most three clicks after opening the app |
@@ -561,23 +564,23 @@ Nothing is measured automatically, so these are checked by hand at each release.
 
 | ID | Risk | Mitigation |
 |---|---|---|
-| R1 | **Writing our own core is the largest possible effort**, and AGA with the 68EC020 is the hardest part. The project could stall before 1.0. | A500 first, with public previews that are already useful. The family list defines "done", not general compatibility. Exact timing and state saving from the start. Tests before features. A core written from scratch is a sustained effort, not a weekend project, and the plan treats it as one. |
-| R2 | **The clean-room rule slows problem solving**, because the usual shortcut, looking at how an existing emulator does it, is closed. AI assistants add a contamination risk of their own. | The policy is published and binds people and AI alike. Knowledge sources are recorded. Real hardware, recordings of it and our own test programs are the reference for comparison. GPL emulators are not run for comparison (decision D36). CI rejects dependencies with the wrong licence. |
+| R1 | **Writing our own core is the largest possible effort**, and AGA with the 68EC020 is the hardest part. The project could stall before 1.0. | A500 first, with public previews that are already useful. The family list defines "done", not general compatibility. Exact timing and state saving from the start. Tests before features. A core written from scratch is a sustained effort, not a weekend project, and the plan treats it as one. If the Amiga 1200 work drags on, 1.0 still means both machines, and the Amiga 500 releases stay available in the meantime (decision D49). |
+| R2 | **The clean-room rule slows problem solving**, because the usual shortcut, looking at how an existing emulator does it, is closed. AI assistants add a contamination risk of their own. No real Amiga is at hand to confirm results (decision D50). | The policy is published and binds people and AI alike. Knowledge sources are recorded. The references are manufacturer documentation, our own test programs, recordings known to come from real machines, and results that others measure on real Amigas. Whether to get or borrow a machine is open (question Q15). GPL emulators are not run for comparison (decision D36). CI rejects dependencies with the wrong licence. |
 | R3 | **The browser clears the app's storage.** Safari removes a site's stored data after seven days of Safari use in which the user has not interacted with that site; web apps added to the Dock or Home Screen are counted separately. WebKit also documents that an app added to the Dock starts without the data that the site stored in a Safari tab. The user would lose the stored app, ROMs, games and saves. | Ask for persistent storage and show the answer honestly (DATA-1). Recommend installation, strongly in Safari (DATA-7). Export of saves (DATA-4) and reminders (DATA-9). Detect loss and explain recovery (DATA-10). Measure the real behaviour on the owner's Mac with a test page built in M0, then choose how Ramona handles Safari (question Q3, decision D33). |
-| R4 | **Speed.** Exact emulation of the A1200 in WebAssembly might not reach full speed in Safari, or might leave no headroom for an iPad. | Benchmarks in CI from M1. Headroom targets in section 7.2. Stock machines only (C7). |
-| R5 | **Uneven motion.** The machines produce 50 pictures per second and most Mac screens show 60, so smooth scrolling can stutter slightly. | Accept and document it for 1.0. Keep sound free of dropouts as the priority. Look at smoothing options with the CRT milestone. |
+| R4 | **Speed.** Exact emulation of the A1200 in WebAssembly might not reach full speed in Safari, or might leave no headroom for an iPad. | Benchmarks in CI from M1. Headroom targets in section 7.2. Stock machines only (C7). If exactness and full speed collide on the Amiga 1200, the owner chooses with the benchmark numbers in hand (question Q14, decision D51). |
+| R5 | **Uneven motion.** The machines produce 50 pictures per second and most Mac screens show 60, so smooth scrolling can stutter slightly. | Accepted for 1.0 and explained in the help (decision D52). Keep sound free of dropouts as the priority. Look at smoothing options with the CRT milestone. |
 | R6 | **Setup puts visitors off**, since nothing runs without a ROM. | This is an accepted consequence of the own-ROMs decision. The setup screen and ROM guide carry the load. The free AROS ROM gives a visitor a way to start without buying anything, though they have to fetch it themselves (ROM-14). A demo that runs without a ROM is not planned (decision D34). |
-| R7 | **Plain disk images have limits.** Many original disks used formats that an ADF cannot hold, and images from other sources vary in quality. Some titles on a user's list may not be runnable in 1.0. | Say so in the help and in the import report. Check the owner's images for the family list early, in M2. IPF support is an optional milestone. |
-| R8 | **Legal exposure**: trademark complaints, for example over the use of the Amiga name; blame for what users import; or use of Amiga Forever's ROMs beyond what its licence allows. | Ship nothing copyrighted and link to nothing unlicensed. Use the Amiga name only in plain descriptions, with no slogan and no logos (decision D27), and state clearly that the project is not affiliated (DOC-1). Leave the lawfulness of a use to the user and say so (section 10, decision D24). Do not decode encoded ROMs (decision D26). Be ready to change the product name. |
+| R7 | **Plain disk images have limits.** Many original disks used formats that an ADF cannot hold, and images from other sources vary in quality. Some titles on a user's list may not be runnable in 1.0. | Say so in the help and in the import report. Check the owner's images for the family list early, in M2. IPF support is an optional milestone. A family title without a working plain image stays on the list, marked as waiting for a better format, and does not block a release (decision D53). |
+| R8 | **Legal exposure**: trademark complaints, for example over the use of the Amiga name; blame for what users import; or use of Amiga Forever's ROMs beyond what its licence allows. | Ship nothing copyrighted and link to nothing unlicensed. Use the Amiga name only in plain descriptions, with no slogan and no logos (decision D27), and state clearly that the project is not affiliated (DOC-1). Leave the lawfulness of a use to the user and say so (section 10, decision D24). Do not decode encoded ROMs (decision D26). Be ready to change the product name. No legal check is a condition for a release; advice is taken if a rights holder objects (decision D54). |
 | R9 | **Limits of GitHub Pages**: no response headers and short caching rules chosen by the host. | Requirement OFF-5 and constraint A2: the build must not depend on the host. |
-| R10 | **The address is the key to the data.** Everything a user stores is tied to `https://ramona.pieszy.dev`. If the address changes, the data stays behind. If the domain lapsed and someone else registered it, their pages could read what users stored. | Treat the address as permanent and keep the domain renewed. Export of saves, and later of the whole library, gives users a way out. A planned move would be announced in the app well ahead. |
-| R11 | **Save states break between versions** while the core changes quickly. | Version numbers in every state (C5). Best effort with honest messages during 0.x, a firm promise from 1.0 (SAVE-5). In-game saves as the long-lived form (SAVE-6). |
-| R12 | **One maintainer.** Progress depends on one person's time. | Strict scope: the family list. Written decisions and policies so that others, and AI assistants, can help safely. |
+| R10 | **The address is the key to the data.** Everything a user stores is tied to `https://ramona.pieszy.dev`. If the address changes, the data stays behind. If the domain lapsed and someone else registered it, their pages could read what users stored. | The address is permanent, and the owner keeps the domain renewed, ideally automatically (decision D55). Export of saves, and later of the whole library, gives users a way out. A planned move would be announced in the app well ahead. |
+| R11 | **Save states break between versions** while the core changes quickly. | Version numbers in every state (C5). Best effort with honest messages during 0.x, a firm promise from 1.0 (SAVE-5, decision D56). In-game saves as the long-lived form (SAVE-6). |
+| R12 | **One maintainer.** Progress depends on one person's time. | Strict scope: the family list. Written decisions and policies so that others, and AI assistants, can help safely. Outside code is accepted for everything except the emulation core; reports and results measured on real Amigas are welcome from anyone (decision D57). |
 | R13 | **Keyboard conflicts.** The browser and macOS keep some keys for themselves. | Substitutes for every such key (IN-2). |
 
 ## 13. Family must-play list
 
-The owner asked for a starter list and kept it as it is (decision D28). These twenty well-known titles are the release gate: the A500 titles for 0.1, and all titles for 1.0.
+The owner asked for a starter list and kept it as it is (decision D28). These twenty well-known titles are the release gate: the A500 titles for 0.1, and all titles for 1.0. A title for which no working plain disk image exists stays on the list, marked as waiting for a better disk format, and does not block a release (decision D53).
 
 Each title needs disk images that the owner has the right to use, in plain ADF form (see risk R7). The "Machine" and "Controls" columns are to be checked against the actual images.
 
@@ -631,6 +634,8 @@ None are left to confirm. The assumptions made while this document was written w
 | ID | Question | Needed by |
 |---|---|---|
 | Q3 | How should Ramona handle Safari's storage rules? The choice is made after a two-week test on the owner's Mac (decision D33). The test shows whether a normal tab is granted persistent storage, whether its data survives seven days of Safari use without a visit, and whether an app in the Dock keeps its data. The candidates are: ask for the Dock before the first import, warn only, or require the Dock. | M1 |
+| Q14 | If exact emulation of the Amiga 1200 does not reach full speed, which gives way: speed or exactness? The owner chooses when the first Amiga 1200 benchmarks exist (decision D51). | M3 |
+| Q15 | Should a real Amiga be bought or borrowed to confirm the results of test programs? The owner has none (decision D50). | M2 |
 
 Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, Q9 by D34, Q10 by D35, Q11 by D36, and Q12 by D24.
 
@@ -688,6 +693,15 @@ All decisions were made by the owner on 2026-12-18.
 | D46 | Depth of game testing | To the end once, then short checks. Each title is played to the end, or for one hour, once, in one browser, before the first release that includes it. Later releases recheck each title for about 15 minutes in each browser. Settles A11. |
 | D47 | Kickstart for the Amiga 1200 | 3.1 is the default and 3.0 is accepted. Settles A12. |
 | D48 | Product name | Ramona stays. The precaution of being ready to change it remains (risk R8). Settles A13. |
+| D49 | Size of the job | The plan stays: 1.0 means both machines, however long it takes. The Amiga 500 releases stay available in the meantime. Response to risk R1. |
+| D50 | Real Amiga | The owner has no real Amiga. Correctness rests on manufacturer documentation, our own test programs and how the games behave. Whether to get or borrow a machine is decided later (Q15). Response to risk R2. |
+| D51 | Speed against exactness | Decide with numbers. No rule is set now: when the first Amiga 1200 benchmarks exist, the owner chooses. Opens Q14. Response to risk R4. |
+| D52 | Uneven motion | Accepted for 1.0 and explained in the help. Speed and sound stay exact. Response to risk R5. |
+| D53 | Titles without a working plain image | Such a title stops being a gate: it stays on the family list, marked as waiting for a better disk format after 1.0, and does not block a release. Nothing is added to the list. Response to risk R7. |
+| D54 | Legal check | The owner left this to the assistant, and neither is a lawyer. No legal check is made a condition for a release. The risk is accepted with the mitigations of risk R8, and advice is taken if a rights holder objects. This is a judgement about risk, not legal advice, and the owner can change it at any time. |
+| D55 | Permanent address | `ramona.pieszy.dev` is permanent. The owner keeps the domain renewed for as long as Ramona is public. Response to risk R10. |
+| D56 | Save states in the previews | Best effort in 0.x, as planned: a save state may be lost after an update, and the app says so and never loads a state wrongly. The firm promise starts with 1.0. Response to risk R11. |
+| D57 | Outside contributions | Not the emulation core. Outside code is welcome for the interface, tests and documents. The core is written only by the owner and the owner's AI assistants. Bug reports and results measured on real Amigas are welcome from anyone. Response to risk R12. |
 
 ## 16. Glossary
 
