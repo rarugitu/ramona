@@ -1,0 +1,14 @@
+/target
+node_modules/
+/web/dist
+/web/test-results
+/web/playwright-report
+# Copyrighted Amiga material never enters the repository (see CONTRIBUTING.md).
+*.rom
+*.adf
+*.adz
+*.dms
+*.ipf
+*.hdf
+*.rp9
+rom.key

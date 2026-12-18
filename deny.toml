@@ -1,0 +1,20 @@
+# Licence gate for Rust dependencies. The clean-room policy in CONTRIBUTING.md
+# allows permissive licences only: anything not listed here fails the build,
+# which keeps GPL, LGPL and AGPL code out.
+[graph]
+all-features = true
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0"]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[advisories]
+yanked = "deny"

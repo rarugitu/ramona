@@ -1,0 +1,16 @@
+[package]
+name = "ramona-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ramona-rom = { path = "../ramona-rom" }
+
+[lints]
+workspace = true

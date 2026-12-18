@@ -1,0 +1,11 @@
+//! The Ramona emulation core.
+//!
+//! Everything in this crate is written from scratch for this project, under the
+//! clean-room policy in `CONTRIBUTING.md`. Hardware behaviour is derived only
+//! from the allowed sources (manufacturer manuals and data sheets, schematics,
+//! published prose research outside GPL projects, measurements on real
+//! machines, results of our own test programs), and behaviour that is not
+//! obvious carries a note of its source.
+//!
+//! The core has no dependency on a browser or an operating system: it is plain
+//! computation, so that it runs natively under `cargo test` and in WebAssembly.
