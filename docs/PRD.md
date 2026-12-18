@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Product** | Ramona, "Amiga on the Go" |
+| **Product** | Ramona: an Amiga emulator for your web browser |
 | **Status** | Draft 1 |
 | **Date** | 2026-12-18 |
 | **Owner** | Repository owner (see `.github/CODEOWNERS`) |
@@ -24,7 +24,7 @@ This document records what Ramona is, who it is for, what version 1.0 must do an
 10. [Content and legal](#10-content-and-legal)
 11. [Definition of done and success measures](#11-definition-of-done-and-success-measures)
 12. [Risks](#12-risks)
-13. [Family must-play list (draft)](#13-family-must-play-list-draft)
+13. [Family must-play list](#13-family-must-play-list)
 14. [Assumptions and open questions](#14-assumptions-and-open-questions)
 15. [Decision log](#15-decision-log)
 16. [Glossary](#16-glossary)
@@ -32,7 +32,7 @@ This document records what Ramona is, who it is for, what version 1.0 must do an
 
 ## 1. Summary
 
-Ramona is a Commodore Amiga emulator that runs entirely in a web browser. It exists so that the owner, the owner's family and anyone else with their own Amiga software can open a web address and play classic Amiga games: on a Mac first, on an iPad later.
+Ramona is an Amiga emulator that runs entirely in a web browser. It exists so that the owner, the owner's family and anyone else with their own Amiga software can open a web address and play classic Amiga games: on a Mac first, on an iPad later.
 
 Three properties define the product:
 
@@ -97,6 +97,7 @@ After 1.0, as optional milestones (see [section 5.3](#53-after-10-optional-miles
 - Disk formats that preserve copy protection, such as IPF.
 - Local two-player, CRT shaders, audio tuning controls, drive sounds.
 - The iPad as a supported, tested platform, with touch controls.
+- A Polish interface.
 - Backup and transfer of the whole library.
 - Demoscene, Workbench and development use as explicit targets. They may work incidentally before then.
 - Other machines (A600, A2000, A3000, A4000, CD32, CDTV), accelerators, faster CPUs, graphics cards, networking, MIDI, printers.
@@ -171,15 +172,16 @@ Until 0.1 the public address serves a short project page. From 0.1 it serves the
 The owner's instruction is that everything beyond playing classic games goes into optional milestones. The order below is a proposal (assumption A8).
 
 1. **Hard-disk games.** Hard-disk emulation, WHDLoad packages and import of Amiga Forever RP9 packages. The owner named these as the first things after 1.0.
-2. **iPad.** Touch controls (on-screen joystick and keyboard), Home Screen installation flow, iPadOS Safari as a release-gating platform.
-3. **Local two-player.** Second joystick or gamepad, second mouse.
-4. **CRT look and sound.** Scanline and CRT shader, audio filter and stereo-separation controls, drive sounds.
-5. **Full backup and transfer.** One file with the whole library (ROMs, games, saves, settings) for moving to another device.
-6. **More disk formats.** IPF and other preservation formats for original disks with copy protection.
-7. **Demoscene and music.** Accuracy work driven by demos; module playback.
-8. **Workbench and applications.** Hard-disk images, exchanging files with the host.
-9. **Development tools.** Run an executable directly, debugger, serial log.
-10. **More machines.** A600, CD32 and others.
+2. **Polish interface.** The interface in Polish, with a setting to switch language. The owner wants it after 1.0 (decision D32). It is small and does not depend on the other milestones.
+3. **iPad.** Touch controls (on-screen joystick and keyboard), Home Screen installation flow, iPadOS Safari as a release-gating platform.
+4. **Local two-player.** Second joystick or gamepad, second mouse.
+5. **CRT look and sound.** Scanline and CRT shader, audio filter and stereo-separation controls, drive sounds.
+6. **Full backup and transfer.** One file with the whole library (ROMs, games, saves, settings) for moving to another device.
+7. **More disk formats.** IPF and other preservation formats for original disks with copy protection.
+8. **Demoscene and music.** Accuracy work driven by demos; module playback.
+9. **Workbench and applications.** Hard-disk images, exchanging files with the host.
+10. **Development tools.** Run an executable directly, debugger, serial log.
+11. **More machines.** A600, CD32 and others.
 
 ## 6. Functional requirements
 
@@ -209,19 +211,18 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 | ID | Requirement | Priority | By |
 |---|---|---|---|
 | ROM-1 | The app ships with no ROM. Until a usable ROM is present it explains what a Kickstart ROM is, that it is copyrighted and has to be the user's own, and where one can come from (Amiga Forever, reading it out of a real machine, or the free AROS ROM as a substitute). It says that Ramona does not judge whether a given use of a ROM is covered by its licence, and that this is for the user to check, for example in the Amiga Forever licence agreement. It never links to unlicensed downloads. | Must | 0.1 |
-| ROM-2 | ROMs are imported with a file picker (several files at once) or by dragging files or whole folders onto the app. The user can drop an entire Amiga Forever `rom` folder: the app examines everything, keeps what it recognises and reports what it left out. | Must | 0.1 |
-| ROM-3 | ROMs are identified by their content (a checksum compared with a built-in table of known Kickstart images), never by file name. Each recognised ROM is shown with a plain name such as "Kickstart 1.3 (34.5) for Amiga 500". | Must | 0.1 |
-| ROM-4 | Encoded ROM files as shipped with some Amiga Forever versions are supported: the app decodes them on the device using the user's `rom.key` file. If an encoded ROM arrives without the key, the app says exactly that and names the file to add. The decoding method is derived from Cloanto's published description of the format and checked with the owner's own files. | Must | 0.1 |
+| ROM-2 | ROMs are imported with a file picker (several files at once) or by dragging files or whole folders onto the app. The user can drop an entire Amiga Forever `rom` folder: the app examines everything, keeps what it recognises and reports what it left out. Encoded ROM files are not used: the app does not decode them, and the report says which files are encoded. | Must | 0.1 |
+| ROM-3 | ROMs are identified by their content: the SHA-1 checksum of the file is compared with a built-in table of known Kickstart images. The file name and the Amiga Forever edition play no part. Each recognised ROM is shown with a plain name such as "Kickstart 1.3 (34.5) for Amiga 500". | Must | 0.1 |
 | ROM-5 | A ROM status screen lists every machine preset with the Kickstart it needs and whether that is present. For a missing ROM it gives the exact Amiga Forever file name and the folder to look in. | Must | 0.1 |
 | ROM-6 | The built-in table covers every ROM in the "which goes with which" table of the ROM guide, including the variants distributed with Amiga Forever. | Must | 0.1 for A500 ROMs, 1.0 for A1200 ROMs |
 | ROM-7 | Starting a game whose machine lacks a ROM leads to the ROM status screen with the missing item highlighted, never to a black screen. | Must | 0.1 |
 | ROM-8 | Imported ROMs are kept only in the browser's local storage, can be listed and deleted, and are never part of any export. | Must | 0.1 |
 | ROM-9 | The ROM guide is readable inside the app without a network and stays in step with the built-in table. | Must | 0.1 |
 | ROM-10 | A different Kickstart can be chosen per game from the imported ROMs, for example Kickstart 1.2 for an early title. | Should | 0.x |
-| ROM-11 | Any other ROM may be used at the user's own discretion. A file that looks like a ROM but is not in the table is reported as unrecognised, with its size and checksum, and can still be chosen from the machine view. | Must | 0.x |
+| ROM-11 | Any other ROM may be used at the user's own discretion. A file that looks like a ROM but is not in the table is reported as unrecognised, with its size and SHA-1 checksum, and can still be chosen from the machine view. | Must | 0.x |
 | ROM-12 | Common faulty images are detected and explained: wrong size, swapped bytes, the same data repeated. | Could | 1.0 |
 | ROM-13 | A small self-test image written for this project shows a picture and plays a sound, so that a first-time visitor can see the emulator work before owning a Kickstart. It also serves the automated tests. | Could | 0.x |
-| ROM-14 | An AROS ROM that the user imports is recognised from its content and shown by name. It comes as two files, a main ROM and an extension ROM, and the app keeps them together. The user can choose it for a machine at their own discretion. It is never bundled with the app. No compatibility is promised for it: games are tested with the original Kickstarts. | Must | 1.0 |
+| ROM-14 | An AROS ROM that the user imports is recognised from its content and shown by name. It comes as two files, a main ROM and an extension ROM, and the app keeps them together. The user can choose it for a machine at their own discretion. It is never bundled with the app. No compatibility is promised for it: games are tested with the original Kickstarts, and the AROS manual asks for a larger machine than the standard presets. | Must | 1.0 |
 
 ### 6.4 Games: import and library
 
@@ -373,7 +374,7 @@ The owner chose "protect and export saves": ask for persistent storage, show a c
 | **3: best effort** | Other Chromium browsers; Chrome and Edge on Windows, Linux and ChromeOS; Firefox; Android tablets | Built on web standards, so expected to work; problems are fixed when cheap |
 | **Unsupported** | Phones | Not blocked, not designed for |
 
-The reference hardware is to be named by the owner (question Q2). The working assumption is any Mac with Apple silicon.
+No particular Mac is named as the reference device: the app runs in the browser, and the browsers are what tier 1 names (decision D29). Hardware matters in one respect only, which is speed. The targets in section 7.2 assume a Mac with Apple silicon (assumption A1). On an older Mac the app works the same, but may not hold full speed.
 
 **iPad readiness rules.** These apply to all work for 1.0:
 
@@ -386,7 +387,7 @@ The reference hardware is to be named by the owner (question Q2). The working as
 
 ### 7.2 Performance
 
-These are first targets, to be checked at M2 and revised (assumption A10). All apply to the reference Mac.
+These are first targets, to be checked at M2 and revised (assumption A10). All apply to a Mac with Apple silicon (assumption A1).
 
 | Aspect | Target |
 |---|---|
@@ -421,7 +422,7 @@ These are first targets, to be checked at M2 and revised (assumption A10). All a
 - The shell can be operated by keyboard alone, shows where the focus is, labels its controls for screen readers, keeps adequate contrast and honours the system's reduced-motion setting. The emulated screen is a picture and is not accessible to assistive technology.
 - Every control assignment can be changed (IN-7), which also serves players who cannot use the defaults.
 - Help notes that old games can contain flashing images.
-- The interface is in English for 1.0 (assumption A3). Interface texts are kept apart from code so that translations can be added.
+- The interface is in English for 1.0. A Polish interface is wanted after 1.0 (decision D32, section 5.3). Interface texts are kept apart from code from the start, so that a language can be added by translating them.
 
 ### 7.6 Diagnostics
 
@@ -515,10 +516,10 @@ This section states the project's position. It is not legal advice.
 - **Kickstart ROMs and Workbench.** They are copyrighted and may be distributed only under licence. Rights are held by several parties, among them Amiga Corporation, Cloanto and Hyperion Entertainment. Ramona ships none of this and works with what the user owns. The route it recommends is Amiga Forever.
 - **Amiga Forever's licence.** Cloanto states that use of its ROM and operating system files outside Amiga Forever is subject to the applicable licence, and describes its licence agreement as allowing emulation use on two systems where the software is installed. Ramona does not judge whether a given use is covered. The setup screen and the ROM guide tell users to check their agreement (decision D24).
 - **AROS.** The AROS ROM is published by the AROS project under the AROS Public License. Ramona recognises it when a user imports it and never bundles it (decision D25), so the licence's conditions for passing the ROM on do not arise for this project.
-- **Documentation only.** What Ramona adds is documentation of which file is what, in Amiga Forever and in AROS. It is written in the project's own words from facts that the rights holders publish themselves, and it names its sources. Ramona distributes no ROM and links to no unlicensed copy.
+- **Documentation only.** What Ramona adds is documentation of which file is what, in Amiga Forever and in AROS. It is written in the project's own words from facts that the rights holders publish themselves, and it names its sources. Ramona distributes no ROM, decodes no encoded ROM and links to no unlicensed copy.
 - **Games.** They are copyrighted unless their owners have released them. "Abandonware" is not a licence. Ramona ships none, hosts none and links to none.
 - **User responsibility.** Users may import only files they have the right to use. Any ROM may be used at the user's own discretion, and whether a use is lawful is for the user to consult or decide. The first-run text and the help say so.
-- **Trademarks.** The names Amiga, Kickstart, Workbench and Amiga Forever are used only to say what the software emulates and which products it works with. Cloanto's legal notes name Amiga Corporation as the owner of the first three and Cloanto Corporation as the owner of the last. No logos or artwork are used. The product is called Ramona. See risk R8 for the tagline.
+- **Trademarks.** The names Amiga, Kickstart, Workbench and Amiga Forever are used only to say what the software emulates and which products it works with. Cloanto's legal notes name Amiga Corporation as the owner of the first three and Cloanto Corporation as the owner of the last. No logos or artwork are used. The product is called Ramona and is described as "An Amiga emulator for your web browser." The Amiga name appears only in plain descriptions like this one, never in a slogan, logo, domain or icon (decision D27). See risk R8.
 - **Project licence.** MIT, with third-party notices shipped in the app.
 - **Clean room.** As in section 8.2.
 
@@ -526,7 +527,7 @@ This section states the project's position. It is not legal advice.
 
 ### 11.1 When a game "plays correctly"
 
-In each tier-1 browser on the reference Mac, with the original Kickstart for the game's machine:
+In each tier-1 browser on a Mac with Apple silicon (assumption A1), with the original Kickstart for the game's machine:
 
 1. It starts from a click in the library with no further configuration.
 2. Picture and sound show no fault caused by the emulation, judged against a real machine or a recording of one.
@@ -560,18 +561,18 @@ Nothing is measured automatically, so these are checked by hand at each release.
 | R5 | **Uneven motion.** The machines produce 50 pictures per second and most Mac screens show 60, so smooth scrolling can stutter slightly. | Accept and document it for 1.0. Keep sound free of dropouts as the priority. Look at smoothing options with the CRT milestone. |
 | R6 | **Setup puts visitors off**, since nothing runs without a ROM. | This is an accepted consequence of the own-ROMs decision. The setup screen and ROM guide carry the load. The free AROS ROM gives a visitor a way to start without buying anything, though they have to fetch it themselves (ROM-14). The self-test image (ROM-13) would let visitors see something at once. |
 | R7 | **Plain disk images have limits.** Many original disks used formats that an ADF cannot hold, and images from other sources vary in quality. Some titles on a user's list may not be runnable in 1.0. | Say so in the help and in the import report. Check the owner's images for the family list early, in M2. IPF support is an optional milestone. |
-| R8 | **Legal exposure**: trademark complaints about the tagline "Amiga on the Go", blame for what users import, use of Amiga Forever's ROMs beyond what its licence allows, or the decoding of encoded ROMs being read as getting around a protection measure. | Ship nothing copyrighted and link to nothing unlicensed. Descriptive use of the names only, no logos, a clear statement of non-affiliation (DOC-1). Leave the lawfulness of a use to the user and say so (section 10, decision D24). Decide whether to decode at all (question Q13). Be ready to change the tagline. |
+| R8 | **Legal exposure**: trademark complaints, for example over the use of the Amiga name; blame for what users import; or use of Amiga Forever's ROMs beyond what its licence allows. | Ship nothing copyrighted and link to nothing unlicensed. Use the Amiga name only in plain descriptions, with no slogan and no logos (decision D27), and state clearly that the project is not affiliated (DOC-1). Leave the lawfulness of a use to the user and say so (section 10, decision D24). Do not decode encoded ROMs (decision D26). Be ready to change the product name. |
 | R9 | **Limits of GitHub Pages**: no response headers and short caching rules chosen by the host. | Requirement OFF-5 and constraint A2: the build must not depend on the host. |
 | R10 | **The address is the key to the data.** Everything a user stores is tied to `https://ramona.pieszy.dev`. If the address changes, the data stays behind. If the domain lapsed and someone else registered it, their pages could read what users stored. | Treat the address as permanent and keep the domain renewed. Export of saves, and later of the whole library, gives users a way out. A planned move would be announced in the app well ahead. |
 | R11 | **Save states break between versions** while the core changes quickly. | Version numbers in every state (C5). Best effort with honest messages during 0.x, a firm promise from 1.0 (SAVE-5). In-game saves as the long-lived form (SAVE-6). |
 | R12 | **One maintainer.** Progress depends on one person's time. | Strict scope: the family list. Written decisions and policies so that others, and AI assistants, can help safely. |
 | R13 | **Keyboard conflicts.** The browser and macOS keep some keys for themselves. | Substitutes for every such key (IN-2). |
 
-## 13. Family must-play list (draft)
+## 13. Family must-play list
 
-The owner asked for a starter list. This is a draft of twenty well-known titles for the owner to edit: remove, add, replace. The final list is the release gate for 0.1 (A500 titles) and 1.0 (all titles).
+The owner asked for a starter list and kept it as it is (decision D28). These twenty well-known titles are the release gate: the A500 titles for 0.1, and all titles for 1.0.
 
-Each title needs disk images that the owner has the right to use, in plain ADF form (see risk R7). The "Machine" and "Controls" columns are to be confirmed against the owner's actual images.
+Each title needs disk images that the owner has the right to use, in plain ADF form (see risk R7). The "Machine" and "Controls" columns are to be checked against the actual images.
 
 | # | Title | Machine | Controls | Why it is a useful test |
 |---|---|---|---|---|
@@ -604,9 +605,8 @@ These were not put to the owner. Each is a default chosen to keep the document c
 
 | ID | Assumption |
 |---|---|
-| A1 | The reference Mac is any Mac with Apple silicon. |
+| A1 | The speed targets assume a Mac with Apple silicon. No particular model is named (decision D29). |
 | A2 | "Nothing reported" includes crash and error reports: there is no telemetry of any kind. |
-| A3 | The interface is English only in 1.0. |
 | A4 | There is one shared library per browser: no profiles and no child mode. |
 | A5 | The Amiga 500 Plus preset (MACH-3) is a Should for 0.x. |
 | A6 | DMS import (LIB-14) is a Should for 1.0. |
@@ -616,25 +616,20 @@ These were not put to the owner. Each is a default chosen to keep the document c
 | A10 | The performance and size targets in sections 6.10 and 7.2 are first guesses. |
 | A11 | The default depth for "plays correctly" is to the end, or one hour for games without an end. |
 | A12 | Kickstart 3.1 is the default for the Amiga 1200 preset, and 3.0 is accepted. |
-| A13 | The product is named Ramona with the tagline "Amiga on the Go", taken from the repository description. |
+| A13 | The product is named Ramona, after the repository. |
+
+Settled: A3 by decision D32.
 
 ### 14.2 Open questions
 
 | ID | Question | Needed by |
 |---|---|---|
-| Q1 | What is the final family must-play list? | M2 |
-| Q2 | Which Macs, and later which iPads, are the reference devices? | M1 |
 | Q3 | How does Safari really treat the app's storage: in a normal tab once persistent storage is granted, and when added to the Dock? The wording of the storage status depends on the answer. | M0 |
-| Q4 | What exactly is in the owner's Amiga Forever installation: edition and version, whether the ROMs are encoded, the file list and checksums? The ROM table is finalised from this. | M0 |
-| Q5 | Should `.rp9` files be accepted as plain archives for the disk images inside them before real RP9 support exists? It is a cheap convenience, but the owner placed RP9 after 1.0. | 0.x |
-| Q6 | Is a Polish interface wanted, and when? | 0.x |
-| Q7 | Is the owner comfortable with a tagline that contains the word "Amiga"? | 0.1 |
 | Q9 | Is the self-test image (ROM-13) worth building? | 0.x |
 | Q10 | Does any family title need a second fire button or two players before the respective milestones? | M2 |
 | Q11 | May GPL-licensed emulators be run, outside the repository, as black boxes to compare pictures, sound and test results? The same answer decides whether test data produced with such an emulator may be used. Until the owner decides, the answer is no. | M1 |
-| Q13 | Should Ramona decode encoded Amiga Forever ROMs at all (ROM-4)? Cloanto writes that the encoding was added at the request of the licensors and to align with legal expectations around anti-circumvention. Decoding is the one place where Ramona would act on a protection measure itself, instead of documenting files. According to Cloanto, the ROMs of the Plus Edition are not encoded. | 0.1 |
 
-Closed: Q8 by decision D25, and Q12 by decision D24.
+Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, and Q12 by D24.
 
 ## 15. Decision log
 
@@ -667,6 +662,13 @@ All decisions were made by the owner on 2026-12-18.
 | D23 | GPL projects are not consulted | "No GPL may be consulted for coding." It extends D20 and D22: the documentation, wikis and websites of GPL projects are off limits, not only their source code. |
 | D24 | Lawful use of ROMs | Ramona does not judge whether a given use is covered. The setup screen and the ROM guide tell users to check their agreement. Whether a use is lawful is for the user to consult or decide. Ramona only documents which file is what, in Amiga Forever and in AROS. Closes Q12. |
 | D25 | AROS and other ROMs | An AROS ROM is recognised when a user imports it, and is never bundled. Any other ROM may be used at the user's own discretion. Closes Q8. |
+| D26 | Encoded ROMs | No encoded ROMs. Ramona does not decode encoded ROM files and does not use them. |
+| D27 | Product description | "An Amiga emulator for your web browser." There is no tagline that contains the Amiga name, and the word Commodore is not used to describe the product. Closes Q7. |
+| D28 | Must-play list is final | The suggested list in section 13 stays as it is. Nothing is added. Closes Q1. |
+| D29 | Reference devices | No particular Mac is named as the reference device: the app runs in the browser. Closes Q2. |
+| D30 | The owner's Amiga Forever installation | It is not needed, and the edition does not matter. Users go by file name and checksum, which the ROM guide gives. Encoded ROMs are not supported in any case (D26). Closes Q4. |
+| D31 | RP9 | Everything about RP9 comes after 1.0. `.rp9` files are not accepted before then, not even as plain archives. Closes Q5. |
+| D32 | Polish interface | Wanted after 1.0. The interface is in English until then. Closes Q6. |
 
 ## 16. Glossary
 
@@ -701,11 +703,14 @@ ROMs and Amiga Forever:
 - [Amiga Forever: use of the ROM and operating system files it provides](https://www.amigaforever.com/kb/13-145)
 - [Amiga Forever: where ROM files are stored](https://www.amigaforever.com/kb/15-110)
 - [Amiga Forever: structure and names of its files](https://www.amigaforever.com/kb/15-101)
-- [Amiga Forever: encoded ROMs and `rom.key`](https://www.amigaforever.com/kb/16-128)
+- [Amiga Forever: encoded ROMs](https://www.amigaforever.com/kb/16-128)
 - [Amiga Forever: model-specific ROM differences](https://www.amigaforever.com/kb/15-127)
+- [Amiga Forever: WHDLoad support, with the ROM file name for each Kickstart](https://www.amigaforever.com/kb/15-120)
 - [RetroPlatform: RP9 format](https://www.retroplatform.com/kb/15-122)
 - [WHDLoad: requirements, with Amiga Forever's ROM file names](https://www.whdload.de/docs/en/need.html)
 - [Cloanto: legal notes, with trademark owners](https://www.amigaforever.com/legal/)
+- [AROS: download page](https://aros.sourceforge.io/download.html) and [licence](https://aros.sourceforge.io/license.html)
+- [AROS manual on Wikibooks: 68k support](https://en.wikibooks.org/wiki/Aros/Platforms/68k_support)
 - [Wikipedia: AROS Research Operating System](https://en.wikipedia.org/wiki/AROS_Research_Operating_System)
 - [Wikipedia: AROS Public License](https://en.wikipedia.org/wiki/AROS_Public_License)
 

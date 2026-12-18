@@ -2,7 +2,7 @@
 
 Which Kickstart ROM Ramona needs for which machine, where those files are in Amiga Forever, what the AROS ROM is, and what to do when a file is not recognised.
 
-> **Ramona is not built yet.** This guide describes ROM setup as specified in the [product requirements](PRD.md), so that the files can be prepared and the app built to match. Points still to be checked against a real Amiga Forever installation are listed under [Verification status](#verification-status).
+> **Ramona is not built yet.** This guide describes ROM setup as specified in the [product requirements](PRD.md), so that the files can be prepared and the app built to match. Points that are not confirmed are listed under [Verification status](#verification-status).
 
 Ramona ships no ROM. Kickstart ROMs are copyrighted, so you supply your own: from [Amiga Forever](https://www.amigaforever.com/), or read out of an Amiga you own. The free [AROS ROM](#aros-rom) can stand in for a Kickstart. Ramona never sends your files anywhere; they stay in your browser's storage on your device.
 
@@ -14,11 +14,10 @@ Ramona ships no ROM. Kickstart ROMs are copyrighted, so you supply your own: fro
 |---|---|---|
 | Amiga 500 games | Kickstart 1.3 | `amiga-os-130.rom` |
 | Amiga 1200 (AGA) games | Kickstart 3.1 for the A1200 | `amiga-os-310-a1200.rom` |
-| Either, if your ROMs are encoded | The key file | `rom.key` |
 
-All three are in the same folder: `Amiga Files/Shared/rom`.
+Both are in the same folder: `Amiga Files/Shared/rom`. Ramona needs them in plain form: it does not use [encoded ROMs](#encoded-roms).
 
-**The easy way:** drag that whole `rom` folder onto Ramona. It picks out what it can use, tells you which machines are now ready, and ignores everything else. File names do not matter to Ramona: it recognises ROMs by their content.
+**The easy way:** drag that whole `rom` folder onto Ramona. It picks out what it can use, tells you which machines are now ready, and ignores everything else. File names do not matter to Ramona: it recognises ROMs by their content. To check a file yourself, see [Checking your files](#checking-your-files).
 
 **No Kickstart at hand?** Ramona also recognises the free [AROS ROM](#aros-rom). It is a substitute: games are tested with the original Kickstarts.
 
@@ -60,7 +59,7 @@ What to do with each kind:
 | Other `amiga-os-*.rom` files: Kickstarts for the A600, A1000, A3000, A4000, CDTV and CD32, and Cloanto's own "3.X" ROMs | Recognised and set aside. Ramona 1.0 does not emulate those machines. |
 | The AROS ROM: two files with a build date where the version would be, the second ending in `-ext.rom` | Used together. See [AROS ROM](#aros-rom). |
 | `amiga-boot-*.rom`, `amiga-crt-*.rom` and the `-ext.rom` files for the CDTV and CD32 | Ignored. |
-| `rom.key` | Add it if it is there. It is needed only for encoded ROMs. |
+| `rom.key` | Ignored. It belongs to encoded ROMs, which Ramona does not use. |
 
 Adding everything does no harm.
 
@@ -84,15 +83,15 @@ For Amiga 1200 games you need the Plus or Premium edition.
 
 ## Which ROM goes with which machine
 
-Sizes and checksums are from Cloanto's published list of Kickstart versions.
+| Ramona machine | Kickstart | Revision | Amiga Forever file | Role |
+|---|---|---|---|---|
+| **Amiga 500** | 1.3 | 34.005 | `amiga-os-130.rom` | Required. The default for this machine. |
+| Amiga 500 | 1.2 | 33.180 | `amiga-os-120.rom` | Optional. For a few early games that fail on 1.3. |
+| **Amiga 500 Plus** | 2.04 | 37.175 | `amiga-os-204.rom` | Required for this machine. |
+| **Amiga 1200** | 3.1 | 40.068 | `amiga-os-310-a1200.rom` | Required. The default for this machine. |
+| Amiga 1200 | 3.0 | 39.106 | `amiga-os-300-a1200.rom` | Accepted in place of 3.1. |
 
-| Ramona machine | Kickstart | Revision | Size in bytes | Amiga Forever file | CRC-32 | Role |
-|---|---|---|---|---|---|---|
-| **Amiga 500** | 1.3 | 34.005 | 262,144 | `amiga-os-130.rom` | `C4F0F55F` or `E0F37258` | Required. The default for this machine. |
-| Amiga 500 | 1.2 | 33.180 | 262,144 | `amiga-os-120.rom` | `A6CE1636` | Optional. For a few early games that fail on 1.3. |
-| **Amiga 500 Plus** | 2.04 | 37.175 | 524,288 | `amiga-os-204.rom` (name by the pattern) | `C3BDB240` | Required for this machine. |
-| **Amiga 1200** | 3.1 | 40.068 | 524,288 | `amiga-os-310-a1200.rom` | `1483A091` | Required. The default for this machine. |
-| Amiga 1200 | 3.0 | 39.106 | 524,288 | `amiga-os-300-a1200.rom` (name by the pattern) | `6C9B07D2` | Accepted in place of 3.1. |
+Sizes and checksums are under [Checking your files](#checking-your-files).
 
 Things to know:
 
@@ -120,33 +119,48 @@ AROS is a free, open-source re-implementation of the AmigaOS programming interfa
 
 | Where it comes from | What the files are called |
 |---|---|
-| The AROS project's builds for the Amiga | `aros-amiga-m68k-rom.bin` for the main ROM and `aros-amiga-m68k-ext.bin` for the extension ROM (names to be confirmed) |
+| The AROS project's [nightly builds](https://aros.sourceforge.io/download.html) for the Amiga | `aros-amiga-m68k-rom.bin` for the main ROM and `aros-amiga-m68k-ext.bin` for the extension ROM |
 | Amiga Forever, in `Shared/rom`, if your edition includes it | Two files named by the usual pattern, with the build date (year, month, day) where the version would be. The second one ends in `-ext.rom`. |
 
 Things to know:
 
 - **It is two files.** The code does not fit into one ROM, so there is a main ROM and an extension ROM. Add both together.
 - **It is not the original.** A game that runs with the original Kickstart may not run with AROS. Ramona's game list is tested with the original Kickstarts only.
-- **It needs more memory.** For the first release of this Kickstart replacement, in 2011, the requirement was given as 2 MB of chip memory and 1 MB of fast memory. A standard Amiga 500 has less.
+- **It expects a bigger machine.** The AROS manual advises setting the machine up as an Amiga 1200 with a full 68020 processor or better and 4 MB of fast memory. For the first release of this Kickstart replacement, in 2011, the requirement was given as 2 MB of chip memory and 1 MB of fast memory. Ramona's standard machines are smaller, a standard Amiga 500 by far, so AROS may not start on them.
+- **Nightly builds are untested.** The AROS project says its nightly builds are meant for developers and testers and may contain bugs.
 - **Builds have dates, not versions.** There is no checksum table for AROS in this guide. Ramona identifies an AROS ROM from its content.
 - **Its licence** is the AROS Public License. As with every ROM, whether your use is covered is for you to check.
 
-## Encoded ROMs and `rom.key`
+## Encoded ROMs
 
-Amiga Forever can store its ROM files in an encoded form. An encoded file can only be used together with the file `rom.key`, which sits in the same folder as the ROMs.
+Amiga Forever can store its ROM files in an encoded form, together with a key file called `rom.key`. **Ramona does not use encoded ROMs and does not decode them.** It needs the plain files.
 
-- **Which editions.** According to Cloanto, the Plus Edition installs ROMs that are not encoded and need no key, while the free Express Edition uses encoded ROMs until it is registered or upgraded. Earlier releases shipped encoded ROMs. Cloanto's page does not say which form the Value Edition has.
+- **Which editions.** According to Cloanto, the Plus Edition installs ROMs that are not encoded, while the free Express Edition uses encoded ROMs until it is registered or upgraded. Earlier releases shipped encoded ROMs. Cloanto's page does not say which form the Value Edition has.
 - **How to tell.** An encoded ROM starts with the text `AMIROMTYPE1`. In Terminal on a Mac: `head -c 11 amiga-os-130.rom; echo`
-- **What to do.** If there is a `rom.key` in the folder, add it together with the ROMs. Ramona decodes them on your device. If an encoded ROM arrives without its key, Ramona says so and names the file.
+- **What to do.** Use plain ROM files, for example those that the Plus Edition installs. Ramona tells you which of the files you added are encoded, and leaves them out.
 
 ## Checking your files
 
-You can check a ROM file by comparing its CRC-32 checksum with the table above.
+Ramona recognises a ROM by its content. The file name plays no part, and neither does your Amiga Forever edition. To check a file yourself, compare its size and checksum with this table. The values are from Cloanto's published list of Kickstart versions.
 
+| Kickstart | Revision | Size in bytes | CRC-32 | SHA-1 |
+|---|---|---|---|---|
+| 1.2 | 33.180 | 262,144 | `A6CE1636` | `11f9e62cf299f72184835b7b2a70a16333fc0d88` |
+| 1.3, original image | 34.005 | 262,144 | `C4F0F55F` | `891e9a547772fe0c6c19b610baf8bc4ea7fcb785` |
+| 1.3, corrected image | 34.005 | 262,144 | `E0F37258` | `c39bd9094d4e5f4e28c1411f3086950406062e87` |
+| 2.04 | 37.175 | 524,288 | `C3BDB240` | `c5839f5cb98a7a8947065c3ed2f14f5f42e334a1` |
+| 3.0 for the A1200 | 39.106 | 524,288 | `6C9B07D2` | `70033828182fffc7ed106e5373a8b89dda76faa5` |
+| 3.1 for the A1200 | 40.068 | 524,288 | `1483A091` | `e21545723fe8374e91342617604f1b3d703094f1` |
+
+Capital and small letters mean the same in these values.
+
+How to get the checksum of a file:
+
+- **On a Mac, in Terminal:** `shasum amiga-os-130.rom` prints the SHA-1. `crc32 amiga-os-130.rom` prints the CRC-32, if your Mac has that command.
+- **On Windows, in Command Prompt:** `certutil -hashfile amiga-os-130.rom SHA1`
 - **In Amiga Forever:** menu **Help**, then **Developer**, then **Write Log File**. The report lists the installed ROM files with their checksums.
-- **On a Mac, in Terminal:** `crc32 amiga-os-130.rom` (if your Mac has this command).
 
-An encoded file never matches: the checksums are for the decoded content.
+An encoded file never matches: the checksums are for the plain files.
 
 The full reference, with every known Kickstart version, is Cloanto's [AmigaOS "Kickstart" ROM versions](https://cloanto.com/amiga/roms/).
 
@@ -154,7 +168,7 @@ The full reference, with every known Kickstart version, is Cloanto's [AmigaOS "K
 
 | What Ramona says | What it means | What to do |
 |---|---|---|
-| "Encoded ROM, key missing" | The file starts with `AMIROMTYPE1` and no `rom.key` was added. | Add `rom.key` from the same folder. |
+| "Encoded ROM" | The file starts with `AMIROMTYPE1`. Ramona does not use encoded ROMs. | Add the plain file instead. See [Encoded ROMs](#encoded-roms). |
 | "ROM for another machine" | A valid Kickstart, but for a model that Ramona does not emulate. | Add the file named in the table for the machine you want. |
 | "Unrecognised ROM" | It looks like a ROM, but its checksum is not in the table. It may be a modified or damaged copy, or a version not yet in the table. | Check it as described above. You can still choose it from the machine view, at your own discretion. |
 | "Not a ROM" | Wrong size or content. | Nothing; the file is ignored. |
@@ -176,21 +190,19 @@ This guide was written before the app exists and without access to an Amiga Fore
 Confirmed from the published documentation listed under [Sources](#sources):
 
 - The location of the ROM folder, the menu path to it, and that the installer file cannot be unpacked.
-- The naming pattern, and the file names `amiga-os-130.rom`, `amiga-os-310-a1200.rom` and `amiga-os-120.rom`.
-- Revisions, sizes and CRC-32 checksums, and that each listed ROM has shipped in Amiga Forever.
-- That `rom.key` sits beside the ROMs, that encoded ROMs start with `AMIROMTYPE1`, and which editions use encoding.
+- The naming pattern, and the names of all five files in the table.
+- Revisions, sizes, CRC-32 and SHA-1 checksums, and that each listed ROM has shipped in Amiga Forever.
+- That encoded ROMs start with `AMIROMTYPE1`, and which editions use encoding.
 - Which Kickstart versions the Value Edition contains.
 - That the AROS ROM comes as a main ROM and an extension ROM, and that Amiga Forever names such files with a build date.
-- The licence of AROS, and the memory requirement given for its 2011 release.
+- The licence of AROS, the names of its two ROM files in the AROS project's own builds, and what the AROS manual and Wikipedia say about the machine it needs.
 
-Still to be confirmed against a real installation (question Q4 in the [PRD](PRD.md#142-open-questions)):
+Not confirmed:
 
-- The names marked "name by the pattern".
-- Which of the two Kickstart 1.3 images carries the name `amiga-os-130.rom` in a current release.
-- Whether the ROMs of the owner's edition and version are encoded.
+- Which of the two Kickstart 1.3 images carries the name `amiga-os-130.rom` in a current release. Ramona accepts both.
 - The simplest route for Mac users.
-- The names of the two AROS files in the AROS project's own builds, their exact names in Amiga Forever, and which editions include them.
-- Whether Ramona will decode encoded ROMs at all (question Q13 in the PRD).
+- Which of the AROS project's downloads contains the two ROM files.
+- The exact names of the AROS files in Amiga Forever, and which editions include them.
 
 ## Sources
 
@@ -202,11 +214,14 @@ Cloanto and Amiga Forever knowledge base:
 - [Structure and names of emulation and system files](https://www.amigaforever.com/kb/15-101)
 - [ROM and operating system files in Amiga Forever](https://www.amigaforever.com/kb/13-114)
 - [Use of ROM and operating system files provided in Amiga Forever](https://www.amigaforever.com/kb/13-145)
-- [Location of the `rom.key` file](https://www.amigaforever.com/kb/16-128)
+- [Location of the `rom.key` file](https://www.amigaforever.com/kb/16-128), on encoded ROMs
 - [Model-specific ROM differences](https://www.amigaforever.com/kb/15-127)
-- [AmigaOS "Kickstart" ROM versions](https://cloanto.com/amiga/roms/), with the [note on the two 1.3 images](https://cloanto.com/amiga/roms/notes/e0f37258.html)
+- [WHDLoad support in Amiga Forever](https://www.amigaforever.com/kb/15-120), which names the ROM file for each Kickstart
+- [AmigaOS "Kickstart" ROM versions](https://cloanto.com/amiga/roms/), with a page of checksums for each image and the [note on the two 1.3 images](https://cloanto.com/amiga/roms/notes/e0f37258.html)
 
 Other:
 
 - [WHDLoad requirements](https://www.whdload.de/docs/en/need.html), which lists Amiga Forever's ROM file names
+- The AROS project's [download page](https://aros.sourceforge.io/download.html) and [licence](https://aros.sourceforge.io/license.html)
+- The AROS manual on Wikibooks: [68k support](https://en.wikibooks.org/wiki/Aros/Platforms/68k_support), which names the two ROM files
 - Wikipedia on the [AROS Research Operating System](https://en.wikipedia.org/wiki/AROS_Research_Operating_System) and the [AROS Public License](https://en.wikipedia.org/wiki/AROS_Public_License)

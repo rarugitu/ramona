@@ -1,6 +1,6 @@
 # Ramona
 
-**Amiga on the Go.** A Commodore Amiga emulator that runs entirely in your web browser, for playing classic Amiga games: on a Mac first, on an iPad later.
+An Amiga emulator for your web browser. It runs entirely on your device and plays classic Amiga games: on a Mac first, on an iPad later.
 
 > **Status: planning.** There is no emulator yet. What it will be is specified in the [product requirements](docs/PRD.md).
 
