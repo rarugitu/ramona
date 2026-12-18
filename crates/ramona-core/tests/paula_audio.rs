@@ -2,7 +2,10 @@
 //! edition, chapter 5 "Audio Hardware".
 //!
 //! The expectations are computed here from the manual's rules and the
-//! timing of the test scheduler below, not from the implementation.
+//! timing of the test scheduler below, not from the implementation. The
+//! last group of tests goes through Figure 5-8, the state diagram of the
+//! audio channel, transition by transition; the labels quoted there are
+//! those printed in the figure, with `/NAME` for a name under a bar.
 //!
 //! # The test scheduler
 //!
@@ -37,7 +40,9 @@
 //! needed 2 * P CCKs later. The rig needs at most 226 CCKs until the slot
 //! and 14 for the delivery, so no word is ever late if 2 * P > 240.
 
-use ramona_core::paula::{AudioPointers, AudioState, IrqSource, Paula, reg};
+use ramona_core::paula::{
+    Audio, AudioDmaRequest, AudioPointers, AudioState, Interrupts, IrqSource, Paula, reg,
+};
 
 /// CCKs per raster line in the rig. (A real line has 227.5.)
 const LINE: u64 = 227;
@@ -1131,4 +1136,634 @@ fn output_average_of_a_square_wave_is_its_mean() {
         assert_eq!(sum.ticks, 74);
         assert_eq!(sum.average(), (0, (100 - 60) * 64 / 2));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Figure 5-8, transition by transition.
+//
+// "Brackets [ ] indicate action on condition. Parentheses ( ) indicate cause
+// of state transition."
+// ---------------------------------------------------------------------------
+
+/// Sets an interrupt request bit the way software can: a write to INTREQ
+/// with SET/CLR and the bit.
+fn force_request(rig: &mut Rig, source: IrqSource) {
+    rig.write(reg::INTREQ, 0x8000 | source.mask());
+}
+
+/// Takes channel 0 of a programmed rig from idle to state 101: DMA on, one
+/// tick, the first request taken, the word to discard delivered, the
+/// interrupt of the start acknowledged.
+fn start_dma_up_to_101(rig: &mut Rig) {
+    rig.paula.set_audio_dma(0b0001);
+    rig.paula.tick();
+    assert_eq!(
+        rig.paula.audio_dma_request(0),
+        Some(AudioDmaRequest { reload: true })
+    );
+    rig.paula.audio_dma_data(0, 0x7F7F);
+    assert_eq!(rig.paula.audio_state(0), AudioState::DmaWait);
+    rig.acknowledge(IrqSource::Aud0);
+}
+
+/// 000 to 001: cause "(AUDxON)", actions "[lencntrld, AUDxDR, dmasen]". The
+/// machine is clocked, so the transition takes one tick. The note in the
+/// figure: "Except for this case, dmasen is true only when LENFIN=1. Also,
+/// AUDxDSR=AUDxDR · dmasen": the restart request goes out although the
+/// length is not 1. No AUDxIR is listed. State 001 then waits (its loop has
+/// no action).
+#[test]
+fn figure_000_to_001_when_dma_is_turned_on() {
+    let mut rig = Rig::new();
+    rig.program(0, 0x100, 5, 200, 64);
+    rig.paula.set_audio_dma(0b0001);
+    assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+    assert_eq!(rig.paula.audio_dma_request(0), None);
+
+    rig.paula.tick();
+    assert_eq!(rig.paula.audio_state(0), AudioState::DmaStart);
+    assert_eq!(
+        rig.paula.audio_dma_request(0),
+        Some(AudioDmaRequest { reload: true })
+    );
+    assert!(!rig.pending(IrqSource::Aud0));
+
+    for _ in 0..1000 {
+        rig.paula.tick();
+        assert_eq!(rig.paula.audio_state(0), AudioState::DmaStart);
+        assert_eq!(rig.paula.audio_dma_request(0), None);
+        assert!(!rig.pending(IrqSource::Aud0));
+        assert_eq!(rig.paula.audio_sample(0), 0);
+    }
+}
+
+/// 000 to 010: cause "(AUDxDAT · /AUDxON · /AUDxIP)", actions "[volcntrld,
+/// percntrld, pbufld1, AUDxIR]". The transition happens at the write, the
+/// upper byte is output (`penhi` in state 010), the interrupt is requested,
+/// and the byte lasts the period that is in the latch at the write: state
+/// 000 keeps reloading the period counter ("[percntrld]" on its loop), so a
+/// period written while idle is not held up by an older one.
+#[test]
+fn figure_000_to_010_on_a_data_write_with_dma_off_and_no_interrupt_pending() {
+    const P: u64 = 77;
+    let mut rig = Rig::new();
+    rig.write(reg::AUD0PER, 500);
+    rig.write(reg::AUD0VOL, 64);
+    rig.run(40, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+    });
+    rig.write(reg::AUD0PER, P as u16);
+    rig.run(3, |_| {});
+
+    rig.write(reg::AUD0DAT, 0x1234);
+    assert_eq!(rig.paula.audio_state(0), AudioState::High);
+    assert_eq!(rig.paula.audio_sample(0), 0x12);
+    assert!(rig.pending(IrqSource::Aud0));
+    rig.acknowledge(IrqSource::Aud0);
+
+    rig.run(P, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::High);
+        assert_eq!(rig.paula.audio_sample(0), 0x12);
+        assert!(!rig.pending(IrqSource::Aud0));
+    });
+    assert_eq!(rig.paula.audio_state(0), AudioState::Low);
+    assert_eq!(rig.paula.audio_sample(0), 0x34);
+}
+
+/// 000 to 010 needs "/AUDxIP": while the channel's interrupt request is
+/// pending, a write to AUDxDAT does not start the channel. The cause also
+/// needs AUDxDAT itself, the load signal: clearing the request later does
+/// not start the channel either. The next write does.
+#[test]
+fn figure_000_to_010_is_blocked_while_the_interrupt_is_pending() {
+    let mut rig = Rig::new();
+    rig.write(reg::AUD0PER, 50);
+    rig.write(reg::AUD0VOL, 64);
+    force_request(&mut rig, IrqSource::Aud0);
+
+    rig.write(reg::AUD0DAT, 0x1234);
+    rig.run(500, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+        assert_eq!(rig.paula.audio_sample(0), 0);
+    });
+
+    rig.acknowledge(IrqSource::Aud0);
+    rig.run(500, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+        assert_eq!(rig.paula.audio_sample(0), 0);
+        assert!(!rig.pending(IrqSource::Aud0));
+    });
+
+    rig.write(reg::AUD0DAT, 0x5678);
+    assert_eq!(rig.paula.audio_state(0), AudioState::High);
+    assert_eq!(rig.paula.audio_sample(0), 0x56);
+    assert!(rig.pending(IrqSource::Aud0));
+}
+
+/// 000 to 010 needs "/AUDxON": with DMA on, a write to AUDxDAT in the idle
+/// state starts nothing and requests no interrupt; the channel takes the
+/// DMA path to 001.
+#[test]
+fn figure_000_to_010_is_blocked_while_dma_is_on() {
+    let mut rig = Rig::new();
+    rig.program(0, 0x100, 2, 200, 64);
+    rig.paula.set_audio_dma(0b0001);
+    rig.write(reg::AUD0DAT, 0x1234);
+    assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+    assert!(!rig.pending(IrqSource::Aud0));
+    rig.paula.tick();
+    assert_eq!(rig.paula.audio_state(0), AudioState::DmaStart);
+    assert!(!rig.pending(IrqSource::Aud0));
+    assert_eq!(rig.paula.audio_sample(0), 0);
+}
+
+/// 000 to 010 lists AUDxIR without a condition, unlike the main loop, where
+/// it depends on `napnav` or AUDxAP: the first word requests the interrupt
+/// whatever the attach bits of the channel are.
+#[test]
+fn figure_000_to_010_requests_the_interrupt_whatever_the_attach_bits() {
+    for attach in [0x0000u16, 0x0001, 0x0010, 0x0011] {
+        let mut rig = Rig::new();
+        rig.write(reg::ADKCON, ADKCON_SET | attach);
+        rig.write(reg::AUD0PER, 100);
+        rig.write(reg::AUD0DAT, 0x0040);
+        assert_eq!(
+            rig.paula.audio_state(0),
+            AudioState::High,
+            "attach {attach:#06X}"
+        );
+        assert!(rig.pending(IrqSource::Aud0), "attach {attach:#06X}");
+    }
+}
+
+/// 001 to 000: cause "(/AUDxON)". And the other way out of 001 needs
+/// "AUDxON · AUDxDAT": a word that arrives after DMA was turned off moves
+/// nothing and requests nothing.
+#[test]
+fn figure_001_to_000_when_dma_is_turned_off() {
+    let mut rig = Rig::new();
+    rig.program(0, 0x100, 2, 200, 64);
+    rig.paula.set_audio_dma(0b0001);
+    rig.paula.tick();
+    assert_eq!(rig.paula.audio_state(0), AudioState::DmaStart);
+
+    rig.paula.set_audio_dma(0);
+    rig.paula.audio_dma_data(0, 0x1111);
+    assert_eq!(rig.paula.audio_state(0), AudioState::DmaStart);
+    assert!(!rig.pending(IrqSource::Aud0));
+
+    rig.paula.tick();
+    assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+    rig.run(600, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+        assert_eq!(rig.paula.audio_sample(0), 0);
+        assert!(!rig.pending(IrqSource::Aud0));
+    });
+}
+
+/// 101 to 000: cause "(/AUDxON)". The way to 010 needs "AUDxON · AUDxDAT".
+#[test]
+fn figure_101_to_000_when_dma_is_turned_off() {
+    let mut rig = Rig::new();
+    rig.program(0, 0x100, 2, 200, 64);
+    start_dma_up_to_101(&mut rig);
+
+    rig.paula.set_audio_dma(0);
+    rig.paula.audio_dma_data(0, 0x2222);
+    assert_eq!(rig.paula.audio_state(0), AudioState::DmaWait);
+    assert!(!rig.pending(IrqSource::Aud0));
+
+    rig.paula.tick();
+    assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+    rig.run(600, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+        assert_eq!(rig.paula.audio_sample(0), 0);
+        assert!(!rig.pending(IrqSource::Aud0));
+    });
+}
+
+/// 001 to 101: cause "(AUDxON · AUDxDAT)", actions "[AUDxIR, lencount if
+/// /lenfin]". The word is the one that "must be thrown away": nothing is
+/// output. State 101 then waits (its loop has no action).
+///
+/// The request for the first word of the waveform is not in the figure; it
+/// is the prose's "a request for the next data word has already gone out".
+/// For a waveform of three words it carries no restart request.
+#[test]
+fn figure_001_to_101_requests_the_interrupt_and_discards_the_word() {
+    let mut rig = Rig::new();
+    rig.program(0, 0x100, 3, 200, 64);
+    rig.paula.set_audio_dma(0b0001);
+    rig.paula.tick();
+    assert_eq!(
+        rig.paula.audio_dma_request(0),
+        Some(AudioDmaRequest { reload: true })
+    );
+    assert!(!rig.pending(IrqSource::Aud0));
+
+    rig.paula.audio_dma_data(0, 0x7F7F);
+    assert_eq!(rig.paula.audio_state(0), AudioState::DmaWait);
+    assert!(rig.pending(IrqSource::Aud0));
+    assert_eq!(rig.paula.audio_sample(0), 0);
+    assert_eq!(
+        rig.paula.audio_dma_request(0),
+        Some(AudioDmaRequest { reload: false })
+    );
+
+    for _ in 0..1000 {
+        rig.paula.tick();
+        assert_eq!(rig.paula.audio_state(0), AudioState::DmaWait);
+        assert_eq!(rig.paula.audio_dma_request(0), None);
+        assert_eq!(rig.paula.audio_sample(0), 0);
+    }
+}
+
+/// The length counter from the start of DMA, as the figure has it:
+///
+/// * 000 to 001: "lencntrld". The counter holds L, the length.
+/// * 001 to 101: "lencount if /lenfin". The discarded word is counted.
+/// * 101 to 010: no length action. The first word is not counted.
+/// * 010 and 011: "lencount if /lenfin & AUDxON & AUDxDAT", "lencntrld if
+///   lenfin & AUDxON & AUDxDAT". Every later word is counted.
+///
+/// "AUDxDSR=AUDxDR · dmasen", and "dmasen is true only when LENFIN=1" apart
+/// from the first request. So after the first request (number 0, restart
+/// forced), the counter holds L - 1 when word 0 has arrived (or 1 for L =
+/// 1), and L - 1 - k after word k for k < L - 1. Request number r, raised
+/// when word r - 2 has arrived, finds the counter at 1 exactly if r is a
+/// multiple of L. Request r fetches word r - 1 of the stream, so the
+/// restart request goes with the fetch of the last word of each pass, and a
+/// waveform has exactly L words.
+#[test]
+fn figure_length_counter_counts_the_discarded_word_but_not_the_first() {
+    const P: u64 = 10;
+    for length in 1..=5u16 {
+        let mut rig = Rig::new();
+        rig.program(0, 0x100, length, P as u16, 64);
+        rig.paula.set_audio_dma(0b0001);
+        rig.paula.tick();
+
+        let mut reloads = Vec::new();
+        // Requests 0, 1 and 2 are raised without a word boundary: on 000 to
+        // 001, when the discarded word arrives, and on 101 to 010.
+        for _ in 0..3 {
+            let request = rig.paula.audio_dma_request(0).expect("a request");
+            reloads.push(request.reload);
+            rig.paula.audio_dma_data(0, 0x0102);
+        }
+        assert_eq!(rig.paula.audio_state(0), AudioState::High);
+        // From then on, one request per word boundary (011 to 010), every
+        // 2 * P ticks. The word is delivered at once.
+        for _ in 0..3 * length {
+            for _ in 0..2 * P - 1 {
+                rig.paula.tick();
+                assert_eq!(rig.paula.audio_dma_request(0), None);
+            }
+            rig.paula.tick();
+            let request = rig.paula.audio_dma_request(0).expect("a request");
+            reloads.push(request.reload);
+            rig.paula.audio_dma_data(0, 0x0102);
+        }
+
+        let expected: Vec<bool> = (0..reloads.len())
+            .map(|r| r == 0 || r.is_multiple_of(usize::from(length)))
+            .collect();
+        assert_eq!(reloads, expected, "length {length}");
+    }
+}
+
+/// 101 to 010 has no length action, and "intreq2 if lenfin & AUDxON &
+/// AUDxDAT" belongs to the states 010 and 011 only. With a one-word
+/// waveform the counter is at 1 all the time, so the difference shows: the
+/// arrival of the first word (101 to 010) prepares no interrupt. The first
+/// one after the start comes at the word boundary that follows the arrival
+/// of the second word.
+///
+/// Period 50, so word boundaries are at START + 100 * k. In the rig, the
+/// request raised at START is served in the next line and its word arrives
+/// at START + 227; the following ones arrive 227 CCKs apart (a request is
+/// waiting at every slot). The boundaries that follow the arrivals at
+/// START + 227, + 454, + 681 are START + 300, + 500, + 700.
+#[test]
+fn figure_101_to_010_does_not_count_the_first_word() {
+    let mut rig = Rig::new();
+    rig.poke(0x100, &[0x4000]);
+    rig.program(0, 0x100, 1, 50, 64);
+    rig.paula.set_audio_dma(0b0001);
+    let mut interrupts = Vec::new();
+    rig.run(START + 750, |rig| {
+        if rig.pending(IrqSource::Aud0) {
+            interrupts.push(rig.cck);
+            rig.acknowledge(IrqSource::Aud0);
+        }
+    });
+    assert_eq!(interrupts, [DISCARD, START + 300, START + 500, START + 700]);
+}
+
+/// 101 to 010: cause "(AUDxON · AUDxDAT)", actions "[volcntrld, percntrld,
+/// pbufld1, AUDxDR if napnav]". No AUDxIR. `napnav` is "/AUDxAV * /AUDxAP +
+/// AUDxAV": false only for a channel attached for period alone, whose
+/// request comes on 010 to 011 instead ("AUDxDR if AUDxAP & AUDxON").
+#[test]
+fn figure_101_to_010_loads_the_buffer_and_requests_a_word_if_napnav() {
+    const P: u64 = 30;
+    for (attach, napnav) in [
+        (0x0000u16, true),
+        (0x0001, true),
+        (0x0010, false),
+        (0x0011, true),
+    ] {
+        let mut rig = Rig::new();
+        rig.write(reg::ADKCON, ADKCON_SET | attach);
+        rig.program(0, 0x100, 4, P as u16, 64);
+        start_dma_up_to_101(&mut rig);
+        assert!(rig.paula.audio_dma_request(0).is_some());
+
+        rig.paula.audio_dma_data(0, 0x1234);
+        assert_eq!(rig.paula.audio_state(0), AudioState::High);
+        assert!(!rig.pending(IrqSource::Aud0), "attach {attach:#06X}");
+        if attach == 0 {
+            assert_eq!(rig.paula.audio_sample(0), 0x12);
+        }
+        assert_eq!(
+            rig.paula.audio_dma_request(0).is_some(),
+            napnav,
+            "attach {attach:#06X}"
+        );
+
+        // `percntrld`: the byte lasts P ticks.
+        rig.run(P, |rig| {
+            assert_eq!(rig.paula.audio_state(0), AudioState::High);
+        });
+        assert_eq!(rig.paula.audio_state(0), AudioState::Low);
+        // 010 to 011: "AUDxDR if AUDxAP & AUDxON". No interrupt: `intreq2`
+        // has not occurred. (For the attached cases this relies on reading
+        // the second AUDxIR line of this transition with a bar over AUDxON;
+        // see `figure_010_to_011_reloads_the_buffer_with_attach_period`.)
+        let period_attached = attach & 0x0010 != 0;
+        assert_eq!(
+            rig.paula.audio_dma_request(0).is_some(),
+            period_attached,
+            "attach {attach:#06X}"
+        );
+        assert!(!rig.pending(IrqSource::Aud0), "attach {attach:#06X}");
+    }
+}
+
+/// 010 to 011 without attach period: only "percntrld" applies. "pbufld2 if
+/// AUDxAP" does not, so the lower byte comes from the word whose upper byte
+/// was output, even if a new word is already in the holding latch; and no
+/// AUDxIR. 011 to 010 then does "pbufld1" and, with DMA off, "AUDxIR if
+/// napnav & /AUDxON".
+#[test]
+fn figure_010_to_011_keeps_the_word_without_attach_period() {
+    const P: u64 = 40;
+    let mut rig = Rig::new();
+    rig.write(reg::AUD0PER, P as u16);
+    rig.write(reg::AUD0VOL, 64);
+    rig.write(reg::AUD0DAT, 0x1122);
+    rig.acknowledge(IrqSource::Aud0);
+    rig.run(10, |_| {});
+    rig.write(reg::AUD0DAT, 0x3344);
+
+    rig.run(P - 10, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::High);
+        assert_eq!(rig.paula.audio_sample(0), 0x11);
+    });
+    rig.run(P, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::Low);
+        assert_eq!(rig.paula.audio_sample(0), 0x22);
+        assert!(!rig.pending(IrqSource::Aud0));
+    });
+    assert_eq!(rig.paula.audio_state(0), AudioState::High);
+    assert_eq!(rig.paula.audio_sample(0), 0x33);
+    assert!(rig.pending(IrqSource::Aud0));
+}
+
+/// 010 to 011 with attach period: "pbufld2 if AUDxAP" loads the output
+/// buffer from the holding latch, so the word written during state 010 is
+/// the one that goes to the next channel's period latch.
+///
+/// The second AUDxIR line of this transition is printed "AUDxIR if AUDxAP &
+/// AUDxON", without a bar. It is read here with the bar, like the matching
+/// line of 011 to 010 ("AUDxIR if napnav & /AUDxON"): an interrupt-driven
+/// period modulator gets its interrupt on this transition. On 011 to 010 it
+/// gets none, because `napnav` is false.
+#[test]
+fn figure_010_to_011_reloads_the_buffer_with_attach_period() {
+    const P: u64 = 40;
+    let mut rig = Rig::new();
+    rig.write(reg::ADKCON, ADKCON_SET | 0x0010);
+    rig.write(reg::AUD0PER, P as u16);
+    rig.write(reg::AUD0VOL + reg::AUD_STRIDE, 64);
+    rig.write(reg::AUD0DAT, 300);
+    rig.acknowledge(IrqSource::Aud0);
+    rig.run(10, |_| {});
+    rig.write(reg::AUD0DAT, 70);
+    rig.run(P - 10, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::High);
+        assert!(!rig.pending(IrqSource::Aud0));
+    });
+    assert_eq!(rig.paula.audio_state(0), AudioState::Low);
+    assert!(rig.pending(IrqSource::Aud0));
+    rig.acknowledge(IrqSource::Aud0);
+
+    // Channel 1 starts now and takes its period from its latch: 70, the
+    // word written last, not 300.
+    rig.write(reg::AUD0DAT + reg::AUD_STRIDE, 0x1122);
+    rig.run(70, |rig| {
+        assert_eq!(rig.paula.audio_state(1), AudioState::High);
+        if rig.cck == 2 * P {
+            // Channel 0: 011 to 010 with `napnav` false: no interrupt.
+            assert_eq!(rig.paula.audio_state(0), AudioState::High);
+        }
+        assert!(!rig.pending(IrqSource::Aud0));
+    });
+    assert_eq!(rig.paula.audio_state(1), AudioState::Low);
+}
+
+/// 010 to 011 with attach period and DMA on: "AUDxIR if intreq2 occurred &
+/// AUDxON & AUDxAP". A period modulator driven by DMA gets its interrupt on
+/// the 010 to 011 transition that follows the arrival of the last word of a
+/// pass, and on no other.
+///
+/// Two words, period 200. Channel 0 is attached for period only, so all its
+/// requests go out on 010 to 011, at START + 200 + 400 * k. The counter is
+/// 1 after the discarded word, so the request at START + 200 fetches the
+/// last word, word 1, with the restart request. In the rig it arrives at
+/// START + 227 (`intreq2`); the next 010 to 011 is at START + 600. The pass
+/// after that: request at START + 600 for word 0, at START + 1000 for word
+/// 1, which arrives before START + 1400.
+#[test]
+fn figure_010_to_011_interrupt_of_a_dma_period_modulator() {
+    const P: u64 = 200;
+    let mut rig = Rig::new();
+    rig.poke(0x100, &[300, 400]);
+    rig.program(0, 0x100, 2, P as u16, 64);
+    rig.write(reg::ADKCON, ADKCON_SET | 0x0010);
+    rig.paula.set_audio_dma(0b0001);
+    let mut interrupts = Vec::new();
+    rig.run(START + 8 * P, |rig| {
+        if rig.pending(IrqSource::Aud0) {
+            interrupts.push(rig.cck);
+            rig.acknowledge(IrqSource::Aud0);
+        }
+    });
+    assert_eq!(interrupts, [DISCARD, START + 3 * P, START + 7 * P]);
+}
+
+/// 011 to 000: cause "(perfin · /(AUDxON + /AUDxIP))": at the end of the
+/// lower byte, with DMA off and the interrupt request still pending, the
+/// channel goes idle. "The last value remains as an output of the
+/// digital-to-analog converter."
+#[test]
+fn figure_011_to_000_when_the_interrupt_is_still_pending() {
+    const P: u64 = 25;
+    let mut rig = Rig::new();
+    rig.write(reg::AUD0PER, P as u16);
+    rig.write(reg::AUD0VOL, 64);
+    rig.write(reg::AUD0DAT, 0x1122);
+    assert!(rig.pending(IrqSource::Aud0));
+    rig.run(2 * P, |rig| {
+        let high = rig.cck < P;
+        assert_eq!(
+            rig.paula.audio_state(0),
+            if high {
+                AudioState::High
+            } else {
+                AudioState::Low
+            }
+        );
+        assert_eq!(rig.paula.audio_sample(0), if high { 0x11 } else { 0x22 });
+    });
+    rig.run(200, |rig| {
+        assert_eq!(rig.paula.audio_state(0), AudioState::Idle);
+        assert_eq!(rig.paula.audio_sample(0), 0x22);
+    });
+}
+
+/// 011 to 010: cause "(perfin · (AUDxON + /AUDxIP))". With DMA on the main
+/// loop goes on whether or not the interrupt request is pending: a program
+/// that never acknowledges the audio interrupt still hears the waveform.
+#[test]
+fn figure_011_to_010_with_dma_on_ignores_the_pending_interrupt() {
+    const P: u64 = 150;
+    let words = [0x0102, 0x0304];
+    let mut rig = Rig::new();
+    rig.poke(0x100, &words);
+    rig.program(0, 0x100, 2, P as u16, 64);
+    let stream: Vec<i8> = bytes_of(&words).into_iter().cycle().take(40).collect();
+    rig.paula.set_audio_dma(0b0001);
+    rig.run(START + 30 * P, |rig| {
+        assert_eq!(
+            rig.paula.audio_sample(0),
+            expected_sample(&stream, P, rig.cck),
+            "CCK {}",
+            rig.cck
+        );
+        assert_eq!(rig.pending(IrqSource::Aud0), rig.cck >= DISCARD);
+    });
+}
+
+/// 011 to 010 with DMA off: "AUDxIR if napnav & /AUDxON". A channel
+/// attached for volume alone has `napnav` true and gets its interrupt
+/// here, and none on 010 to 011.
+#[test]
+fn figure_011_to_010_interrupt_of_a_manual_volume_modulator() {
+    const P: u64 = 30;
+    let mut rig = Rig::new();
+    rig.write(reg::ADKCON, ADKCON_SET | 0x0001);
+    rig.write(reg::AUD0PER, P as u16);
+    rig.write(reg::AUD0DAT, 0x0020);
+    rig.acknowledge(IrqSource::Aud0);
+    let mut interrupts = Vec::new();
+    rig.run(6 * P + 1, |rig| {
+        if rig.pending(IrqSource::Aud0) {
+            interrupts.push(rig.cck);
+            rig.acknowledge(IrqSource::Aud0);
+        }
+    });
+    assert_eq!(interrupts, [2 * P, 4 * P, 6 * P]);
+    assert_eq!(rig.paula.audio_volume(1), 32);
+}
+
+/// States 010 and 011: "lencount if /lenfin & AUDxON & AUDxDAT" and its two
+/// companions all need AUDxON. Words written by the processor while DMA is
+/// off are not counted and prepare no interrupt.
+///
+/// Four words, period 200, DMA on at CCK 0. In the rig:
+///
+/// * the counter is 3 after the discarded word (CCK 34) and 2 after word 1
+///   has arrived (CCK 488); the request for word 2 is raised at CCK 661;
+/// * CCK 700: DMA is turned off before that request is served. The channel
+///   stays in the main loop, because its interrupt is acknowledged;
+/// * CCK 710 and 720: the processor writes two words. They are not counted;
+/// * CCK 1061: a word boundary with DMA off: an interrupt;
+/// * CCK 1100: DMA is turned on again, still in the main loop. The waiting
+///   request is served at CCK 1155: word 2. It arrives at CCK 1169 and takes
+///   the counter to 1;
+/// * CCK 1461: the next request therefore carries the restart request. It
+///   is served at CCK 1609: word 3, and the pointer is back at the start;
+/// * word 3 arrives at CCK 1623 and prepares the interrupt of the next word
+///   boundary, CCK 1861.
+///
+/// Had the two processor words been counted, the counter would have been
+/// reloaded at CCK 720, and neither the restart at 1609 nor the interrupt at
+/// 1861 would have happened.
+#[test]
+fn figure_length_counter_ignores_words_while_dma_is_off() {
+    let mut rig = Rig::new();
+    rig.poke(0x100, &[0x0102, 0x0304, 0x0506, 0x0708]);
+    rig.program(0, 0x100, 4, 200, 64);
+    rig.paula.set_audio_dma(0b0001);
+    let mut interrupts = Vec::new();
+    rig.run(1900, |rig| {
+        match rig.cck {
+            700 => rig.paula.set_audio_dma(0),
+            710 => rig.write(reg::AUD0DAT, 0x1111),
+            720 => rig.write(reg::AUD0DAT, 0x2222),
+            1100 => rig.paula.set_audio_dma(0b0001),
+            1608 => assert_eq!(rig.pointers.pointer(0), 0x106),
+            1609 => assert_eq!(rig.pointers.pointer(0), 0x100),
+            _ => {}
+        }
+        if rig.pending(IrqSource::Aud0) {
+            interrupts.push(rig.cck);
+            rig.acknowledge(IrqSource::Aud0);
+        }
+        let expected = match rig.cck {
+            0..261 => 0,
+            261..461 => 0x01,
+            461..661 => 0x02,
+            661..861 => 0x03,
+            861..1061 => 0x04,
+            1061..1261 => 0x22,
+            1261..1461 => 0x22,
+            1461..1661 => 0x05,
+            1661..1861 => 0x06,
+            _ => 0x07,
+        };
+        assert_eq!(rig.paula.audio_sample(0), expected, "CCK {}", rig.cck);
+    });
+    assert_eq!(interrupts, [34, 1061, 1861]);
+}
+
+/// State 000: "[percntrld]" on every tick. `Audio::skip` promises the state
+/// that the same number of ticks gives, also for an idle channel whose
+/// period was written since the last tick.
+#[test]
+fn figure_000_reloads_the_period_counter_in_skip_as_in_tick() {
+    let mut interrupts = Interrupts::new();
+    let mut ticked = Audio::new();
+    let mut skipped = Audio::new();
+    for audio in [&mut ticked, &mut skipped] {
+        audio.write_per(0, 300);
+        audio.tick(0, &mut interrupts);
+        audio.write_per(0, 120);
+    }
+    for _ in 0..5 {
+        ticked.tick(0, &mut interrupts);
+    }
+    skipped.skip(5, 0);
+    assert_eq!(skipped, ticked);
 }

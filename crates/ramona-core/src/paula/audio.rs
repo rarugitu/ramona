@@ -9,13 +9,12 @@
 //!
 //! The manual describes the channel logic three times: in the prose of "The
 //! Audio State Machine", in the list of signal names that follows it, and in
-//! Figure 5-8, the state diagram. **Figure 5-8 is not legible in the OCR
-//! text this module was written from.** Only scattered labels survive.
-//! Everything here is therefore derived from the prose and the signal list.
-//! Where those two leave a detail open that the figure would settle, the
-//! code says so in a comment that starts with `UNDOCUMENTED (Figure 5-8)`,
-//! and the choice made is the simplest one that agrees with the text. Each
-//! of these points should be checked against a legible copy of the figure.
+//! Figure 5-8, the state diagram (page 166). The transitions and their
+//! actions below are those of Figure 5-8, read from a scan of the printed
+//! page; the section "Figure 5-8, transition by transition" lists them as
+//! printed. Where the figure leaves something open, or is at odds with the
+//! prose or with itself, the code says so in a comment that starts with
+//! `UNDOCUMENTED (Figure 5-8)`.
 //!
 //! # Time base
 //!
@@ -57,37 +56,70 @@
 //!   interrupt request `AUDxIR`; it sees `AUDxON` (its DMA enable) and
 //!   `AUDxIP` (its bit in INTREQ).
 //!
-//! ## Transitions
+//! ## Figure 5-8, transition by transition
 //!
-//! Transitions that depend on a level or on the period counter happen in
-//! [`Audio::tick`]. Transitions caused by a data word happen at once in
-//! [`Audio::load_data`], which is called for a processor write to AUDxDAT
-//! and for a word delivered by DMA alike.
+//! In the figure, "parentheses ( ) indicate cause of state transition" and
+//! "brackets [ ] indicate action on condition". A bar over a name, written
+//! here as `/NAME`, means "not".
 //!
-//! | From | Cause                         | To   | Actions                                             |
-//! |------|-------------------------------|------|-----------------------------------------------------|
-//! | 000  | tick, AUDxON                  | 001  | `lencntrld`, AUDxDR, AUDxDSR                        |
-//! | 000  | data word, not AUDxON         | 010  | `pbufld1`, `percntrld`, AUDxIR (1)                  |
-//! | 001  | tick, not AUDxON              | 000  |                                                     |
-//! | 001  | data word                     | 101  | the word is discarded; AUDxDR (2), AUDxIR           |
-//! | 101  | tick, not AUDxON              | 000  |                                                     |
-//! | 101  | data word                     | 010  | `lencount` (3), `pbufld1`, `percntrld`, AUDxDR (1)(2) |
-//! | 010  | tick, `perfin`                | 011  | `percntrld`; with attach period: `pbufld2` and the requests (4) |
-//! | 011  | tick, `perfin`, AUDxON or not AUDxIP | 010 | `pbufld1`, `percntrld`; the requests (1)(4)   |
-//! | 011  | tick, `perfin`, not AUDxON, AUDxIP | 000 |                                                |
-//! | 010, 011 | tick, not `perfin`        | same | `percount`                                          |
-//! | 010, 011 | data word                 | same | `lencount` (3)                                      |
+//! | From | Cause in the figure              | To  | Actions in the figure |
+//! |------|----------------------------------|-----|-----------------------|
+//! | 000  | (stays)                          | 000 | `percntrld` |
+//! | 000  | `AUDxON`                         | 001 | `lencntrld`, `AUDxDR`, `dmasen`, `percntrld` |
+//! | 000  | `AUDxDAT · /AUDxON · /AUDxIP`    | 010 | `volcntrld`, `percntrld`, `pbufld1`, `AUDxIR` |
+//! | 001  | `/AUDxON`                        | 000 | |
+//! | 001  | `AUDxON · AUDxDAT`               | 101 | `AUDxIR`, `lencount if /lenfin` |
+//! | 101  | `/AUDxON`                        | 000 | |
+//! | 101  | `AUDxON · AUDxDAT`               | 010 | `volcntrld`, `percntrld`, `pbufld1`, `AUDxDR if napnav` |
+//! | 010  | (stays)                          | 010 | `percount`; `penhi` |
+//! | 010  | (none printed)                   | 011 | `pbufld2 if AUDxAP`, `AUDxDR if AUDxAP & AUDxON`, `percntrld`; `AUDxIR if intreq2 occurred & AUDxON & AUDxAP`; `AUDxIR if AUDxAP & AUDxON` (see note 3) |
+//! | 011  | (stays)                          | 011 | `percount`; `/penhi` |
+//! | 011  | `perfin · (AUDxON + /AUDxIP)`    | 010 | `pbufld1`, `AUDxDR if AUDxON & napnav`, `percntrld`; `AUDxIR if intreq2 occurred & AUDxON & napnav`; `AUDxIR if napnav & /AUDxON` |
+//! | 011  | `perfin · /(AUDxON + /AUDxIP)`   | 000 | |
+//! | 010, 011 | (in either state)            |     | `lencntrld if lenfin & AUDxON & AUDxDAT`; `lencount if /lenfin & AUDxON & AUDxDAT`; `intreq2 if lenfin & AUDxON & AUDxDAT` |
+//! | 100, 110, 111 | (always)                | 000 | |
 //!
-//! 1. Only if `napnav` is true: the channel is not attached, or attached for
-//!    volume. `napnav` is the "condition for normal DMA and interrupt
-//!    requests".
-//! 2. AUDxDSR goes with AUDxDR if `lenfin` is true at that moment.
-//! 3. If `lenfin`: `lencntrld` and `intreq2` is set. Otherwise `lencount`.
-//! 4. "The requests" at a main-loop transition are: with AUDxON, AUDxDR (2)
-//!    and, if `intreq2` is set, AUDxIR, and `intreq2` is cleared; without
-//!    AUDxON, AUDxIR.
+//! A note in the figure, attached to `dmasen` on the transition 000 to 001,
+//! says: "Except for this case, dmasen is true only when LENFIN=1. Also,
+//! AUDxDSR=AUDxDR · dmasen".
 //!
-//! The parts of this table that the prose states directly:
+//! `napnav` is "/AUDxAV * /AUDxAP + AUDxAV": the channel is not attached, or
+//! attached for volume. It is the "condition for normal DMA and interrupt
+//! requests".
+//!
+//! Notes on reading the figure:
+//!
+//! 1. The transition 010 to 011 has no cause printed. The prose gives it:
+//!    "Transitions such as 010-011-010 occur whenever the period counter
+//!    counts down to one", that is, `perfin`.
+//! 2. On the transition 011 to 010 the scan reads "pbufld" without a digit,
+//!    and on 010 to 011 it reads "pubfld2". The signal list has only
+//!    `pbufld1` and `pbufld2`, and defines `pbufld2` as "like pbufld1, but
+//!    only during 010-011 with attach period", so these are `pbufld1` and
+//!    `pbufld2`.
+//! 3. The second `AUDxIR` line of the transition 010 to 011 is printed
+//!    without a bar over AUDxON. Taken as printed it would make the first
+//!    line pointless (an interrupt on every such transition with DMA on,
+//!    whether or not `intreq2` occurred) and would leave an interrupt-driven
+//!    period modulator without interrupts. The matching line of the
+//!    transition 011 to 010 has the bar: "AUDxIR if napnav & /AUDxON". This
+//!    module reads the line as "AUDxIR if AUDxAP & /AUDxON". UNDOCUMENTED
+//!    (Figure 5-8): this is a reading against the printed figure.
+//! 4. The figure shows `AUDxDR` on the transitions 000 to 001 and 101 to 010
+//!    and in the main loop, but not on 001 to 101. The prose says: "State
+//!    101 is entered as soon as this word arrives; a request for the next
+//!    data word has already gone out." Without a second request the channel
+//!    would wait in 101 for ever, so one is raised here when the first word
+//!    arrives. UNDOCUMENTED (Figure 5-8): where exactly it comes from.
+//!
+//! ## How the figure is carried out here
+//!
+//! Transitions whose cause is a level or the period counter happen in
+//! [`Audio::tick`]. Transitions whose cause contains `AUDxDAT` happen at
+//! once in [`Audio::load_data`], which is called for a processor write to
+//! the register AUDxDAT and for a word delivered by DMA alike.
+//!
+//! What the prose adds to the figure:
 //!
 //! * Interrupt-driven operation: "transfer to the main loop (states 010 and
 //!   011) occurs immediately after data is written by the processor. In the
@@ -116,7 +148,19 @@
 //!   requests occurs on the 010-011 transition. When both attach period and
 //!   attach volume are high, requests occur on both transitions."
 //!
-//! ## Timing that follows from the table
+//! Consequences worth spelling out:
+//!
+//! * A processor write to AUDxDAT starts an idle channel only if its DMA is
+//!   off and its interrupt request is not pending. With the request still
+//!   pending, the write only loads the holding latch.
+//! * The length counter is loaded when DMA is turned on (000 to 001). The
+//!   discarded word is counted (001 to 101), the first word of the waveform
+//!   is not (101 to 010), and from then on every word that arrives while DMA
+//!   is on is counted. A waveform therefore has exactly AUDxLEN words: the
+//!   restart request goes with the request for its last word.
+//! * Words written by the processor while DMA is off are not counted.
+//!
+//! ## Timing that follows from the figure
 //!
 //! * Every byte is output for exactly P ticks, where P is the period latch
 //!   at the moment the byte starts: the counter is loaded with P and the
@@ -182,7 +226,7 @@
 //! * the request for the last word, w(N-1), carries `reload`, so the
 //!   pointer is back at AUDxLC for the word after it. AUDxLC is therefore
 //!   sampled in the slot that fetches the last word, and AUDxLEN when the
-//!   last word arrives;
+//!   last word arrives (at the start: when DMA is turned on);
 //! * the interrupt is requested at the word boundary at which w(N-1) starts
 //!   its output. A handler that then writes AUDxLC and AUDxLEN changes the
 //!   waveform after the next one, which lets it "keep one step ahead".
@@ -313,9 +357,9 @@ impl Channel {
         }
     }
 
-    /// Raises AUDxDR, and AUDxDSR with it if `lenfin` is true now
-    /// ("AUDxDSR = AUDxDR · dmasen"; `dmasen` is true "only when LENFIN=1",
-    /// from the legible fragments of the notes in Figure 5-8).
+    /// Raises AUDxDR, and AUDxDSR with it if `lenfin` is true now. Figure
+    /// 5-8: "AUDxDSR=AUDxDR · dmasen", and apart from the transition 000 to
+    /// 001 "dmasen is true only when LENFIN=1".
     fn raise_dma_request(&mut self) {
         self.dma_request = true;
         if self.len_counter == 1 {
@@ -323,9 +367,10 @@ impl Channel {
         }
     }
 
-    /// One data word came in: "The length counter counts down once with each
-    /// word that comes in." When it has finished, "the length counter is
-    /// reloaded" and the interrupt is prepared.
+    /// One data word came in while the channel is in the main loop with DMA
+    /// on. Figure 5-8, states 010 and 011: "lencntrld if lenfin & AUDxON &
+    /// AUDxDAT", "lencount if /lenfin & AUDxON & AUDxDAT", "intreq2 if
+    /// lenfin & AUDxON & AUDxDAT".
     fn count_word(&mut self) {
         if self.len_counter == 1 {
             self.len_counter = self.len_latch;
@@ -476,10 +521,16 @@ impl Audio {
 
     /// Writes AUDxVOL. Bits 15-7 are not used.
     ///
-    // UNDOCUMENTED (Figure 5-8): the signal list has `volcntrld`, "reload
-    // volume counter from back-up latch", but the prose never says on which
-    // transitions it happens. Chosen: the volume latch acts on the output at
-    // once.
+    // UNDOCUMENTED (Figure 5-8): how the volume reaches the output. The
+    // signal list has `volcntrld`, "reload volume counter from back-up
+    // latch", and the figure shows it only on the two transitions that enter
+    // the main loop (000 to 010 and 101 to 010). That cannot be the only
+    // moment at which the latch has an effect: a volume modulator writes the
+    // latch of a channel that is playing and never leaves the main loop.
+    // Appendix A describes the levels as pulse trains ("63 1s, one 0"), so
+    // the counter presumably shapes pulses of a fixed cycle; the manual does
+    // not describe that cycle. Chosen: the pulses are not modelled, the
+    // output is sample times volume, and the volume latch acts at once.
     pub fn write_vol(&mut self, channel: usize, value: u16) {
         self.channels[channel].vol_latch = (value & 0x7F) as u8;
     }
@@ -504,61 +555,57 @@ impl Audio {
         let on = self.dma_on(channel);
         let (volume_attached, period_attached) = attach(adkcon, channel);
         let napnav = !period_attached || volume_attached;
+        let source = IrqSource::audio(channel);
         let c = &mut self.channels[channel];
         c.dat_latch = word;
 
-        // DMA was turned off while the channel waited for a word, and the
-        // tick that takes it back to idle has not come yet.
-        if !on && matches!(c.state, AudioState::DmaStart | AudioState::DmaWait) {
-            c.go_idle();
-        }
-
         match c.state {
             AudioState::Idle => {
-                if on {
-                    // DMA was turned on and the tick that leaves the idle
-                    // state has not come yet. Only the latch is loaded.
+                // Figure 5-8, 000 to 010: cause "AUDxDAT · /AUDxON ·
+                // /AUDxIP", actions "volcntrld, percntrld, pbufld1, AUDxIR".
+                // With DMA on, the next tick takes the channel to 001; with
+                // the interrupt request pending, nothing starts. In both
+                // cases only the holding latch has been loaded.
+                if on || interrupts.is_pending(source) {
                     return;
                 }
-                // 000 -> 010: "transfer to the main loop ... occurs
-                // immediately after data is written by the processor."
                 c.state = AudioState::High;
                 c.buffer = c.dat_latch;
                 c.per_counter = c.per_latch;
-                // UNDOCUMENTED (Figure 5-8): whether this transition
-                // requests the interrupt. The state machine prose only
-                // names the word transitions 011-010. Chosen: it does,
-                // because chapter 7 says "In manual mode, it occurs when the
-                // audio data register is ready to accept another word of
-                // data", which is the case as soon as the latch has been
-                // copied to the output buffer; and because chapter 5 says
-                // the output ceases "if you do not write a new set of data
-                // ... before two sampling intervals have elapsed", which is
-                // true of the first word only if its interrupt is already
-                // pending at the first word boundary.
-                if napnav {
-                    interrupts.request(IrqSource::audio(channel));
-                }
+                interrupts.request(source);
                 self.present(channel, adkcon);
             }
             AudioState::DmaStart => {
-                // 001 -> 101: "the first data word must be thrown away.
-                // State 101 is entered as soon as this word arrives; a
-                // request for the next data word has already gone out."
+                // Figure 5-8, 001 to 101: cause "AUDxON · AUDxDAT", actions
+                // "AUDxIR, lencount if /lenfin". The word itself is the one
+                // that "must be thrown away". Without AUDxON the cause is
+                // not met; the next tick takes the channel to 000.
+                if !on {
+                    return;
+                }
                 c.state = AudioState::DmaWait;
+                // UNDOCUMENTED (Figure 5-8): the figure shows no AUDxDR on
+                // this transition, but the prose says that when 101 is
+                // entered "a request for the next data word has already
+                // gone out", and without one the channel would never leave
+                // 101. Chosen: the request is raised here, with the restart
+                // request under the general rule (`lenfin`, as it stands
+                // before this transition counts). That rule is what makes a
+                // one-word waveform restart after every word and leaves all
+                // longer ones alone.
                 c.raise_dma_request();
-                // UNDOCUMENTED (Figure 5-8): whether the interrupt of the
-                // start is requested here or on entering 010. Chosen: here.
-                // The pointer has just been loaded from the location
-                // register and "Interrupts occur immediately after the audio
-                // DMA channel has read the location and length registers";
-                // the list "System Response" in chapter 5 also puts the
-                // interrupt before the first retrieval of audio data.
-                interrupts.request(IrqSource::audio(channel));
+                if c.len_counter != 1 {
+                    c.len_counter = c.len_counter.wrapping_sub(1);
+                }
+                interrupts.request(source);
             }
             AudioState::DmaWait => {
-                // 101 -> 010: "When the data arrives, state 010 is entered."
-                c.count_word();
+                // Figure 5-8, 101 to 010: cause "AUDxON · AUDxDAT", actions
+                // "volcntrld, percntrld, pbufld1, AUDxDR if napnav". The
+                // length counter is not touched here.
+                if !on {
+                    return;
+                }
                 c.state = AudioState::High;
                 c.buffer = c.dat_latch;
                 c.per_counter = c.per_latch;
@@ -568,11 +615,12 @@ impl Audio {
                 self.present(channel, adkcon);
             }
             AudioState::High | AudioState::Low => {
-                // "The length counter counts down once with each word that
-                // comes in." This is taken literally: every word counts,
-                // also one written by the processor and also while DMA is
-                // off, where the counter has no effect.
-                c.count_word();
+                // Figure 5-8, states 010 and 011: the length counter and
+                // `intreq2` react to "AUDxON & AUDxDAT" only. A word written
+                // by the processor while DMA is off is not counted.
+                if on {
+                    c.count_word();
+                }
             }
         }
     }
@@ -602,19 +650,14 @@ impl Audio {
 
         match c.state {
             AudioState::Idle => {
+                // Figure 5-8, state 000: "percntrld" for as long as the
+                // channel stays idle.
+                c.per_counter = c.per_latch;
                 if on {
-                    // 000 -> 001: "transition to the 001 state occurs and
-                    // DMA requests are sent to Agnus as soon as DMA is
-                    // turned on." The restart request goes with the first
-                    // request whatever the length counter holds; chapter 5
-                    // lists the copies made "as soon as DMA starts": the
-                    // length register, then the location register.
-                    //
-                    // UNDOCUMENTED (Figure 5-8): on which transition the
-                    // length counter is first loaded, and whether the
-                    // discarded word is counted. Chosen: loaded here and not
-                    // counted, so that a waveform has exactly AUDxLEN words,
-                    // "the number of words in the data set".
+                    // Figure 5-8, 000 to 001: cause "AUDxON", actions
+                    // "lencntrld, AUDxDR, dmasen, percntrld". This is the
+                    // one case in which the restart request goes out
+                    // whatever the length counter holds.
                     c.state = AudioState::DmaStart;
                     c.len_counter = c.len_latch;
                     c.intreq2 = false;
@@ -623,9 +666,7 @@ impl Audio {
                 }
             }
             AudioState::DmaStart | AudioState::DmaWait => {
-                // UNDOCUMENTED (Figure 5-8): what these two states do when
-                // DMA is turned off before the awaited word arrives. Chosen:
-                // back to idle, since the word will never come.
+                // Figure 5-8, 001 to 000 and 101 to 000: cause "/AUDxON".
                 if !on {
                     c.go_idle();
                 }
@@ -635,13 +676,15 @@ impl Audio {
                     c.per_counter = c.per_counter.wrapping_sub(1);
                     return;
                 }
-                // 010 -> 011.
+                // Figure 5-8, 010 to 011: actions "pbufld2 if AUDxAP, AUDxDR
+                // if AUDxAP & AUDxON, percntrld", "AUDxIR if intreq2
+                // occurred & AUDxON & AUDxAP" and a second AUDxIR line, read
+                // here as "AUDxIR if AUDxAP & /AUDxON" (note 3 in the module
+                // documentation). The cause is not printed; the prose gives
+                // `perfin`.
                 c.state = AudioState::Low;
                 c.per_counter = c.per_latch;
                 if period_attached {
-                    // `pbufld2`: "Like pbufld1, but only during 010-011
-                    // with attach period." "In attach period, a set of
-                    // requests occurs on the 010-011 transition."
                     c.buffer = c.dat_latch;
                     if on {
                         c.raise_dma_request();
@@ -660,15 +703,18 @@ impl Audio {
                     c.per_counter = c.per_counter.wrapping_sub(1);
                     return;
                 }
-                // "As long as the interrupt is cleared by the processor in
-                // time, the machine remains in the main loop. Otherwise, it
-                // enters the idle state." With DMA on, "the main loop
-                // continues until the DMA is turned off."
+                // Figure 5-8, 011 to 000: cause "perfin · /(AUDxON +
+                // /AUDxIP)". "As long as the interrupt is cleared by the
+                // processor in time, the machine remains in the main loop.
+                // Otherwise, it enters the idle state."
                 if !on && interrupts.is_pending(source) {
                     c.go_idle();
                     return;
                 }
-                // 011 -> 010.
+                // Figure 5-8, 011 to 010: cause "perfin · (AUDxON +
+                // /AUDxIP)", actions "pbufld1, AUDxDR if AUDxON & napnav,
+                // percntrld", "AUDxIR if intreq2 occurred & AUDxON &
+                // napnav", "AUDxIR if napnav & /AUDxON".
                 c.state = AudioState::High;
                 c.per_counter = c.per_latch;
                 c.buffer = c.dat_latch;
@@ -685,6 +731,10 @@ impl Audio {
                         // (011-010)."
                         interrupts.request(source);
                     }
+                    // UNDOCUMENTED (Figure 5-8): when "intreq2 occurred" is
+                    // forgotten. Chosen: at the transition that can turn it
+                    // into AUDxIR, whether or not DMA is still on, and when
+                    // the channel goes idle or DMA starts.
                     c.intreq2 = false;
                 }
                 self.present(channel, adkcon);
@@ -701,8 +751,12 @@ impl Audio {
     /// period latch of next channel instead of to the D-A converter."
     ///
     // UNDOCUMENTED (Figure 5-8): at which moment the word is copied to the
-    // next channel. The prose says "each time the period register of the
-    // modulator channel times out". Chosen: at the transition that starts
+    // next channel. The figure does not show it, and the prose only says
+    // "each time the period register of the modulator channel times out".
+    // The figure does show `penhi` in state 010 and `/penhi` in state 011,
+    // and `pbufld2` on 010 to 011 only with attach period, which is why the
+    // two states are taken as the volume and the period half of an attached
+    // channel. Chosen: the copy happens at the transition that starts
     // the state, when the word enters the output buffer. A volume word is
     // copied on entering 010 and a period word on entering 011, which gives
     // the documented alternation "volume, period" when both are attached,
@@ -833,8 +887,13 @@ impl Audio {
         self.sum.right += i64::from(right) * i64::from(ticks);
         self.sum.ticks += u64::from(ticks);
         for c in &mut self.channels {
-            if matches!(c.state, AudioState::High | AudioState::Low) {
-                c.per_counter = c.per_counter.wrapping_sub(ticks as u16);
+            match c.state {
+                AudioState::High | AudioState::Low => {
+                    c.per_counter = c.per_counter.wrapping_sub(ticks as u16);
+                }
+                // State 000 reloads the period counter on every tick.
+                AudioState::Idle if ticks > 0 => c.per_counter = c.per_latch,
+                AudioState::Idle | AudioState::DmaStart | AudioState::DmaWait => {}
             }
         }
     }
