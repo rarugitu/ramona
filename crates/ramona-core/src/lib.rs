@@ -17,6 +17,7 @@ pub mod blitter;
 pub mod bus;
 pub mod cia;
 pub mod cpu;
+pub mod denise;
 pub mod floppy;
 pub mod paula;
 
