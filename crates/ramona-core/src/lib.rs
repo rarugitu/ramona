@@ -10,7 +10,10 @@
 //! The core has no dependency on a browser or an operating system: it is plain
 //! computation, so that it runs natively under `cargo test` and in WebAssembly.
 
+#![forbid(unsafe_code)]
+
 pub mod bus;
+pub mod cia;
 pub mod cpu;
 
 pub use bus::{Bus, BusError, FunctionCode, InterruptAck};
