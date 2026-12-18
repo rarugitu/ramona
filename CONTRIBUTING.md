@@ -90,6 +90,8 @@ If you suspect that something in this repository derives from GPL-licensed code,
 
 Never add Kickstart ROMs, Workbench disks, games or any other copyrighted Amiga material to this repository, to its tests or to its continuous integration. Tests that need such files run only on the machine of someone who owns them.
 
+The same holds for the AROS ROM. Ramona recognises it when a user imports it, and never includes it.
+
 ## Practicalities
 
 - Contributions are accepted under the project's licence, [MIT](LICENSE).

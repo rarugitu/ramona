@@ -19,7 +19,8 @@ Ramona is a fresh-start, clean-room project. The full policy is in [CONTRIBUTING
 
 ## Other standing rules
 
-- Never add Kickstart ROMs, Workbench disks, games or other copyrighted Amiga material to the repository, to tests or to continuous integration.
+- Never add Kickstart ROMs, Workbench disks, games or other copyrighted Amiga material to the repository, to tests or to continuous integration. The same holds for the AROS ROM: the app recognises it when a user imports it, and never includes it.
+- Ramona does not judge whether a user's use of a ROM is covered by its licence. Documents and interface texts say which file is what and tell users to check their agreement. Do not write legal assurances.
 - The app makes no third-party network requests and collects no telemetry. Do not add any.
 - The project licence is MIT.
 

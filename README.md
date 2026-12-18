@@ -36,4 +36,4 @@
 
 Ramona is licensed under [MIT](LICENSE).
 
-Ramona is an independent project. It is not affiliated with, or endorsed by, the owners of the Amiga trademarks, Cloanto or Hyperion Entertainment. "Amiga" is used only to describe what the software emulates. Kickstart ROMs and games are copyrighted: use only files you have the right to use.
+Ramona is an independent project. It is not affiliated with, or endorsed by, the owners of the Amiga trademarks, Cloanto or Hyperion Entertainment. "Amiga" is used only to describe what the software emulates, and all trademarks belong to their owners. Kickstart ROMs and games are copyrighted: use only files you have the right to use. Ramona does not judge whether a given use of a ROM is covered by its licence; that is for you to check.
