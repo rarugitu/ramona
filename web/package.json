@@ -1,0 +1,29 @@
+{
+  "name": "ramona-web",
+  "version": "0.0.0",
+  "description": "The web shell of Ramona. The version shown in the app comes from the Cargo workspace, not from this file.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "dev": "node scripts/build.ts && node scripts/serve.ts",
+    "serve": "node scripts/serve.ts",
+    "check": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.tools.json",
+    "test:unit": "node --test \"tests/unit/*.test.ts\"",
+    "test:browser": "playwright test",
+    "test": "npm run build && npm run test:unit && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  },
+  "allowScripts": {
+    "esbuild": false
+  }
+}

@@ -1,0 +1,88 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The branch ruleset requires a status check with exactly this name.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No copyrighted Amiga material in the repository
+        run: python3 tools/check_repo.py
+
+      - name: Rust toolchain
+        run: rustup show
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-deny
+            target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          # The WebAssembly interface compiles only for its own target.
+          cargo clippy -p ramona-wasm --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Tests of the core and the other crates
+        run: cargo test --workspace
+
+      - name: Licence gate for Rust dependencies
+        run: |
+          command -v cargo-deny >/dev/null || cargo install --locked cargo-deny --version 0.22.3
+          cargo deny check
+
+      - name: WebAssembly optimiser
+        run: sudo apt-get update && sudo apt-get install -y binaryen
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web shell dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Licence gate for npm packages
+        run: python3 tools/check_npm_licences.py web
+
+      - name: Type check
+        working-directory: web
+        run: npm run check
+
+      - name: Build
+        working-directory: web
+        run: npm run build
+
+      - name: Browsers for the tests
+        working-directory: web
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Tests of the web shell in both engines
+        working-directory: web
+        env:
+          RAMONA_CHROMIUM_PATH: bundled
+        run: npm test

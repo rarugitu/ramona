@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- This page loads nothing from anywhere else, and runs no script. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Ramona: an Amiga emulator for your web browser. Status: planning.">
+<title>Ramona</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<main>
+<h1>Ramona</h1>
+<p class="lead">An Amiga emulator for your web browser. It will run entirely on your device and play classic Amiga games: on a Mac first, on an iPad later.</p>
+
+<section aria-labelledby="status-title">
+<h2 id="status-title">Status</h2>
+<p><strong>Planning and foundations.</strong> There is no emulator yet. The project is in its first stage, called M0: the repository, the rules it is built under, and the skeleton of the app. This page will be replaced by the app with its first public preview, version 0.1.</p>
+</section>
+
+<section aria-labelledby="what-title">
+<h2 id="what-title">What it will be</h2>
+<ul>
+<li><strong>In the browser, on your device.</strong> A static web app at this address. After the first visit it works with no network. No account, no server, no tracking.</li>
+<li><strong>Your own files.</strong> Ramona ships no Kickstart ROM and no games. You bring your own, for example from Amiga Forever, and they stay on your device.</li>
+<li><strong>Amiga 500 first, then Amiga 1200.</strong> Games from floppy disk images, with save states and painless disk swapping.</li>
+<li><strong>Its own emulation core.</strong> Written from scratch in Rust, compiled to WebAssembly, licensed under MIT.</li>
+</ul>
+</section>
+
+<section aria-labelledby="read-title">
+<h2 id="read-title">Read more</h2>
+<ul class="links">
+<li><a href="https://github.com/rarugitu/ramona">The repository on GitHub</a>: source code, issues, and the clean-room policy the project is written under.</li>
+<li><a href="rom-guide/">The ROM guide</a>: which Kickstart ROM goes with which machine, and where to find the files in Amiga Forever.</li>
+<li><a href="https://github.com/rarugitu/ramona/blob/main/docs/PRD.md">The product requirements</a>: what Ramona is, the release plan, and every decision made so far.</li>
+</ul>
+</section>
+
+<section aria-labelledby="test-title">
+<h2 id="test-title">Test pages</h2>
+<p>These exist for the people building Ramona. They do nothing useful for anyone else yet.</p>
+<ul class="links">
+<li><a href="app/">The skeleton of the app</a>: it can identify and store Kickstart ROMs, and works offline. It cannot run anything.</li>
+<li><a href="storage-test/">The Safari storage test</a>: a page that measures what the browser does with stored data.</li>
+</ul>
+</section>
+</main>
+<footer>
+<p>Version {{version}}. Ramona is licensed under MIT.</p>
+<p>Ramona is an independent project. It is not affiliated with, or endorsed by, the owners of the Amiga trademarks, Cloanto or Hyperion Entertainment. “Amiga” is used only to describe what the software emulates, and all trademarks belong to their owners. Kickstart ROMs and games are copyrighted: use only files you have the right to use. Ramona does not judge whether a given use of a ROM is covered by its licence; that is for you to check.</p>
+</footer>
+</body>
+</html>

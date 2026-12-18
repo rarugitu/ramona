@@ -1,0 +1,136 @@
+// Checks on the built site as files, without a browser.
+
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { sha256, splitWorker } from '../../scripts/lib/app-version.ts';
+import { parseBuildManifest } from '../../src/shared/build-manifest.ts';
+import { distDir, repoDir } from './helpers.ts';
+
+function allFiles(folder: string, prefix = ''): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? allFiles(path.join(folder, entry.name), `${prefix}${entry.name}/`)
+      : [`${prefix}${entry.name}`],
+  );
+}
+
+const files = allFiles(distDir);
+const pages = files.filter((file) => file.endsWith('.html'));
+const read = (file: string): string => readFileSync(path.join(distDir, file), 'utf8');
+
+test('the site has its three parts', () => {
+  for (const page of ['index.html', 'rom-guide/index.html', 'app/index.html', 'storage-test/index.html']) {
+    assert.ok(pages.includes(page), `${page} is missing`);
+  }
+});
+
+test('every page carries a content security policy that allows only its own address', () => {
+  for (const page of pages) {
+    const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(read(page))?.[1];
+    assert.ok(policy, `${page} has no policy`);
+    assert.match(policy, /default-src 'none'/, page);
+    // No source other than the page's own address and, for the app, its own WebAssembly.
+    const sources = policy
+      .split(';')
+      .flatMap((directive) => directive.trim().split(/\s+/).slice(1));
+    for (const source of sources) {
+      assert.ok(["'none'", "'self'", "'wasm-unsafe-eval'"].includes(source), `${page} allows ${source}`);
+    }
+  }
+  assert.ok(!read('index.html').includes('<script'), 'the project page runs no script');
+});
+
+test('pages load files only by relative addresses', () => {
+  for (const page of pages) {
+    const html = read(page);
+    assert.ok(!html.includes('{{'), `${page} has an unfilled placeholder`);
+    assert.match(html, /<html lang="en">/, page);
+    // Everything the page loads by itself: scripts, styles, icons, manifests.
+    const loaded = [...html.matchAll(/<(?:script|link|img|source|iframe)\b[^>]*?\b(?:src|href)="([^"]*)"/g)].map(
+      (match) => match[1] as string,
+    );
+    for (const address of loaded) {
+      assert.ok(!/^[a-z][a-z0-9+.-]*:|^\/\//i.test(address), `${page} loads ${address} from another address`);
+      assert.ok(!address.startsWith('/'), `${page} loads ${address} from the root of the host`);
+      const target = path.posix.normalize(path.posix.join(path.posix.dirname(page), address));
+      assert.ok(files.includes(target), `${page} loads ${address}, which is not in the build`);
+    }
+    // Links to other sites are for people to follow, and open without access to this page.
+    for (const link of html.match(/<a\b[^>]*href="https?:[^>]*>/g) ?? []) {
+      if (page === 'index.html') continue;
+      assert.match(link, /rel="noopener noreferrer"/, `${page}: ${link}`);
+    }
+  }
+});
+
+test('scripts and styles name no other address to load from', () => {
+  for (const file of files.filter((name) => /\.(js|css)$/.test(name))) {
+    const content = read(file);
+    assert.ok(!/@import|url\(\s*["']?https?:/i.test(content), `${file} imports from another address`);
+    assert.ok(!/\b(?:fetch|importScripts|import)\(\s*["'`]https?:/.test(content), `${file} fetches from another address`);
+  }
+});
+
+test('the build manifest describes the app exactly', () => {
+  const manifest = parseBuildManifest(JSON.parse(read('app/build-manifest.json')));
+  const appFiles = files.filter((file) => file.startsWith('app/')).map((file) => file.slice(4));
+  // Everything except the worker and the manifest itself is listed.
+  assert.deepEqual(
+    manifest.files.map((file) => file.path).sort(),
+    appFiles.filter((file) => file !== 'sw.js' && file !== 'build-manifest.json').sort(),
+  );
+  for (const file of manifest.files) {
+    const content = readFileSync(path.join(distDir, 'app', file.path));
+    assert.equal(sha256(content), file.sha256, file.path);
+    assert.equal(content.length, file.size, file.path);
+  }
+  // The worker carries the same manifest, and the page names the same build.
+  assert.deepEqual(splitWorker(read('app/sw.js')).manifest, manifest);
+  assert.ok(read('app/index.html').includes(`<meta name="ramona-build" content="${manifest.build}">`));
+  const cargo = readFileSync(path.join(repoDir, 'Cargo.toml'), 'utf8');
+  assert.ok(cargo.includes(`version = "${manifest.version}"`), 'the version is the one of the Cargo workspace');
+});
+
+test('the app names its files after their content', () => {
+  const index = read('app/index.html');
+  const script = /<script type="module" src="(app\.[0-9a-f]{10}\.js)">/.exec(index)?.[1];
+  const style = /<link rel="stylesheet" href="(app\.[0-9a-f]{10}\.css)">/.exec(index)?.[1];
+  assert.ok(script && style);
+  for (const name of [script, style]) {
+    const hash = name.split('.')[1];
+    assert.equal(sha256(readFileSync(path.join(distDir, 'app', name))).slice(0, 10), hash, name);
+  }
+  const core = files.find((file) => /^app\/ramona-core\.[0-9a-f]{10}\.wasm$/.test(file));
+  assert.ok(core);
+  assert.ok(read(`app/${script}`).includes(path.posix.basename(core)), 'the script names the core it belongs to');
+});
+
+test('the ROM guide in the build is the one in the repository', () => {
+  const source = readFileSync(path.join(repoDir, 'docs', 'rom-guide.md'), 'utf8');
+  const script = read(`app/${files.find((file) => /^app\/app\..*\.js$/.test(file))?.slice(4)}`);
+  const page = read('rom-guide/index.html');
+  // Every checksum of the guide's table is in both renderings.
+  const checksums = source.match(/\b[0-9a-f]{40}\b/g) ?? [];
+  assert.ok(checksums.length >= 6);
+  for (const checksum of checksums) {
+    assert.ok(page.includes(checksum), `the guide page lacks ${checksum}`);
+    assert.ok(script.includes(checksum), `the app's guide lacks ${checksum}`);
+  }
+});
+
+test('the first load stays far below the limit', () => {
+  // Requirement OFF-7: 5 MB.
+  const appBytes = files
+    .filter((file) => file.startsWith('app/'))
+    .reduce((sum, file) => sum + statSync(path.join(distDir, file)).size, 0);
+  assert.ok(appBytes < 1024 * 1024, `the app is ${appBytes} bytes`);
+});
+
+test('nothing copyrighted and nothing unexpected is in the build', () => {
+  for (const file of files) {
+    assert.match(file, /\.(html|js|css|wasm|svg|json|webmanifest)$|^\.nojekyll$/, file);
+  }
+});

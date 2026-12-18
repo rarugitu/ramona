@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  Ramona makes no third-party requests of any kind (requirement OFF-4 in
+  docs/PRD.md). This policy enforces it: everything comes from the app's own
+  address. 'wasm-unsafe-eval' allows compiling the app's own WebAssembly core
+  and nothing else.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Ramona: an Amiga emulator for your web browser.">
+<meta name="ramona-build" content="{{build}}">
+<title>Ramona</title>
+<link rel="icon" href="{{icon}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{css}}">
+<script type="module" src="{{js}}"></script>
+</head>
+<body>
+<div id="app">
+<main class="loading">
+<h1>Ramona</h1>
+<p>Loading… If this message stays, reload the page.</p>
+<noscript><p>Ramona needs JavaScript and WebAssembly. They are switched off in this browser.</p></noscript>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<meta name="ramona-build" content="{{build}}">
+<title>Storage test · Ramona</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="storage-test.css">
+<script type="module" src="storage-test.js"></script>
+</head>
+<body>
+<main>
+<h1>Ramona storage test</h1>
+<p class="lead">This page finds out what Safari really does with the data a web app stores. It is a test tool for the Ramona project, not part of the app. It stores a few markers in this browser, shows on every visit which of them are still there, and sends nothing anywhere.</p>
+
+<section aria-labelledby="summary-title">
+<h2 id="summary-title">This visit</h2>
+<p id="verdict" role="status">Checking the storage…</p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<table id="facts">
+<caption>Where and how this page runs</caption>
+<tbody>
+<tr><th scope="row">Running as</th><td id="fact-mode">…</td></tr>
+<tr><th scope="row">Storage kept permanently (<code>persisted()</code>)</th><td id="fact-persisted">…</td></tr>
+<tr><th scope="row">Requests to keep it (<code>persist()</code>)</th><td id="fact-persist-log">…</td></tr>
+<tr><th scope="row">Space (<code>estimate()</code>)</th><td id="fact-estimate">…</td></tr>
+<tr><th scope="row">Service worker of this page</th><td id="fact-worker">…</td></tr>
+<tr><th scope="row"><code>display-mode: standalone</code></th><td id="fact-display-mode">…</td></tr>
+<tr><th scope="row"><code>navigator.standalone</code></th><td id="fact-navigator-standalone">…</td></tr>
+<tr><th scope="row">Browser</th><td id="fact-user-agent">…</td></tr>
+<tr><th scope="row">Time of this visit</th><td id="fact-time">…</td></tr>
+</tbody>
+</table>
+</section>
+
+<section aria-labelledby="markers-title">
+<h2 id="markers-title">Markers</h2>
+<p>One marker per kind of storage. Each was written on the first visit and should still be there on every later one.</p>
+<table id="markers">
+<thead>
+<tr><th scope="col">Kind of storage</th><th scope="col">Marker</th><th scope="col">Written</th><th scope="col">Age</th><th scope="col">Visits recorded</th><th scope="col">Id</th></tr>
+</thead>
+<tbody></tbody>
+</table>
+</section>
+
+<section aria-labelledby="persist-title">
+<h2 id="persist-title">Ask the browser to keep the storage</h2>
+<p>The page never asks by itself, so that you can compare before and after. Press the button only where the procedure below says so.</p>
+<p><button type="button" id="persist">Ask the browser to keep this storage</button></p>
+<p id="persist-result" role="status"></p>
+</section>
+
+<section aria-labelledby="visits-title">
+<h2 id="visits-title">Visit log</h2>
+<p>Every visit is recorded in each kind of storage separately. A kind that was cleared has lost its older visits, which shows as “no” in its column.</p>
+<table id="visits">
+<thead></thead>
+<tbody></tbody>
+</table>
+</section>
+
+<section aria-labelledby="copy-title">
+<h2 id="copy-title">Results</h2>
+<p><button type="button" id="copy">Copy results</button></p>
+<p id="copy-result" role="status"></p>
+<label for="results">The results as text, for pasting into an issue</label>
+<textarea id="results" readonly rows="14" spellcheck="false"></textarea>
+</section>
+
+<section aria-labelledby="procedure-title">
+<h2 id="procedure-title">The two-week test</h2>
+<p>Safari has two rules that matter to Ramona. This test measures both on your Mac.</p>
+<ul>
+<li>WebKit’s tracking prevention deletes what a site stored by script (IndexedDB, local storage, service workers and their caches) after seven days of Safari use without interaction with the site. A web app added to the Dock or Home Screen is exempt from that rule, according to WebKit’s <a href="https://webkit.org/tracking-prevention/" target="_blank" rel="noopener noreferrer">tracking prevention page</a>.</li>
+<li>A web app added to the Dock does not get the data that the site stored in a Safari tab. WebKit’s <a href="https://webkit.org/blog/14445/webkit-features-in-safari-17-0/" target="_blank" rel="noopener noreferrer">notes on Safari 17.0</a> say that Safari copies the site’s cookies to the web app and does not copy any other kind of local storage. The tab and the Dock app therefore have separate storage, and this page keeps separate markers in each.</li>
+</ul>
+
+<h3>Day 0, in a Safari tab</h3>
+<ol>
+<li>Open this page in a Safari tab. “Running as” above says “a tab in the browser”.</li>
+<li>Check that every marker says “written just now”. Press <strong>Copy results</strong> and keep the text.</li>
+<li>Do not press “Ask the browser to keep this storage” in the tab yet: the first week measures an ordinary tab.</li>
+<li>Choose <strong>File</strong>, then <strong>Add to Dock</strong>.</li>
+</ol>
+
+<h3>Day 0, in the Dock app</h3>
+<ol>
+<li>Open the new app from the Dock. “Running as” says “an app from the Dock or Home Screen”.</li>
+<li>Expect every marker to say “written just now” again, with other ids than in the tab: the app starts with storage of its own. Press <strong>Copy results</strong> and keep the text.</li>
+<li>Press <strong>Ask the browser to keep this storage</strong>, then <strong>Copy results</strong> again.</li>
+<li>Quit the Dock app.</li>
+</ol>
+
+<h3>The first week: stay away</h3>
+<ol>
+<li>Use Safari as you normally do, on at least seven different days. Safari counts only days on which it is used.</li>
+<li>Do not open this page during that time, neither in a tab nor from the Dock, and stay away from the other pages of this site as well. A visit with a click or a key press counts as interaction and starts Safari’s count again.</li>
+</ol>
+
+<h3>After seven days of Safari use</h3>
+<ol>
+<li>Open this page in a Safari tab, not from the Dock. Press <strong>Copy results</strong> and keep the text. It shows whether an ordinary tab keeps its data.</li>
+<li>Now press <strong>Ask the browser to keep this storage</strong> in the tab, then <strong>Copy results</strong> again. It shows whether a tab is granted permanent storage.</li>
+</ol>
+
+<h3>The second week: stay away again</h3>
+<ol>
+<li>Again use Safari on at least seven different days without opening this site.</li>
+</ol>
+
+<h3>After another seven days of Safari use</h3>
+<ol>
+<li>Open this page in a Safari tab and press <strong>Copy results</strong>. It shows what the request to keep the storage changed.</li>
+<li>Open the app from the Dock and press <strong>Copy results</strong>. It shows whether an app in the Dock keeps its data for two weeks without being opened.</li>
+</ol>
+
+<h3>What to report</h3>
+<p>Put all seven texts into one issue in the <a href="https://github.com/rarugitu/ramona/issues" target="_blank" rel="noopener noreferrer">Ramona repository</a>, each with a line saying where and when it was copied: tab on day 0; Dock app on day 0, before and after asking; tab after week one, before and after asking; tab after week two; Dock app after week two. Add on how many days you used Safari in each week, and anything that did not go as described. The texts contain the version of your browser and system, and nothing personal.</p>
+</section>
+
+<section aria-labelledby="reset-title">
+<h2 id="reset-title">Start over</h2>
+<p>This deletes the markers and visit logs that this page stored here, in this tab or app only. Use it to begin the test again.</p>
+<p><button type="button" id="reset" class="secondary">Delete the test data stored here</button></p>
+<p id="reset-result" role="status"></p>
+</section>
+</main>
+<footer>
+<p>Works without a network after the first visit. <a href="../">About Ramona</a>.</p>
+<p>Ramona is an independent project. It is not affiliated with, or endorsed by, the owners of the Amiga trademarks, Cloanto or Hyperion Entertainment.</p>
+</footer>
+</body>
+</html>

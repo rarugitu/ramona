@@ -1,0 +1,195 @@
+/* The storage test page stands alone: it shares no file with the app. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --text: #1d1d1f;
+  --muted: #55575c;
+  --accent: #0b5cad;
+  --accent-text: #ffffff;
+  --border: #c9c6bd;
+  --good: #1a6b33;
+  --bad: #9a3412;
+  --code-bg: #eceae3;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16171a;
+    --surface: #202227;
+    --text: #ecebe7;
+    --muted: #b1b3b8;
+    --accent: #8ab8f0;
+    --accent-text: #10131a;
+    --border: #4a4d55;
+    --good: #7dd08f;
+    --bad: #f0a37a;
+    --code-bg: #2b2e35;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+main,
+footer {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+footer {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.75rem;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.25rem;
+}
+
+h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.0625rem;
+}
+
+section {
+  margin: 0 0 1.25rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.lead {
+  font-size: 1.0625rem;
+}
+
+#verdict {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--accent);
+  background: var(--code-bg);
+  font-weight: 600;
+}
+
+#verdict[data-verdict="kept"] {
+  border-left-color: var(--good);
+}
+
+#verdict[data-verdict="cleared"] {
+  border-left-color: var(--bad);
+}
+
+table {
+  width: 100%;
+  margin: 0 0 1rem;
+  border-collapse: collapse;
+}
+
+caption {
+  padding: 0.25rem 0;
+  text-align: left;
+  font-weight: 700;
+}
+
+th,
+td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+thead th {
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: normal;
+}
+
+[data-state="kept"] {
+  color: var(--good);
+  font-weight: 600;
+}
+
+[data-state="cleared"],
+[data-state="error"] {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+code,
+textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.875em;
+}
+
+code {
+  padding: 0.1em 0.3em;
+  background: var(--code-bg);
+  border-radius: 0.25rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0 1.125rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--accent);
+}
+
+label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+textarea {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--code-bg);
+  color: var(--text);
+}
+
+[role="status"]:empty {
+  display: none;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}

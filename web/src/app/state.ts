@@ -1,0 +1,172 @@
+// What the app knows while it runs, and the actions that change it. The
+// views watch these values and redraw their own parts.
+
+import { Core, describeError } from '../core/core.ts';
+import { parseKnownRoms, parseMachines, parseRomInfo, type KnownRom, type MachineList } from '../core/rom-json.ts';
+import { loadCore } from './core-loader.ts';
+import { Observable } from './dom.ts';
+import type { CollectedFiles } from './file-drop.ts';
+import { log } from './log.ts';
+import type { RomFacts } from './machines.ts';
+import { countByStatus, importRoms, type ImportReport } from './rom-import.ts';
+import { RomStore, type StoredRom } from './rom-store.ts';
+import { refreshStorageState, requestProtection, storageState } from './storage-status.ts';
+
+export type CoreState =
+  | { status: 'loading' }
+  | { status: 'ready'; core: Core; version: string; table: KnownRom[]; machines: MachineList }
+  | { status: 'failed'; reason: string };
+
+export type ImportState =
+  | { status: 'idle' }
+  | { status: 'collecting' }
+  | { status: 'examining'; done: number; total: number };
+
+export const coreState = new Observable<CoreState>({ status: 'loading' });
+export const storedRoms = new Observable<StoredRom[]>([]);
+export const importState = new Observable<ImportState>({ status: 'idle' });
+export const lastReport = new Observable<ImportReport | null>(null);
+/** A problem with the browser's storage, in plain words, or `null`. */
+export const storeProblem = new Observable<string | null>(null);
+
+let store: RomStore | null = null;
+
+/** The core's table, or an empty one while the core is not loaded. */
+export function knownRomTable(): KnownRom[] {
+  const state = coreState.get();
+  return state.status === 'ready' ? state.table : [];
+}
+
+/** The core's machine presets, or `null` while the core is not loaded. */
+export function machineList(): MachineList | null {
+  const state = coreState.get();
+  return state.status === 'ready' ? state.machines : null;
+}
+
+/** A stored ROM as the screens show it. */
+export interface ShownRom extends RomFacts {
+  /** The checksum of the stored file: its key in storage. */
+  sha1: string;
+  stored: StoredRom;
+  /** Whether the table of this version of Ramona still lists the ROM. */
+  inTable: boolean;
+}
+
+/**
+ * The stored ROMs, described by the current table where it lists them. The
+ * copy of the table entry that was stored with the ROM is the fallback, for
+ * a ROM that a later version of the table no longer lists.
+ */
+export function shownRoms(stored: readonly StoredRom[], table: readonly KnownRom[]): ShownRom[] {
+  return stored.map((entry) => {
+    const current = table.find((rom) => rom.sha1 === entry.sha1);
+    const rom = current ?? entry.rom;
+    return {
+      sha1: entry.sha1,
+      id: rom.id,
+      name: rom.name,
+      machines: rom.machines,
+      stored: entry,
+      inTable: current !== undefined,
+    };
+  });
+}
+
+export async function startCore(): Promise<void> {
+  coreState.set({ status: 'loading' });
+  try {
+    const core = await loadCore();
+    const version = await core.version();
+    const table = parseKnownRoms(await core.knownRoms());
+    const machines = parseMachines(await core.machines());
+    log('info', `Core ${version} loaded; its table lists ${table.length} ROMs and ${machines.machines.length} machines.`);
+    coreState.set({ status: 'ready', core, version, table, machines });
+  } catch (error) {
+    const reason = describeError(error);
+    log('error', `The core could not be loaded: ${reason}`);
+    coreState.set({ status: 'failed', reason });
+  }
+}
+
+export async function startStore(): Promise<void> {
+  try {
+    store = await RomStore.open();
+    storedRoms.set(await store.list());
+    storeProblem.set(null);
+    log('info', `Storage opened; ${storedRoms.get().length} ROMs stored.`);
+  } catch (error) {
+    const reason = describeError(error);
+    log('error', `Storage could not be opened: ${reason}`);
+    storeProblem.set(reason);
+  }
+}
+
+async function reloadStored(): Promise<void> {
+  if (store === null) return;
+  storedRoms.set(await store.list());
+}
+
+/** Examines the files and stores the usable ROMs. `collected` may still be reading a dropped folder. */
+export async function importFiles(collected: Promise<CollectedFiles> | CollectedFiles): Promise<void> {
+  if (importState.get().status !== 'idle') return;
+  const core = coreState.get();
+  if (core.status !== 'ready') return;
+
+  importState.set({ status: 'collecting' });
+  try {
+    const { files, truncated } = await collected;
+    const hadRomsBefore = storedRoms.get().length > 0;
+    const report = await importRoms(files, {
+      identify: async (data) => parseRomInfo(await core.core.identifyRom(data)),
+      store: async (rom, data) => {
+        if (store === null) throw new Error(storeProblem.get() ?? 'The browser’s storage is not available.');
+        // The key is the checksum that the core computed from the content.
+        return store.put(rom, data, rom.sha1);
+      },
+      progress: (done, total) => importState.set({ status: 'examining', done, total }),
+    });
+    report.truncated = report.truncated || truncated;
+    // The log holds counts only: no file names (see `log.ts`).
+    log('info', `Import: ${files.length} files examined. ${JSON.stringify(countByStatus(report))}`);
+    await reloadStored();
+    lastReport.set(report);
+
+    // Requirement DATA-1: after the first import that left something worth
+    // keeping, ask the browser to protect the storage.
+    if (report.kept > 0 && !hadRomsBefore && storageState.get().protection !== 'protected') {
+      await requestProtection('first-import');
+    } else {
+      await refreshStorageState();
+    }
+  } catch (error) {
+    const reason = describeError(error);
+    log('error', `Import failed: ${reason}`);
+    storeProblem.set(reason);
+  } finally {
+    importState.set({ status: 'idle' });
+  }
+}
+
+export async function deleteRom(sha1: string): Promise<void> {
+  if (store === null) return;
+  try {
+    await store.delete(sha1);
+    log('info', 'A stored ROM was deleted.');
+    await reloadStored();
+    await refreshStorageState();
+  } catch (error) {
+    const reason = describeError(error);
+    log('error', `Deleting a ROM failed: ${reason}`);
+    storeProblem.set(reason);
+  }
+}
+
+/** Every setting, for the diagnostics text. */
+export async function allSettings(): Promise<Record<string, unknown>> {
+  if (store === null) return {};
+  try {
+    return await store.allSettings();
+  } catch {
+    return {};
+  }
+}

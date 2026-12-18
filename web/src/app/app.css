@@ -1,0 +1,496 @@
+/* The look of the app shell. No fonts, images or styles come from anywhere
+   else: the system's own fonts are used (requirement OFF-4). */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --text: #1d1d1f;
+  --muted: #55575c;
+  --accent: #0b5cad;
+  --accent-text: #ffffff;
+  --border: #c9c6bd;
+  --ready: #1a6b33;
+  --missing: #9a3412;
+  --danger: #b3261e;
+  --danger-text: #ffffff;
+  --code-bg: #eceae3;
+  --focus: #0b5cad;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 100%;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16171a;
+    --surface: #202227;
+    --text: #ecebe7;
+    --muted: #b1b3b8;
+    --accent: #8ab8f0;
+    --accent-text: #10131a;
+    --border: #4a4d55;
+    --ready: #7dd08f;
+    --missing: #f0a37a;
+    --danger: #f2b8b5;
+    --danger-text: #3a0b08;
+    --code-bg: #2b2e35;
+    --focus: #8ab8f0;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Headings and status lines receive focus from the app, to tell keyboard and
+   screen-reader users where they are; they are not controls. */
+h1:focus,
+h2:focus,
+h3:focus,
+h4:focus,
+main:focus,
+.announce:focus {
+  outline: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: -4rem;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+}
+
+.skip-link:focus {
+  top: 0.5rem;
+}
+
+/* Frame */
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding: 0.5rem 1.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  margin: 0;
+}
+
+.brand-name {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.brand-version {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.app-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Controls are at least 44 by 44 CSS pixels: large enough for touch
+   (iPad readiness rule 2 in PRD section 7.1). */
+.app-nav a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 0.5rem;
+  border-bottom: 3px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.app-nav a[aria-current="page"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+main.loading {
+  text-align: center;
+  padding-top: 20vh;
+}
+
+.app-footer {
+  padding: 1rem 1.5rem 1.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.app-footer p {
+  max-width: 62rem;
+  margin: 0.25rem auto;
+}
+
+#offline-status {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Content */
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.0625rem;
+}
+
+p,
+ul,
+ol {
+  margin: 0 0 0.75rem;
+}
+
+.lead {
+  font-size: 1.0625rem;
+}
+
+.panel {
+  margin: 0 0 1.25rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.panel > :last-child {
+  margin-bottom: 0;
+}
+
+.hint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+code,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+}
+
+code {
+  padding: 0.1em 0.3em;
+  background: var(--code-bg);
+  border-radius: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  padding: 0.75rem 1rem;
+  background: var(--code-bg);
+  border-radius: 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre code {
+  padding: 0;
+  background: none;
+}
+
+blockquote {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--accent);
+  background: var(--code-bg);
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Controls */
+
+button,
+a.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 1.125rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--accent);
+}
+
+button.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--danger-text);
+}
+
+button:disabled {
+  border-color: var(--border);
+  background: var(--code-bg);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+a.plain {
+  display: inline-block;
+  padding: 0.625rem 0;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.problem {
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--missing);
+  border-radius: 0.5rem;
+}
+
+.problem p:last-child {
+  margin-bottom: 0;
+}
+
+.progress:empty,
+.announce:empty,
+[role="status"]:empty {
+  display: none;
+}
+
+/* Tables */
+
+table {
+  width: 100%;
+  margin: 0 0 1rem;
+  border-collapse: collapse;
+}
+
+caption {
+  padding: 0.25rem 0;
+  text-align: left;
+  font-weight: 700;
+}
+
+th,
+td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+thead th {
+  border-bottom-width: 2px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+tbody th {
+  font-weight: 600;
+}
+
+.file-name,
+.detail {
+  overflow-wrap: anywhere;
+}
+
+.report-summary {
+  font-weight: 600;
+}
+
+/* Machines and ROMs */
+
+.status {
+  display: block;
+  font-weight: 600;
+}
+
+.status-mark {
+  display: inline-block;
+  width: 1.25rem;
+  font-weight: 700;
+}
+
+.status-ready {
+  color: var(--ready);
+}
+
+.status-missing {
+  color: var(--missing);
+}
+
+.machine-list,
+.stored-roms {
+  padding: 0;
+  list-style: none;
+}
+
+.machine-list li,
+.stored-roms li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.machine-list li:last-child,
+.stored-roms li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.stored-roms li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.diagnostics {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.8125rem;
+}
+
+.guide-contents ul {
+  columns: 2;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-contents h3 {
+  margin-top: 0;
+}
+
+.guide h3 {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  border: 0.5rem dashed var(--accent);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--text);
+  font-size: 1.75rem;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+.fatal {
+  max-width: 40rem;
+  margin: 15vh auto;
+  padding: 1.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
