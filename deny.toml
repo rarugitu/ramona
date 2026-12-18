@@ -11,6 +11,8 @@ confidence-threshold = 0.93
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Crates of this workspace depend on each other by path, with no version.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
