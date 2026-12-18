@@ -10,5 +10,6 @@ mod fuzz;
 mod gzip;
 mod import;
 mod inflate;
+mod mfm;
 mod vectors;
 mod zip;

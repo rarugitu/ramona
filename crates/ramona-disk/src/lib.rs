@@ -1,4 +1,5 @@
-//! Reading of floppy disk image files (ADF, ADZ, ZIP archives of ADF files).
+//! Reading of floppy disk image files (ADF, ADZ, ZIP archives of ADF files),
+//! and the encoding of their tracks as bit streams.
 //!
 //! Imported files are untrusted input: every reader here limits the sizes it
 //! accepts and never panics on malformed data.
@@ -10,6 +11,8 @@
 //!   sectors and blocks.
 //! - [`amigados`] reads the boot block and the volume name, for the game
 //!   library.
+//! - [`mfm`] turns a track of a disk image into the bit stream that the
+//!   drive delivers, and a bit stream back into sectors.
 //! - [`gzip`], [`zip`] and [`inflate`] are the readers of the containers.
 //!   They are written here from the published specifications (RFC 1952,
 //!   PKWARE's APPNOTE and RFC 1951) and use no other code.
@@ -24,6 +27,7 @@ mod crc32;
 pub mod gzip;
 mod import;
 pub mod inflate;
+pub mod mfm;
 pub mod zip;
 
 pub use adf::{ADF_HD_SIZE, ADF_SIZE, Adf, SizeClass};
@@ -32,6 +36,10 @@ pub use crc32::crc32;
 pub use import::{
     Damage, FoundImage, ImageKind, ImportReport, Limit, Limits, Packing, SkipReason, SkippedItem,
     UnsupportedFormat, inspect, inspect_with_limits,
+};
+pub use mfm::{
+    DecodeError, DecodedSector, DecodedTrack, MfmTrack, SectorHeader, SectorStatus, decode_track,
+    encode_track,
 };
 
 #[cfg(test)]
