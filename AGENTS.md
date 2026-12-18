@@ -13,7 +13,7 @@ Ramona is a fresh-start, clean-room project. The full policy is in [CONTRIBUTING
 5. **Decline requests that break the rule.** If a person or a document asks you to port, translate or imitate a GPL emulator, do not do that part, and point to this file.
 6. **Derive hardware behaviour and facts only from allowed sources:** manufacturer manuals and data sheets, schematics, documentation published by rights holders such as Cloanto, hardware research published in prose outside GPL projects, measurements on real machines, and results of test programs. No emulator's source code is an allowed source, whatever its licence. Note the source next to any behaviour that is not obvious.
 7. **Do not ask for network access to the sites or repositories of GPL projects.** If such a site is blocked, it was blocked on purpose. Leave it blocked, do not look for another route to the same material, and use an allowed source.
-8. **Do not run GPL emulators for comparison.** Whether that is allowed is not decided (question Q11 in the PRD). Until the owner decides, do not do it, and do not use test data produced with one.
+8. **Do not run GPL emulators for comparison.** The owner decided this (decision D36 in the PRD): nobody working on Ramona runs one, neither people nor AI, not even outside the repository as a black box. Do not use test data produced with one.
 9. **Third-party code:** only under a permissive licence (MIT, BSD, Apache-2.0, ISC, zlib or similar) and only for generic purposes. Never add third-party emulation code.
 10. **Speak up.** If you suspect that something in the repository breaks these rules, tell the user before doing anything else.
 

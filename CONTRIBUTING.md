@@ -42,7 +42,7 @@ A **GPL project**, in this policy, is an emulator or a hardware re-implementatio
    - Hardware research published in prose outside GPL projects: articles, books, wiki pages and forum posts that describe how the hardware behaves.
    - Measurements on real machines.
    - Results of test programs.
-6. **Do not run GPL emulators for comparison.** Whether a GPL emulator may be run outside the repository as a black box, to compare pictures, sound and test results, is not decided: it is question Q11 in the [PRD](docs/PRD.md#142-open-questions). Until the owner decides, it is not done, and test data produced with such an emulator is not used. Compare against real machines, recordings of them, and the allowed sources.
+6. **Do not run GPL emulators for comparison.** Nobody working on Ramona runs a GPL emulator to compare pictures, sound or test results: neither people nor AI, and not even outside the repository as a black box. Test data produced with such an emulator is not used. The owner decided this: it is decision D36 in the [PRD](docs/PRD.md#15-decision-log). Compare against real machines, recordings of them, and the allowed sources.
 7. **Record where knowledge came from.** When you implement hardware behaviour that is not obvious, note the source next to it: the document and section, the test, or the measurement.
 
 Ordinary development tools that happen to be GPL-licensed, such as Git or a compiler, are not affected: their code does not enter the repository or the app.

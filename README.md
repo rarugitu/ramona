@@ -18,7 +18,7 @@ An Amiga emulator for your web browser. It runs entirely on your device and play
 >
 > - Every line in this repository is written for this project.
 > - **No GPL-licensed code may be used in this repository, in any form:** not copied, adapted, translated, vendored or linked. That covers the GPL, LGPL and AGPL in every version.
-> - **No GPL-licensed emulator is consulted while working on Ramona:** not its source code, and not its documentation or website.
+> - **No GPL-licensed emulator is consulted while working on Ramona:** not its source code, and not its documentation or website. None is run for comparison either.
 > - **This applies to everyone: people, AI assistants and AI agents alike.**
 >
 > The full policy is in [CONTRIBUTING.md](CONTRIBUTING.md). AI agents get it as direct instructions in [AGENTS.md](AGENTS.md).

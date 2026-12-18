@@ -133,7 +133,7 @@ Not planned:
 2. A setup screen explains in two sentences what is needed: a Kickstart ROM and game disk images, both the user's own.
 3. The user drops their Amiga Forever `rom` folder, or individual files, onto the page. The app finds the usable ROMs and reports which machines are now available, for example: "Amiga 500: ready. Amiga 1200: needs Kickstart 3.1, file `amiga-os-310-a1200.rom`."
 4. The user drops a folder of disk images. Games appear in the library with multi-disk sets grouped.
-5. The app asks the browser to keep its storage, shows the answer in plain words and suggests installing the app.
+5. The app asks the browser to keep its storage, shows the answer in plain words and suggests installing the app. In Safari the order of installing and importing is still to be chosen (question Q3).
 
 **J2. Play (Player).** Open the app with or without a network. Click a game. It boots on the right machine. Play. Quit. Next time the game offers "Continue".
 
@@ -155,7 +155,7 @@ No calendar dates are set. Stages are ordered by exit criteria.
 
 | Stage | Public | Delivers | Exit criteria |
 |---|---|---|---|
-| **M0 Foundations** | No | Repository structure; Rust core crate with a native test runner; web shell skeleton; continuous integration with licence checks; clean-room policy in force; ROM identification data; deployment pipeline to GitHub Pages | CI is green; a placeholder build of shell and core deploys to the public address; policy and ROM guide are published |
+| **M0 Foundations** | No | Repository structure; Rust core crate with a native test runner; web shell skeleton; continuous integration with licence checks; clean-room policy in force; ROM identification data; deployment pipeline to GitHub Pages; a storage test page for Safari (decision D33) | CI is green; a placeholder build of shell and core deploys to the public address; policy and ROM guide are published; the two-week Safari storage test is running |
 | **M1 A500 first light** | No | 68000 CPU, memory map, CIAs, the OCS chipset far enough to produce a picture | CPU passes instruction-level test vectors; Kickstart 1.3 boots to its "insert disk" screen in the browser at full speed |
 | **M2 A500 first game** | No | Floppy drive and disk controller, blitter, copper, sprites, audio, keyboard, mouse, joystick | One family-list title is playable from start to finish with sound |
 | **0.1 A500 Preview** | Yes | All A500 family-list titles; the essential shell: ROM setup, game import, library, machine view, manual disk swap, kept disk writes, offline use, storage status | All A500 titles on the family list play correctly in Safari and Chrome; every requirement marked 0.1 is met |
@@ -190,6 +190,7 @@ The owner's instruction is that everything beyond playing classic games goes int
 - **Priority.** *Must*: the stage cannot ship without it. *Should*: expected, and may slip only with the owner's agreement. *Could*: welcome if cheap.
 - **By.** The stage in which the requirement has to be present: `M0`, `0.1`, `0.x` or `1.0`.
 - Requirements describe behaviour, not implementation.
+- IDs are not reused. A requirement that was dropped leaves a gap in the numbering.
 
 ### 6.2 Emulated machines
 
@@ -221,7 +222,6 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 | ROM-10 | A different Kickstart can be chosen per game from the imported ROMs, for example Kickstart 1.2 for an early title. | Should | 0.x |
 | ROM-11 | Any other ROM may be used at the user's own discretion. A file that looks like a ROM but is not in the table is reported as unrecognised, with its size and SHA-1 checksum, and can still be chosen from the machine view. | Must | 0.x |
 | ROM-12 | Common faulty images are detected and explained: wrong size, swapped bytes, the same data repeated. | Could | 1.0 |
-| ROM-13 | A small self-test image written for this project shows a picture and plays a sound, so that a first-time visitor can see the emulator work before owning a Kickstart. It also serves the automated tests. | Could | 0.x |
 | ROM-14 | An AROS ROM that the user imports is recognised from its content and shown by name. It comes as two files, a main ROM and an extension ROM, and the app keeps them together. The user can choose it for a machine at their own discretion. It is never bundled with the app. No compatibility is promised for it: games are tested with the original Kickstarts, and the AROS manual asks for a larger machine than the standard presets. | Must | 1.0 |
 
 ### 6.4 Games: import and library
@@ -346,6 +346,8 @@ The owner chose "protect and export saves": ask for persistent storage, show a c
 | DATA-9 | A reminder appears when saves newer than the last export have built up. It can be switched off. | Should | 1.0 |
 | DATA-10 | If stored data has gone missing, for example because the browser cleared it, the app says what is missing and how to bring it back, instead of failing silently. | Should | 1.0 |
 
+**Safari.** WebKit documents that a web app added to the Dock does not receive what the site stored in a Safari tab: only cookies are copied. ROMs and games imported in a tab would have to be imported again in the Dock app. How Ramona deals with this, and with Safari's seven-day rule (risk R3), is chosen after the test in M0 (question Q3, decision D33). DATA-1 and DATA-7 are revised then.
+
 ### 6.12 Updates
 
 | ID | Requirement | Priority | By |
@@ -451,7 +453,7 @@ The owner's instructions, given on 2026-12-18: *this code should be a fresh star
 3. **All emulation is our own.** Processors, custom chips, CIAs, floppy drive and controller, keyboard, board logic and disk encoding are written here. Third-party code serves only generic purposes such as compression, hashing, WebAssembly bindings, interface and testing tools.
 4. **No consulting of GPL projects.** GPL-licensed emulators and hardware re-implementations are not a source for anything in this repository: neither their source code nor their documentation, wikis, websites, issue trackers or release notes. A licence that is copyleft, mixed or unclear counts as GPL.
 5. **Where knowledge comes from.** Only from manufacturer documentation (hardware reference manuals, processor manuals, data sheets), schematics, documentation published by rights holders such as Cloanto, hardware research published in prose outside GPL projects, measurements on real machines, and the results of test programs. No emulator's source code is among these sources, whatever its licence.
-6. **Comparison.** Results are compared with real machines and with the sources in point 5. Whether a GPL emulator may be run as a black box for comparison is not decided (question Q11). Until it is, that is not done.
+6. **Comparison.** Results are compared with real machines, with the sources in point 5, with our own tests and with how the games are remembered. GPL emulators are never run for comparison, neither by people nor by AI, not even as black boxes outside the repository. No data produced with one is used (decision D36).
 7. **For AI and all.** The rule binds AI assistants and agents exactly as it binds people. An assistant is never pointed at a GPL project or asked to reproduce one. It does not fetch or search such projects and does not ask for network access to them. The person who submits a change answers for it.
 8. **Recorded origin.** Hardware behaviour that is not obvious is implemented with a note of where the knowledge came from.
 
@@ -555,11 +557,11 @@ Nothing is measured automatically, so these are checked by hand at each release.
 | ID | Risk | Mitigation |
 |---|---|---|
 | R1 | **Writing our own core is the largest possible effort**, and AGA with the 68EC020 is the hardest part. The project could stall before 1.0. | A500 first, with public previews that are already useful. The family list defines "done", not general compatibility. Exact timing and state saving from the start. Tests before features. A core written from scratch is a sustained effort, not a weekend project, and the plan treats it as one. |
-| R2 | **The clean-room rule slows problem solving**, because the usual shortcut, looking at how an existing emulator does it, is closed. AI assistants add a contamination risk of their own. | The policy is published and binds people and AI alike. Knowledge sources are recorded. Real hardware, recordings of it and our own test programs are the reference for comparison; whether GPL emulators may be run as black boxes is open (Q11). CI rejects dependencies with the wrong licence. |
-| R3 | **The browser clears the app's storage.** Safari removes a site's stored data after seven days of Safari use in which the user has not interacted with that site; web apps added to the Dock or Home Screen are counted separately. The user would lose the stored app, ROMs, games and saves. | Ask for persistent storage and show the answer honestly (DATA-1). Recommend installation, strongly in Safari (DATA-7). Export of saves (DATA-4) and reminders (DATA-9). Detect loss and explain recovery (DATA-10). Test the real behaviour on real devices during M0 (question Q3). |
+| R2 | **The clean-room rule slows problem solving**, because the usual shortcut, looking at how an existing emulator does it, is closed. AI assistants add a contamination risk of their own. | The policy is published and binds people and AI alike. Knowledge sources are recorded. Real hardware, recordings of it and our own test programs are the reference for comparison. GPL emulators are not run for comparison (decision D36). CI rejects dependencies with the wrong licence. |
+| R3 | **The browser clears the app's storage.** Safari removes a site's stored data after seven days of Safari use in which the user has not interacted with that site; web apps added to the Dock or Home Screen are counted separately. WebKit also documents that an app added to the Dock starts without the data that the site stored in a Safari tab. The user would lose the stored app, ROMs, games and saves. | Ask for persistent storage and show the answer honestly (DATA-1). Recommend installation, strongly in Safari (DATA-7). Export of saves (DATA-4) and reminders (DATA-9). Detect loss and explain recovery (DATA-10). Measure the real behaviour on the owner's Mac with a test page built in M0, then choose how Ramona handles Safari (question Q3, decision D33). |
 | R4 | **Speed.** Exact emulation of the A1200 in WebAssembly might not reach full speed in Safari, or might leave no headroom for an iPad. | Benchmarks in CI from M1. Headroom targets in section 7.2. Stock machines only (C7). |
 | R5 | **Uneven motion.** The machines produce 50 pictures per second and most Mac screens show 60, so smooth scrolling can stutter slightly. | Accept and document it for 1.0. Keep sound free of dropouts as the priority. Look at smoothing options with the CRT milestone. |
-| R6 | **Setup puts visitors off**, since nothing runs without a ROM. | This is an accepted consequence of the own-ROMs decision. The setup screen and ROM guide carry the load. The free AROS ROM gives a visitor a way to start without buying anything, though they have to fetch it themselves (ROM-14). The self-test image (ROM-13) would let visitors see something at once. |
+| R6 | **Setup puts visitors off**, since nothing runs without a ROM. | This is an accepted consequence of the own-ROMs decision. The setup screen and ROM guide carry the load. The free AROS ROM gives a visitor a way to start without buying anything, though they have to fetch it themselves (ROM-14). A demo that runs without a ROM is not planned (decision D34). |
 | R7 | **Plain disk images have limits.** Many original disks used formats that an ADF cannot hold, and images from other sources vary in quality. Some titles on a user's list may not be runnable in 1.0. | Say so in the help and in the import report. Check the owner's images for the family list early, in M2. IPF support is an optional milestone. |
 | R8 | **Legal exposure**: trademark complaints, for example over the use of the Amiga name; blame for what users import; or use of Amiga Forever's ROMs beyond what its licence allows. | Ship nothing copyrighted and link to nothing unlicensed. Use the Amiga name only in plain descriptions, with no slogan and no logos (decision D27), and state clearly that the project is not affiliated (DOC-1). Leave the lawfulness of a use to the user and say so (section 10, decision D24). Do not decode encoded ROMs (decision D26). Be ready to change the product name. |
 | R9 | **Limits of GitHub Pages**: no response headers and short caching rules chosen by the host. | Requirement OFF-5 and constraint A2: the build must not depend on the host. |
@@ -624,12 +626,9 @@ Settled: A3 by decision D32.
 
 | ID | Question | Needed by |
 |---|---|---|
-| Q3 | How does Safari really treat the app's storage: in a normal tab once persistent storage is granted, and when added to the Dock? The wording of the storage status depends on the answer. | M0 |
-| Q9 | Is the self-test image (ROM-13) worth building? | 0.x |
-| Q10 | Does any family title need a second fire button or two players before the respective milestones? | M2 |
-| Q11 | May GPL-licensed emulators be run, outside the repository, as black boxes to compare pictures, sound and test results? The same answer decides whether test data produced with such an emulator may be used. Until the owner decides, the answer is no. | M1 |
+| Q3 | How should Ramona handle Safari's storage rules? The choice is made after a two-week test on the owner's Mac (decision D33). The test shows whether a normal tab is granted persistent storage, whether its data survives seven days of Safari use without a visit, and whether an app in the Dock keeps its data. The candidates are: ask for the Dock before the first import, warn only, or require the Dock. | M1 |
 
-Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, and Q12 by D24.
+Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, Q9 by D34, Q10 by D35, Q11 by D36, and Q12 by D24.
 
 ## 15. Decision log
 
@@ -669,6 +668,10 @@ All decisions were made by the owner on 2026-12-18.
 | D30 | The owner's Amiga Forever installation | It is not needed, and the edition does not matter. Users go by file name and checksum, which the ROM guide gives. Encoded ROMs are not supported in any case (D26). Closes Q4. |
 | D31 | RP9 | Everything about RP9 comes after 1.0. `.rp9` files are not accepted before then, not even as plain archives. Closes Q5. |
 | D32 | Polish interface | Wanted after 1.0. The interface is in English until then. Closes Q6. |
+| D33 | Storage in Safari | Measure first. Nothing is decided before a test: a small test page is built in M0 and stays on the owner's Mac for two weeks. How Ramona handles Safari is chosen from what really happens. Q3 stays open until then. |
+| D34 | Self-test image | Tests only. It stays a development tool for the automated tests and is not offered to visitors. Requirement ROM-13 is dropped. Closes Q9. |
+| D35 | Players and fire buttons | The plan stays: one player at a time through 1.0, local two-player as an optional milestone after 1.0, and a second fire button in 0.x. Closes Q10. |
+| D36 | Running GPL emulators | No, never. Nobody working on Ramona runs a GPL emulator for comparison, neither people nor AI, and no data produced with one is used. Closes Q11. |
 
 ## 16. Glossary
 
@@ -719,6 +722,7 @@ Browser platform:
 - [WebKit: updates to storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)
 - [WebKit: the seven-day cap on script-writable storage](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/)
 - [WebKit: tracking prevention, with the exemption for Home Screen web apps](https://webkit.org/tracking-prevention/)
+- [WebKit: web apps on Mac, in the notes on Safari 17.0](https://webkit.org/blog/14445/webkit-features-in-safari-17-0/)
 - [MDN: storage quotas and eviction criteria](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
 - [web.dev: persistent storage](https://web.dev/articles/persistent-storage)
 - [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
