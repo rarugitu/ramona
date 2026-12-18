@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agnus;
 pub mod blitter;
 pub mod bus;
 pub mod cia;
