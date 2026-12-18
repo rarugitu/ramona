@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | **Product** | Ramona: an Amiga emulator for your web browser |
-| **Status** | Draft 1 |
+| **Status** | Draft 1, reviewed with the owner: all assumptions are settled and one question is open (Q3) |
 | **Date** | 2026-12-18 |
 | **Owner** | Repository owner (see `.github/CODEOWNERS`) |
 | **Companion documents** | [ROM guide](rom-guide.md) · [Contributing and clean-room policy](../CONTRIBUTING.md) |
 
-This document records what Ramona is, who it is for, what version 1.0 must do and in what order it gets there. It was produced from a question-and-answer session with the owner on 2026-12-18. Every decision from that session is listed in [section 15](#15-decision-log). Points the owner was not asked about are collected in [section 14](#14-assumptions-and-open-questions) as assumptions to confirm.
+This document records what Ramona is, who it is for, what version 1.0 must do and in what order it gets there. It was produced from a question-and-answer session with the owner on 2026-12-18. Every decision from that session is listed in [section 15](#15-decision-log). The assumptions made while writing it were put to the owner as well and are settled. The one open question is in [section 14](#14-assumptions-and-open-questions).
 
 ## Contents
 
@@ -90,11 +90,12 @@ Never, by principle:
 Decided against for now:
 
 - A bundled replacement ROM. The owner chose own ROMs only. An AROS ROM that a user imports is recognised (ROM-14), but none is shipped.
+- Profiles and a child mode. Everybody who uses the same browser shares one library, and the save slots of each game keep people's progress apart (decision D39).
 
 After 1.0, as optional milestones (see [section 5.3](#53-after-10-optional-milestones)):
 
 - Hard-disk content: WHDLoad packages, hard-disk images, RP9 packages.
-- Disk formats that preserve copy protection, such as IPF.
+- More disk formats: DMS, and formats that preserve copy protection, such as IPF.
 - Local two-player, CRT shaders, audio tuning controls, drive sounds.
 - The iPad as a supported, tested platform, with touch controls.
 - A Polish interface.
@@ -155,7 +156,7 @@ No calendar dates are set. Stages are ordered by exit criteria.
 
 | Stage | Public | Delivers | Exit criteria |
 |---|---|---|---|
-| **M0 Foundations** | No | Repository structure; Rust core crate with a native test runner; web shell skeleton; continuous integration with licence checks; clean-room policy in force; ROM identification data; deployment pipeline to GitHub Pages; a storage test page for Safari (decision D33) | CI is green; a placeholder build of shell and core deploys to the public address; policy and ROM guide are published; the two-week Safari storage test is running |
+| **M0 Foundations** | No | Repository structure; Rust core crate with a native test runner; web shell skeleton; continuous integration with licence checks; clean-room policy in force; ROM identification data; deployment pipeline to GitHub Pages; a storage test page for Safari (decision D33) | CI is green; a placeholder build of shell and core deploys under its own path at the public address; policy and ROM guide are published; the two-week Safari storage test is running |
 | **M1 A500 first light** | No | 68000 CPU, memory map, CIAs, the OCS chipset far enough to produce a picture | CPU passes instruction-level test vectors; Kickstart 1.3 boots to its "insert disk" screen in the browser at full speed |
 | **M2 A500 first game** | No | Floppy drive and disk controller, blitter, copper, sprites, audio, keyboard, mouse, joystick | One family-list title is playable from start to finish with sound |
 | **0.1 A500 Preview** | Yes | All A500 family-list titles; the essential shell: ROM setup, game import, library, machine view, manual disk swap, kept disk writes, offline use, storage status | All A500 titles on the family list play correctly in Safari and Chrome; every requirement marked 0.1 is met |
@@ -165,23 +166,26 @@ No calendar dates are set. Stages are ordered by exit criteria.
 
 ### 5.2 What "public" means before 0.1
 
-Until 0.1 the public address serves a short project page. From 0.1 it serves the app, labelled as a preview until 1.0.
+Until 0.1 the public address serves a short project page: what Ramona is, its status, and links to the repository and the ROM guide. Test pages, such as the Safari storage test, sit under their own paths (decision D44). From 0.1 the address serves the app, labelled as a preview until 1.0.
 
 ### 5.3 After 1.0: optional milestones
 
-The owner's instruction is that everything beyond playing classic games goes into optional milestones. The order below is a proposal (assumption A8).
+The owner's instruction is that everything beyond playing classic games goes into optional milestones. Hard-disk games come first, as the owner said. The order of the others is decided when 1.0 ships (decision D43): the list is not ranked.
 
-1. **Hard-disk games.** Hard-disk emulation, WHDLoad packages and import of Amiga Forever RP9 packages. The owner named these as the first things after 1.0.
-2. **Polish interface.** The interface in Polish, with a setting to switch language. The owner wants it after 1.0 (decision D32). It is small and does not depend on the other milestones.
-3. **iPad.** Touch controls (on-screen joystick and keyboard), Home Screen installation flow, iPadOS Safari as a release-gating platform.
-4. **Local two-player.** Second joystick or gamepad, second mouse.
-5. **CRT look and sound.** Scanline and CRT shader, audio filter and stereo-separation controls, drive sounds.
-6. **Full backup and transfer.** One file with the whole library (ROMs, games, saves, settings) for moving to another device.
-7. **More disk formats.** IPF and other preservation formats for original disks with copy protection.
-8. **Demoscene and music.** Accuracy work driven by demos; module playback.
-9. **Workbench and applications.** Hard-disk images, exchanging files with the host.
-10. **Development tools.** Run an executable directly, debugger, serial log.
-11. **More machines.** A600, CD32 and others.
+**First: hard-disk games.** Hard-disk emulation, WHDLoad packages and import of Amiga Forever RP9 packages.
+
+The others, in no particular order:
+
+- **Polish interface.** The interface in Polish, with a setting to switch language. The owner wants it after 1.0 (decision D32). It is small and does not depend on the other milestones.
+- **iPad.** Touch controls (on-screen joystick and keyboard), Home Screen installation flow, iPadOS Safari as a release-gating platform.
+- **Local two-player.** Second joystick or gamepad, second mouse.
+- **CRT look and sound.** Scanline and CRT shader, audio filter and stereo-separation controls, drive sounds.
+- **Full backup and transfer.** One file with the whole library (ROMs, games, saves, settings) for moving to another device.
+- **More disk formats.** DMS, and IPF and other preservation formats for original disks with copy protection.
+- **Demoscene and music.** Accuracy work driven by demos; module playback.
+- **Workbench and applications.** Hard-disk images, exchanging files with the host.
+- **Development tools.** Run an executable directly, debugger, serial log.
+- **More machines.** A600, CD32 and others.
 
 ## 6. Functional requirements
 
@@ -241,7 +245,6 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 | LIB-11 | No information about games is fetched from the network. | Must | 0.1 |
 | LIB-12 | The picture of a game is a screenshot taken automatically during the user's own play. Before the first session a neutral placeholder is shown. The user can choose a different moment. | Must | 0.x |
 | LIB-13 | A new game starts on the Amiga 500 preset, or on the Amiga 1200 preset when its file name carries an AGA marker. If a game fails to start, "try another machine" offers the other presets. | Should | 1.0 |
-| LIB-14 | DMS (DiskMasher) images can be imported. | Should | 1.0 |
 | LIB-15 | Favourites, and a free-text note per game, for example "F1 starts a one-player game". | Could | 1.0 |
 | LIB-16 | A cover picture chosen by the user from a local file. | Could | 1.0 |
 
@@ -376,7 +379,7 @@ The owner chose "protect and export saves": ask for persistent storage, show a c
 | **3: best effort** | Other Chromium browsers; Chrome and Edge on Windows, Linux and ChromeOS; Firefox; Android tablets | Built on web standards, so expected to work; problems are fixed when cheap |
 | **Unsupported** | Phones | Not blocked, not designed for |
 
-No particular Mac is named as the reference device: the app runs in the browser, and the browsers are what tier 1 names (decision D29). Hardware matters in one respect only, which is speed. The targets in section 7.2 assume a Mac with Apple silicon (assumption A1). On an older Mac the app works the same, but may not hold full speed.
+No particular Mac is named as the reference device: the app runs in the browser, and the browsers are what tier 1 names (decision D29). Hardware matters in one respect only, which is speed. The targets in section 7.2 apply to Macs with Apple silicon (decision D37). Intel Macs are best effort: the app works the same there, with no promise of full speed.
 
 **iPad readiness rules.** These apply to all work for 1.0:
 
@@ -389,7 +392,7 @@ No particular Mac is named as the reference device: the app runs in the browser,
 
 ### 7.2 Performance
 
-These are first targets, to be checked at M2 and revised (assumption A10). All apply to a Mac with Apple silicon (assumption A1).
+These numbers are guides that steer the work. At M2 they are measured, and corrected numbers are put to the owner to confirm (decision D45). All apply to a Mac with Apple silicon (decision D37).
 
 | Aspect | Target |
 |---|---|
@@ -407,7 +410,7 @@ These are first targets, to be checked at M2 and revised (assumption A10). All a
 
 ### 7.3 Privacy and security
 
-- No telemetry, no analytics, no cookies, no third-party requests (OFF-4).
+- No telemetry, no analytics, no crash or error reports, no cookies, no third-party requests (OFF-4, decision D38).
 - User files are processed only in the browser.
 - Imported files are untrusted input. Every reader of archives, compressed images, disk images, ROMs, save states and export files is written in memory-safe code, limits the sizes it accepts and is covered by fuzz tests.
 - Software running inside the emulated machine cannot reach files on the host, the network or the data of other sites.
@@ -468,7 +471,7 @@ The family list is the gate, not exactness for its own sake. Still, many titles 
 | Processor | Each instruction of the 68000 and the 68020 against instruction-level test vectors, including bus timing for the 68000. Published vectors are used only where their licence is permissive and their origin fits the clean-room rule; otherwise vectors are produced for this project | Public CI |
 | Chips | Test programs written for this project, run on a small test ROM of our own | Public CI |
 | System | Kickstart start-up and hardware diagnostics, using the owner's ROMs | Locally only |
-| Games | The family list: a play-through checklist for each release, plus automated comparison of picture and sound, up to the title screen, with earlier accepted runs of our own core | Locally only |
+| Games | The family list: the checks of section 11.1 for each release, plus automated comparison of picture and sound, up to the title screen, with earlier accepted runs of our own core | Locally only |
 | App | The shell in both tier-1 browser engines: offline start, import, save and restore, update with data conversion | Public CI |
 | Speed | Benchmarks of the core, tracked for every change | Public CI |
 
@@ -521,7 +524,7 @@ This section states the project's position. It is not legal advice.
 - **Documentation only.** What Ramona adds is documentation of which file is what, in Amiga Forever and in AROS. It is written in the project's own words from facts that the rights holders publish themselves, and it names its sources. Ramona distributes no ROM, decodes no encoded ROM and links to no unlicensed copy.
 - **Games.** They are copyrighted unless their owners have released them. "Abandonware" is not a licence. Ramona ships none, hosts none and links to none.
 - **User responsibility.** Users may import only files they have the right to use. Any ROM may be used at the user's own discretion, and whether a use is lawful is for the user to consult or decide. The first-run text and the help say so.
-- **Trademarks.** The names Amiga, Kickstart, Workbench and Amiga Forever are used only to say what the software emulates and which products it works with. Cloanto's legal notes name Amiga Corporation as the owner of the first three and Cloanto Corporation as the owner of the last. No logos or artwork are used. The product is called Ramona and is described as "An Amiga emulator for your web browser." The Amiga name appears only in plain descriptions like this one, never in a slogan, logo, domain or icon (decision D27). See risk R8.
+- **Trademarks.** The names Amiga, Kickstart, Workbench and Amiga Forever are used only to say what the software emulates and which products it works with. Cloanto's legal notes name Amiga Corporation as the owner of the first three and Cloanto Corporation as the owner of the last. No logos or artwork are used. The product is called Ramona (decision D48) and is described as "An Amiga emulator for your web browser." The Amiga name appears only in plain descriptions like this one, never in a slogan, logo, domain or icon (decision D27). See risk R8.
 - **Project licence.** MIT, with third-party notices shipped in the app.
 - **Clean room.** As in section 8.2.
 
@@ -529,14 +532,16 @@ This section states the project's position. It is not legal advice.
 
 ### 11.1 When a game "plays correctly"
 
-In each tier-1 browser on a Mac with Apple silicon (assumption A1), with the original Kickstart for the game's machine:
+In each tier-1 browser on a Mac with Apple silicon (decision D37), with the original Kickstart for the game's machine:
 
 1. It starts from a click in the library with no further configuration.
 2. Picture and sound show no fault caused by the emulation, judged against a real machine or a recording of one.
 3. The speed is right and the sound has no dropouts.
-4. It can be played to the depth agreed for that title without a crash or hang caused by the emulation. The default depth is to the end, or one hour including every disk for games without an end (assumption A11).
+4. It can be played to the full depth without a crash or hang caused by the emulation. The full depth is to the end, or one hour including every disk for games without an end.
 5. Disk swapping works, and what the game saves to disk is still there after the app is restarted.
 6. From the release that introduces save states: a state saved at three different points restores correctly each time.
+
+How much is played (decision D46): each title is played to the full depth once, in one browser, before the first release that includes it. For every later release each title is rechecked for about 15 minutes in each tier-1 browser.
 
 ### 11.2 Success measures
 
@@ -601,26 +606,25 @@ Each title needs disk images that the owner has the right to use, in plain ADF f
 
 ## 14. Assumptions and open questions
 
-### 14.1 Assumptions to confirm
+### 14.1 Assumptions
 
-These were not put to the owner. Each is a default chosen to keep the document complete.
+None are left to confirm. The assumptions made while this document was written were put to the owner one by one, and each is settled by a decision:
 
-| ID | Assumption |
+| Assumption | Settled by |
 |---|---|
-| A1 | The speed targets assume a Mac with Apple silicon. No particular model is named (decision D29). |
-| A2 | "Nothing reported" includes crash and error reports: there is no telemetry of any kind. |
-| A4 | There is one shared library per browser: no profiles and no child mode. |
-| A5 | The Amiga 500 Plus preset (MACH-3) is a Should for 0.x. |
-| A6 | DMS import (LIB-14) is a Should for 1.0. |
-| A7 | Gamepads arrive in 0.x, not in 0.1. |
-| A8 | The order of the optional milestones in section 5.3. |
-| A9 | The public address shows a simple project page until 0.1. |
-| A10 | The performance and size targets in sections 6.10 and 7.2 are first guesses. |
-| A11 | The default depth for "plays correctly" is to the end, or one hour for games without an end. |
-| A12 | Kickstart 3.1 is the default for the Amiga 1200 preset, and 3.0 is accepted. |
-| A13 | The product is named Ramona, after the repository. |
-
-Settled: A3 by decision D32.
+| A1, Macs | D37 |
+| A2, error reports | D38 |
+| A3, language of the interface | D32 |
+| A4, one library | D39 |
+| A5, Amiga 500 Plus | D40 |
+| A6, DMS | D41 |
+| A7, gamepads | D42 |
+| A8, order after 1.0 | D43 |
+| A9, address before 0.1 | D44 |
+| A10, performance targets | D45 |
+| A11, depth of game testing | D46 |
+| A12, Kickstart for the Amiga 1200 | D47 |
+| A13, product name | D48 |
 
 ### 14.2 Open questions
 
@@ -672,6 +676,18 @@ All decisions were made by the owner on 2026-12-18.
 | D34 | Self-test image | Tests only. It stays a development tool for the automated tests and is not offered to visitors. Requirement ROM-13 is dropped. Closes Q9. |
 | D35 | Players and fire buttons | The plan stays: one player at a time through 1.0, local two-player as an optional milestone after 1.0, and a second fire button in 0.x. Closes Q10. |
 | D36 | Running GPL emulators | No, never. Nobody working on Ramona runs a GPL emulator for comparison, neither people nor AI, and no data produced with one is used. Closes Q11. |
+| D37 | Macs | Apple silicon only: the speed targets apply to Macs with Apple silicon. Intel Macs are best effort. Settles A1. |
+| D38 | Error reports | Nothing automatic: no crash reports, no statistics, and no network requests except for the app's own files. Settles A2. |
+| D39 | Library | One shared library per browser. No profiles and no child mode. Settles A4. |
+| D40 | Amiga 500 Plus | Kept as planned: a Should in the 0.x releases. Settles A5. |
+| D41 | DMS | After 1.0, with the other disk formats. Version 1 reads ADF, ADZ and ZIP. Requirement LIB-14 is dropped. Settles A6. |
+| D42 | Gamepads | In 0.x, as planned. The first preview is played with keyboard and mouse. Settles A7. |
+| D43 | Order after 1.0 | Decided after 1.0. Only "hard-disk games first" is fixed. The other optional milestones are an unordered list, ranked when 1.0 ships. Settles A8. |
+| D44 | Address before 0.1 | A short project page. Test pages sit under their own paths. Settles A9. |
+| D45 | Performance targets | Guides, revised at M2: they are measured then, and corrected numbers are put to the owner to confirm. Settles A10. |
+| D46 | Depth of game testing | To the end once, then short checks. Each title is played to the end, or for one hour, once, in one browser, before the first release that includes it. Later releases recheck each title for about 15 minutes in each browser. Settles A11. |
+| D47 | Kickstart for the Amiga 1200 | 3.1 is the default and 3.0 is accepted. Settles A12. |
+| D48 | Product name | Ramona stays. The precaution of being ready to change it remains (risk R8). Settles A13. |
 
 ## 16. Glossary
 
