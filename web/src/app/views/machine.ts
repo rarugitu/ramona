@@ -428,7 +428,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
         break;
     }
   };
-  attachInput({ screen: screenElement, canvas, onShortcut });
+  attachInput({ screen: screenElement, canvas, area: () => picture?.area ?? null, onShortcut });
   const overlay = overlayView({ frame, stage, screen: screenElement, toggleFullScreen: switchFullScreen, onShortcut });
   stage.append(overlay.element);
   frame.append(fullLightsRow, strip);

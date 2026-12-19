@@ -28,6 +28,7 @@ export function keyStripView(onSize: () => void): HTMLElement {
     element.dataset['raw'] = String(raw);
     return element;
   });
+  const escape = keyButton(t.escape, () => pressKey(RAW.escape));
   const help = keyButton(t.help, () => pressKey(RAW.help));
   const functions = Array.from({ length: 10 }, (_, index) => keyButton(`F${index + 1}`, () => pressKey(functionKey(index + 1))));
   const reset = keyButton(t.reset, () => keyboardReset());
@@ -67,7 +68,7 @@ export function keyStripView(onSize: () => void): HTMLElement {
     h(
       'div',
       { class: 'strip-keys' },
-      h('div', { class: 'strip-row' }, ...sticky, help, reset, more),
+      h('div', { class: 'strip-row' }, ...sticky, escape, help, reset, more),
       h('div', { class: 'strip-row' }, ...functions),
       international,
     ),

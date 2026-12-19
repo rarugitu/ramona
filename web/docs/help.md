@@ -73,7 +73,7 @@ If a file looks like a Kickstart ROM and Ramona does not know it, the report on 
 ## Controls
 
 - The mouse is in port 1 and the joystick in port 2, both at once. "Controller port 1" and "Controller port 2" under "Sound, controls and picture" change that: each port can have the mouse, the keys, a gamepad, both as one joystick, or nothing.
-- Click the picture to play with the mouse. Esc gives the mouse back.
+- Click the picture to play with the mouse. Esc gives the mouse back, and does not reach the game then. To send Esc to the game all the same, use its shortcut in the [keyboard map](#keyboard) or the button "Esc" of "Show Amiga keys below the picture". A game that needs no mouse can have "Nothing" in port 1: then the picture does not take the mouse at all.
 - The joystick is on the arrow keys with the space bar as the fire button. Other layouts, and keys of your own choice, are under "Sound, controls and picture" on the Machine view.
 - A gamepad is the joystick too. Connect it and press one of its buttons: browsers report a gamepad only then. "Buttons of the gamepad" says what each button does.
 - Many games jump with "up". "One more key for up" puts it on a key of your choice, and a button of the gamepad can be "up" as well.

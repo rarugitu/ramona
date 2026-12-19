@@ -56,8 +56,9 @@ const READY: Readonly<Record<Exclude<JoystickLayout, 'custom'>, JoystickKeys>> =
   },
 };
 
-/** The keys of a layout. */
-export function layoutKeys(layout: JoystickLayout, custom: CustomKeys): JoystickKeys {
+/** The keys of a layout. A MacBook has no right Control key, so on a Mac right Option fires as well where that one does. */
+export function layoutKeys(layout: JoystickLayout, custom: CustomKeys, mac = false): JoystickKeys {
+  if (mac && layout === 'arrows-ctrl') return { ...READY[layout], AltRight: JOYSTICK.fire };
   if (layout !== 'custom') return READY[layout];
   return Object.fromEntries(JOYSTICK_SWITCHES.map((name) => [custom[name], JOYSTICK[name]]));
 }

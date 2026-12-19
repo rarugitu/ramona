@@ -26,8 +26,17 @@
 //
 // Some shortcuts stand for an Amiga key that the browser or the operating
 // system may keep for itself (requirement IN-2): the function keys, Help,
-// the two Amiga keys and the keyboard reset. Before one of those, Control
+// the two Amiga keys, the keyboard reset and Esc. Before one of those, Control
 // and Alt go up in the machine, so that it sees the key alone.
+//
+// # Esc
+//
+// Esc is a key of the Amiga, and in many games it ends the game. It is also
+// the browser's key to give the mouse back and to leave full screen, and
+// browsers differ in whether the page hears of it then. So while the machine
+// has the mouse or the picture fills the screen, Esc is not sent to the
+// machine, nor just after that: a second press, to be sure, must not end the
+// game either (`EscapeGuard`).
 
 import { JOYSTICK_KEYS, type JoystickKeys } from './joystick-layouts.ts';
 
@@ -37,7 +46,7 @@ export { JOYSTICK, JOYSTICK_KEYS } from './joystick-layouts.ts';
 export type AppShortcut = 'release' | 'pause' | 'fullscreen' | 'joystick' | 'mute' | 'disk' | 'quick-save' | 'quick-load' | 'undo-load' | 'overlay' | 'key-strip';
 type FunctionKey = 'f1' | 'f2' | 'f3' | 'f4' | 'f5' | 'f6' | 'f7' | 'f8' | 'f9' | 'f10';
 /** An Amiga key, or the keyboard's reset, by another way. */
-export type MachineKey = 'help' | 'left-amiga' | 'right-amiga' | 'keyboard-reset' | FunctionKey;
+export type MachineKey = 'escape' | 'help' | 'left-amiga' | 'right-amiga' | 'keyboard-reset' | FunctionKey;
 export type Shortcut = AppShortcut | MachineKey;
 
 /** The shortcuts that stand for keys of the machine: Control and Alt with one of these keys. */
@@ -53,6 +62,8 @@ export const MACHINE_KEY_SHORTCUTS: Readonly<Record<string, MachineKey>> = {
   Digit9: 'f9',
   Digit0: 'f10',
   KeyH: 'help',
+  // X for "exit".
+  KeyX: 'escape',
   // Side by side, the left one for the left key.
   Comma: 'left-amiga',
   Period: 'right-amiga',
@@ -126,6 +137,26 @@ export interface KeyboardOptions {
    * the key. With this set, each of the two counts as one press.
    */
   capsLockPerEvent?: boolean;
+}
+
+/** How long after it was last of use to the browser Esc stays away from the machine, in milliseconds. */
+export const ESCAPE_GRACE = 1000;
+
+/** Decides whether a press of Esc is meant for the browser, and not for the machine. Times are in milliseconds. */
+export class EscapeGuard {
+  #until = -Infinity;
+
+  /** The mouse was given back, or full screen was left. */
+  left(now: number): void {
+    this.#until = now + ESCAPE_GRACE;
+  }
+
+  /** Esc goes down. `inUse`: the machine has the mouse, or the picture fills the screen. */
+  keeps(inUse: boolean, now: number): boolean {
+    if (!inUse && now >= this.#until) return false;
+    this.#until = now + ESCAPE_GRACE;
+    return true;
+  }
 }
 
 /** Which keys are down in the machine, and what each keyboard event changes about that. */

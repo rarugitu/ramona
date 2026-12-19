@@ -88,11 +88,10 @@ export function keyboardMap(): { element: HTMLElement; dispose: () => void } {
 
 /** The shortcuts of Ramona as a table. */
 export function shortcutTable(): HTMLElement {
-  const mac = isMac();
   return h(
     'table',
     { class: 'report' },
-    h('caption', {}, t.shortcutsCaption(mac)),
+    h('caption', {}, t.shortcutsCaption),
     h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t.columnKey), h('th', { scope: 'col' }, t.columnDoes))),
     h('tbody', {}, ...t.shortcuts.map(([key, does]) => h('tr', {}, h('th', { scope: 'row' }, key), h('td', {}, does)))),
   );

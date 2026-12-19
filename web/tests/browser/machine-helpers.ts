@@ -3,10 +3,14 @@
 
 import { expect, type Page } from '@playwright/test';
 
+import { shortcutModifiers } from '../../src/app/keyboard-layout.ts';
 import { testRom, type TestRomOptions } from '../test-rom.ts';
 import type { CoreFacts } from './fixtures.ts';
 import type { TestHooks } from './hooks/store-hooks.ts';
 import { openApp } from './helpers.ts';
+
+/** What the app calls Control and Alt: the browsers under test report the platform they run on. */
+export const MOD = shortcutModifiers(process.platform === 'darwin');
 
 /**
  * Stores the test ROM in the app's own storage, under the identity of the

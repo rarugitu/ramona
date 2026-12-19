@@ -89,6 +89,10 @@ test('every layout has the four directions and a fire button', () => {
     for (const name of JOYSTICK_SWITCHES) assert.ok(bits.includes(JOYSTICK[name]), `${layout} has ${name}`);
   }
   assert.deepEqual(layoutKeys('arrows-space', DEFAULT_CUSTOM_KEYS), JOYSTICK_KEYS);
+  // A MacBook has no right Control key.
+  assert.equal(layoutKeys('arrows-ctrl', DEFAULT_CUSTOM_KEYS)['AltRight'], undefined);
+  assert.deepEqual(layoutKeys('arrows-ctrl', DEFAULT_CUSTOM_KEYS, true), { ...layoutKeys('arrows-ctrl', DEFAULT_CUSTOM_KEYS), AltRight: JOYSTICK.fire });
+  for (const layout of JOYSTICK_LAYOUTS) if (layout !== 'arrows-ctrl') assert.deepEqual(layoutKeys(layout, DEFAULT_CUSTOM_KEYS, true), layoutKeys(layout, DEFAULT_CUSTOM_KEYS));
   assert.deepEqual(layoutKeys('custom', { up: 'KeyQ', down: 'KeyA', left: 'KeyO', right: 'KeyP', fire: 'ShiftLeft' }), {
     KeyQ: 1,
     KeyA: 2,

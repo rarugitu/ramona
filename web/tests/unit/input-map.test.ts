@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { Core } from '../../src/core/core.ts';
 import { parseKeyMap, rawCodes } from '../../src/core/machine-json.ts';
 import {
+  ESCAPE_GRACE,
+  EscapeGuard,
   JOYSTICK,
   JOYSTICK_KEYS,
   KeyboardInput,
@@ -31,6 +33,25 @@ function key(code: string, more: Partial<KeyLike> = {}): KeyLike {
 const keyDown = (raw: number): KeyEffect => ({ type: 'key', raw, down: true });
 const keyUp = (raw: number): KeyEffect => ({ type: 'key', raw, down: false });
 const stick = (bits: number): KeyEffect => ({ type: 'joystick', bits });
+
+test('an Esc that is for the browser does not reach the machine, nor does a second one', () => {
+  const guard = new EscapeGuard();
+  // A key of the game like any other.
+  assert.equal(guard.keeps(false, 0), false);
+  assert.equal(guard.keeps(false, 10), false);
+  // The machine has the mouse: the press gives it back, and more presses do nothing.
+  assert.equal(guard.keeps(true, 5000), true);
+  assert.equal(guard.keeps(false, 5200), true);
+  assert.equal(guard.keeps(false, 5200 + ESCAPE_GRACE - 1), true);
+  // Then it is the game's again.
+  assert.equal(guard.keeps(false, 5200 + 2 * ESCAPE_GRACE), false);
+  // A browser that keeps the first press to itself: the page only sees the mouse come back.
+  guard.left(20_000);
+  assert.equal(guard.keeps(false, 20_300), true);
+  assert.equal(guard.keeps(false, 20_300 + ESCAPE_GRACE), false);
+  // Esc for the machine, whatever the browser does with the key.
+  assert.equal(shortcutOf(key('KeyX', { ctrlKey: true, altKey: true })), 'escape');
+});
 
 test('the core lists every Amiga key with the keys that act as it', async () => {
   const core = await Core.load(builtCore());

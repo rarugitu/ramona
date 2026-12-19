@@ -9,7 +9,7 @@ import { bothPortsColour, secondFireColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, watchErrors } from './helpers.ts';
 import { addGames, game, openDetails, overlayButton, screenshots } from './library-helpers.ts';
-import { expectPicture, openMachineWithTestRom, startMachine } from './machine-helpers.ts';
+import { expectPicture, MOD, openMachineWithTestRom, startMachine } from './machine-helpers.ts';
 
 const MADE_UP_PADS = 'real gamepads: the test puts made-up ones in place of the browser’s answer';
 
@@ -162,7 +162,7 @@ test('"up" on a key and on a button of the gamepad, kept for the game, and the c
   await expect(row('2', 'Fire')).toContainText('Space bar or right button (B or circle)');
   await expect(sheet.locator('.controls-port[data-port="1"]')).toContainText('Port 1: mouse');
   await expect(sheet).toContainText('Connected here: One.');
-  await expect(row('keyboard', 'Help')).toContainText('Control+Alt+H');
+  await expect(row('keyboard', 'Help')).toContainText(`${MOD}+H`);
   await screenshots(page, 'overlay-controls', sheet);
   // It follows the settings.
   await page.locator('.screen').focus();

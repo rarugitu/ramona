@@ -123,4 +123,13 @@ test('the controls panel says what the settings say', () => {
   assert.deepEqual(describe({ port1: 'none' })[0], { port: 0, device: 'none', heading: 'Port 1: nothing', rows: [], note: null });
   assert.equal(keysAreJoystick({ ...DEFAULT_SESSION_SETTINGS, port2: 'gamepad' }), false);
   assert.match(describeSpecialKeys(true)[0]?.with ?? '', /Command/);
+  // Every shortcut is named as on the keyboard at hand.
+  const all = (mac: boolean): string => describeSpecialKeys(mac).map((entry) => entry.with).join('; ');
+  assert.match(all(true), /Control\+Option\+X.*Fn.*Control\+Option\+B/);
+  assert.doesNotMatch(all(true), /Alt|Ctrl|Windows/);
+  assert.match(all(false), /Ctrl\+Alt\+X.*Ctrl\+Alt\+B/);
+  assert.doesNotMatch(all(false), /Option|Command|Control|Fn/);
+  const fires = (mac: boolean) => describePorts({ ...DEFAULT_SESSION_SETTINGS, joystickLayout: 'arrows-ctrl', port2: 'keys' }, NO_PADS, mac)[1]?.rows.find((entry) => entry.does === 'Fire')?.with;
+  assert.equal(fires(true), 'Right Control or Right Option');
+  assert.equal(fires(false), 'Right Ctrl');
 });

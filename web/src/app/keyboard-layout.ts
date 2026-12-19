@@ -150,6 +150,11 @@ export function keyNames(codes: readonly string[], mac: boolean): string[] {
   return [...new Set(codes.filter((code) => !ALIASES.has(code)).map((code) => keyName(code, mac)))];
 }
 
+/** What the two keys of Ramona's own shortcuts are called: the same keys everywhere, with other names on a Mac. */
+export function shortcutModifiers(mac: boolean): string {
+  return mac ? 'Control+Option' : 'Ctrl+Alt';
+}
+
 /** Whether the user's keyboard is a Mac's, as far as the browser says. */
 export function isMac(): boolean {
   return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);

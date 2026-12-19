@@ -11,7 +11,7 @@ import { LONG_FIELD_COLOUR, SHORT_FIELD_COLOUR, testRomColour, WINDOW_COLOUR } f
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors, watchRequests } from './helpers.ts';
 import { screenshots } from './library-helpers.ts';
-import { expectPicture, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
+import { expectPicture, MOD, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
 
 const overlay = (page: Page): Locator => page.locator('.overlay');
 const bar = (page: Page, name: string): Locator => page.getByRole('button', { name: `${name} (overlay)`, exact: true });
@@ -408,6 +408,72 @@ test('keys that the browser keeps have shortcuts and buttons of their own', asyn
   expect(errors).toEqual([]);
 });
 
+test('Esc gives the mouse back without reaching the game, and has another way there', async ({ page, installHooks, coreFacts, browserName }, testInfo) => {
+  await openMachineWithTestRom(page, installHooks, coreFacts);
+  await startMachine(page);
+  await expectPicture(page, testRomColour());
+  // Without the mouse it is a key of the game.
+  await page.keyboard.press('Escape');
+  await expectPicture(page, wentUp(0x45), 'Esc');
+  await page.keyboard.press('KeyA');
+  await expectPicture(page, wentUp(0x20));
+  // By shortcut and by button it always is.
+  await page.keyboard.press('Control+Alt+KeyX');
+  await expectPicture(page, wentUp(0x45), 'Esc by shortcut');
+  await page.keyboard.press('KeyA');
+  await expectPicture(page, wentUp(0x20));
+  await page.keyboard.press('Control+Alt+KeyE');
+  await page.locator('.key-strip').getByRole('button', { name: 'Esc', exact: true }).click();
+  await expectPicture(page, wentUp(0x45), 'Esc from the strip');
+  await page.keyboard.press('KeyA');
+  await expectPicture(page, wentUp(0x20));
+
+  const lock = async (): Promise<boolean> => {
+    await page.locator('canvas.screen-picture').click();
+    return page.waitForFunction(() => document.pointerLockElement !== null, undefined, { timeout: 3000 }).then(() => true, () => false);
+  };
+  if (!(await lock())) {
+    testInfo.annotations.push({ type: 'not tested', description: `Esc with the captured mouse: ${browserName} as Playwright runs it did not lock the pointer` });
+    return;
+  }
+  // One press gives the mouse back, and the second does not reach the game either.
+  await page.keyboard.press('Escape');
+  await expect(screen(page)).toHaveAttribute('data-mouse', 'false');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await pictureColour(page)).toEqual(wentUp(0x20));
+  await expect(screen(page)).toBeFocused();
+  // A moment later it is the game's again.
+  await page.waitForTimeout(1100);
+  await page.keyboard.press('Escape');
+  await expectPicture(page, wentUp(0x45), 'Esc for the game');
+  // Giving the keyboard back gives the mouse back too.
+  expect(await lock()).toBe(true);
+  await page.keyboard.press('Control+Alt+KeyK');
+  await expect(screen(page)).toHaveAttribute('data-mouse', 'false');
+});
+
+test('on a Mac the keys have the names and the uses they have there', async ({ page, installHooks, coreFacts }) => {
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel', configurable: true }));
+  await openMachineWithTestRom(page, installHooks, coreFacts);
+  const view = page.locator('#view-machine');
+  await expect(view).toContainText('Control+Option+K gives it back to the page');
+  await expect(view).not.toContainText(/Ctrl\+Alt|Control\+Alt/);
+  await view.getByLabel('Joystick keys', { exact: true }).selectOption({ label: 'Arrow keys, right Control or right Option fires' });
+  await startMachine(page);
+  await expectPicture(page, testRomColour());
+  await page.keyboard.down('AltRight');
+  await expectPicture(page, testRomColour({ fire: true }), 'right Option fires');
+  await page.keyboard.up('AltRight');
+  await page.keyboard.press('Control+Alt+KeyH');
+  await expectPicture(page, wentUp(0x5f), 'the same shortcut');
+
+  await page.goto(page.url().replace(/#.*/, '#/help/keyboard'));
+  const help = page.locator('#view-help');
+  await expect(help.getByRole('rowheader', { name: 'Control+Option+X', exact: true })).toBeVisible();
+  await expect(help).not.toContainText(/Ctrl\+Alt|Control\+Alt|(left|right) Windows/i);
+});
+
 test('the joystick keys can be changed, also to keys of the user’s own, and are kept for the game', async ({ page, installHooks, coreFacts }) => {
   await openMachineWithTestRom(page, installHooks, coreFacts);
   await page.goto(page.url().replace(/#.*/, '#/library'));
@@ -582,7 +648,7 @@ test('the keyboard map is drawn from the core’s table, in Help and in the over
   await expect(help.locator('.map-key')).toHaveCount(96);
   await help.getByText('The same as a table').click();
   await expect(help.locator('.map-table tbody tr')).toHaveCount(96);
-  await expect(help.locator('.map-table tr', { hasText: 'left Amiga' })).toContainText('Control+Alt+Comma');
+  await expect(help.locator('.map-table tr', { hasText: 'left Amiga' })).toContainText(`${MOD}+Comma`);
   await expect(help).toContainText('Keyboard reset: Ctrl and both Amiga keys together');
   await expectBasicAccessibility(page);
   await expectNoSidewaysScroll(page);

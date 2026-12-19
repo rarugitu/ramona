@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { parseRoute, routeHash } from '../../src/app/router.ts';
+import { isMac, shortcutModifiers } from '../../src/app/keyboard-layout.ts';
 import { texts } from '../../src/app/texts.ts';
 import { adfFileName, formatAge, formatBytes, formatCount } from '../../src/shared/format.ts';
 import { repoDir } from './helpers.ts';
@@ -102,7 +103,7 @@ test('the Machine view’s texts carry the facts', () => {
   assert.ok(t.downloadedPartly('Game.adf', 2).includes('2 tracks'));
   assert.ok(t.downloadedPartly('Game.adf', 1).includes('1 track '));
   // The way out of the captured keyboard is named wherever the capture is.
-  for (const text of [t.keyboardHint, t.keyboardCaptured]) assert.ok(text.includes('Control+Alt+K'), text);
+  for (const text of [t.keyboardHint, t.keyboardCaptured]) assert.ok(text.includes(`${shortcutModifiers(isMac())}+K`), text);
   assert.ok(t.mouseCaptured.includes('Esc'));
   // No legal assurance, and no address of any kind.
   assert.ok(!/https?:|www\./.test(JSON.stringify(t)));

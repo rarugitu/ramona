@@ -283,8 +283,8 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 
 | ID | Requirement | Priority | By |
 |---|---|---|---|
-| IN-1 | Keyboard: every key of the Amiga keyboard can be produced from a Mac keyboard. The default mapping follows key positions and is shown in the app. | Must | 0.1 |
-| IN-2 | Keys and combinations that the browser or macOS keeps for itself have a substitute, either another shortcut or an on-screen button. This covers the two Amiga keys, Help, the function keys and the keyboard reset. | Must | 0.1 |
+| IN-1 | Keyboard: every key of the Amiga keyboard can be produced from a Mac keyboard. The default mapping follows key positions and is shown in the app, with the key names of the user's platform. | Must | 0.1 |
+| IN-2 | Keys and combinations that the browser or macOS keeps for itself have a substitute, either another shortcut or an on-screen button. This covers the two Amiga keys, Help, the function keys, the keyboard reset and Esc. An Esc that releases the mouse or leaves full screen does not reach the game. | Must | 0.1 |
 | IN-3 | Mouse: while playing, the pointer is captured so that movement is relative, with left and right buttons. A documented key releases it. Mice and trackpads both work. | Must | 0.1 |
 | IN-4 | Joystick from the keyboard: direction keys and fire, with a layout the user can change. | Must | 0.1 |
 | IN-5 | Sensible defaults need no setup: mouse in port 1, joystick in port 2, both active at once. | Must | 0.1 |

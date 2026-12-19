@@ -186,7 +186,7 @@ function extraKey(
     event.stopPropagation();
     if (event.code !== 'Escape' && !assignable(event.code)) return;
     if (event.code === 'Escape') said.textContent = '';
-    else if (event.code in joystickKeysOf({ ...source.get(), [setting]: null })) {
+    else if (event.code in joystickKeysOf({ ...source.get(), [setting]: null }, mac)) {
       said.textContent = t.extraKeyTaken(keyName(event.code, mac));
       return;
     } else {
@@ -223,7 +223,7 @@ function extraKey(
     control.textContent = asking ? t.customPress(words.name) : t.customKey(words.name, code === null ? t.extraKeyNone : keyName(code, mac));
     remove.hidden = code === null;
   };
-  return { element: h('div', { class: 'joystick-custom' }, h('p', { class: 'buttons' }, control, remove), h('p', { class: 'hint' }, words.hint), said), refresh };
+  return { element: h('div', { class: 'joystick-custom' }, h('p', { class: 'buttons' }, control, remove), h('p', { class: 'hint' }, words.hint(mac)), said), refresh };
 }
 
 /**

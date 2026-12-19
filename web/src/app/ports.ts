@@ -109,8 +109,8 @@ export const DEFAULT_FIRE2_KEY = 'End';
  * The keys of the joystick. A key has one meaning: what the layout uses it
  * for comes first, then "up", then the second fire button.
  */
-export function joystickKeysOf(settings: KeySettings): JoystickKeys {
-  const keys: Record<string, number> = { ...layoutKeys(settings.joystickLayout, settings.joystickCustom) };
+export function joystickKeysOf(settings: KeySettings, mac = false): JoystickKeys {
+  const keys: Record<string, number> = { ...layoutKeys(settings.joystickLayout, settings.joystickCustom, mac) };
   if (settings.joystickUpKey !== null) keys[settings.joystickUpKey] ??= JOYSTICK.up;
   if (settings.joystickFire2Key !== null) keys[settings.joystickFire2Key] ??= JOYSTICK.fire2;
   return keys;

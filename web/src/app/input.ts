@@ -7,8 +7,9 @@
 // the machine is on: by a click on the picture or by moving there with Tab.
 // Every key the Amiga has is then the machine's, Tab included, and the
 // browser does not act on it. The way out is one of Ramona's own shortcuts,
-// Control+Alt+K or Control+Alt+O (the overlay), or a click anywhere else; the hint below the picture says
-// so, and it is tied to the screen element as its description. When the
+// Control+Alt+K or Control+Alt+O (the overlay), or a click anywhere else; the
+// hint below the picture says so, with the names that the keys have on the
+// user's keyboard, and it is tied to the screen element as its description. When the
 // focus leaves, every key that is down in the machine is let go.
 //
 // # The mouse
@@ -16,7 +17,8 @@
 // A click on the picture captures the pointer (Pointer Lock): its movement
 // then goes to the mouse in its controller port (port 1 unless the user
 // changed that: `ports.ts`), and its buttons are the mouse's buttons. Esc
-// ends the capture; that is the browser's own rule. Without a mouse in
+// ends the capture, and so does losing the keyboard. That Esc is not sent to
+// the machine: see `EscapeGuard`. Without a mouse in
 // either port, the pointer stays with the page.
 //
 // # Gamepads
@@ -32,12 +34,14 @@ import { rawCodes } from '../core/machine-json.ts';
 import { Observable } from './dom.ts';
 import { machineState, sendJoystick, sendKey, sendMouseButtons, sendMouseMove } from './emulator.ts';
 import { readPads, type PadSummary } from './gamepad.ts';
-import { KeyboardInput, mouseButtonBits, mouseCounts, type AppShortcut, type KeyEffect, type MachineKey } from './input-map.ts';
+import { EscapeGuard, KeyboardInput, mouseButtonBits, mouseCounts, type AppShortcut, type KeyEffect, type MachineKey } from './input-map.ts';
 import { functionKey, isModifier, RAW } from './key-strip.ts';
+import { isMac } from './keyboard-layout.ts';
 import { keyboardReset, noteKeyUp, pressKey, toggleSticky } from './machine-keys.ts';
-import { shownArea } from './picture-area.ts';
+import type { Area } from './picture-area.ts';
 import { playSettings } from './play-settings.ts';
 import { deviceIn, gamepadPorts, joystickKeysOf, keysPort, mousePort, PORTS, usesGamepad, usesKeys, type Port } from './ports.ts';
+import { somethingFillsTheScreen } from './screen.ts';
 import { prepareSound } from './sound.ts';
 import { coreState } from './state.ts';
 
@@ -58,17 +62,20 @@ export function sendMachineKey(key: MachineKey): void {
   if (key === 'left-amiga') toggleSticky(RAW.leftAmiga);
   else if (key === 'right-amiga') toggleSticky(RAW.rightAmiga);
   else if (key === 'keyboard-reset') keyboardReset();
+  else if (key === 'escape') pressKey(RAW.escape);
   else pressKey(key === 'help' ? RAW.help : functionKey(Number(key.slice(1))));
 }
 
 export function isMachineKey(action: AppShortcut | MachineKey): action is MachineKey {
-  return action === 'help' || action === 'left-amiga' || action === 'right-amiga' || action === 'keyboard-reset' || /^f\d+$/.test(action);
+  return action === 'escape' || action === 'help' || action === 'left-amiga' || action === 'right-amiga' || action === 'keyboard-reset' || /^f\d+$/.test(action);
 }
 
 export interface InputHost {
   /** The element that takes the focus for the machine. */
   screen: HTMLElement;
   canvas: HTMLCanvasElement;
+  /** The part of the frame buffer that is shown now; `null` without a picture. */
+  area(): Area | null;
   onShortcut(action: AppShortcut): void;
 }
 
@@ -79,6 +86,8 @@ function machineIsOn(): boolean {
 
 export function attachInput(host: InputHost): void {
   const { screen, canvas } = host;
+  const mac = isMac();
+  const escape = new EscapeGuard();
   let keyboard: KeyboardInput | null = null;
 
   // The joystick of a port is the joystick keys, a gamepad, or both together.
@@ -117,12 +126,12 @@ export function attachInput(host: InputHost): void {
     if (state.status !== 'ready' || keyboard !== null) return;
     keyboard = new KeyboardInput(rawCodes(state.keys), {
       joystickKeys: playSettings.get().joystickKeys && keysPort(playSettings.get()) !== null,
-      layout: joystickKeysOf(playSettings.get()),
-      capsLockPerEvent: /Mac|iPhone|iPad/.test(navigator.platform),
+      layout: joystickKeysOf(playSettings.get(), mac),
+      capsLockPerEvent: mac,
     });
   });
   playSettings.watch((settings) => {
-    if (keyboard !== null) apply(keyboard.setJoystickKeys(settings.joystickKeys && keysPort(settings) !== null, joystickKeysOf(settings)));
+    if (keyboard !== null) apply(keyboard.setJoystickKeys(settings.joystickKeys && keysPort(settings) !== null, joystickKeysOf(settings, mac)));
     const mouse = mousePort(settings);
     if (mouse !== mouseIn) {
       if (mouseIn !== null) sendMouseButtons(mouseIn, 0);
@@ -134,6 +143,13 @@ export function attachInput(host: InputHost): void {
 
   screen.addEventListener('keydown', (event) => {
     if (keyboard === null || !machineIsOn()) return;
+    if (event.code === 'Escape' && escape.keeps(locked() || somethingFillsTheScreen(), performance.now())) {
+      // Left to the browser, which may leave full screen by it. The mouse
+      // comes back in any case: one press is enough.
+      event.stopPropagation();
+      if (locked()) document.exitPointerLock();
+      return;
+    }
     const result = keyboard.down(event);
     if (!result.handled) return;
     event.preventDefault();
@@ -155,6 +171,7 @@ export function attachInput(host: InputHost): void {
   screen.addEventListener('focus', () => capture.set({ ...capture.get(), keyboard: machineIsOn() }));
   screen.addEventListener('blur', () => {
     release();
+    if (locked()) document.exitPointerLock();
     capture.set({ ...capture.get(), keyboard: false });
   });
   // A machine that goes off lets go of the keyboard; one that comes on while
@@ -186,13 +203,19 @@ export function attachInput(host: InputHost): void {
   document.addEventListener('pointerlockchange', () => {
     const has = locked();
     if (!has && mouseIn !== null) sendMouseButtons(mouseIn, 0);
+    if (!has && capture.get().mouse) escape.left(performance.now());
     capture.set({ ...capture.get(), mouse: has });
   });
+  for (const name of ['fullscreenchange', 'webkitfullscreenchange']) {
+    document.addEventListener(name, () => {
+      if (!somethingFillsTheScreen()) escape.left(performance.now());
+    });
+  }
   document.addEventListener('mousemove', (event) => {
     if (!locked() || mouseIn === null) return;
     const box = canvas.getBoundingClientRect();
-    const facts = machineState.get().facts;
-    const area = shownArea(facts?.video ?? 'pal', playSettings.get().showBorder, facts?.frameWidth ?? 736, facts?.frameHeight ?? 284);
+    const area = host.area();
+    if (area === null) return;
     const { dx, dy } = mouseCounts(event.movementX, event.movementY, box.width, box.height, area.height, area.width / 2);
     if (dx !== 0 || dy !== 0) sendMouseMove(mouseIn, dx, dy);
   });

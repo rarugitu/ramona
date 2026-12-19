@@ -29,7 +29,7 @@ export interface PortControls {
 
 /** The keys that close exactly these switches. */
 function keysFor(settings: SessionSettings, bits: number, mac: boolean): string[] {
-  return Object.entries(joystickKeysOf(settings)).flatMap(([code, closes]) => (closes === bits ? [keyName(code, mac)] : []));
+  return Object.entries(joystickKeysOf(settings, mac)).flatMap(([code, closes]) => (closes === bits ? [keyName(code, mac)] : []));
 }
 
 const DIAGONALS = [JOYSTICK.up | JOYSTICK.left, JOYSTICK.up | JOYSTICK.right, JOYSTICK.down | JOYSTICK.left, JOYSTICK.down | JOYSTICK.right];

@@ -9,7 +9,7 @@ import { testRomColour } from '../test-rom.ts';
 import { storedZip } from '../zip.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, madeUpBytes, openApp, watchErrors, watchRequests } from './helpers.ts';
-import { expectPicture, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
+import { expectPicture, MOD, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
 
 const DISK_SIZE = 901_120;
 
@@ -155,10 +155,10 @@ test('keys reach the machine while it has the keyboard, and the way out works', 
   // Starting gave the keyboard to the machine, and the page says so.
   await expect(screen).toBeFocused();
   await expect(screen).toHaveAttribute('data-keyboard', 'true');
-  await expect(page.locator('.capture-note')).toContainText('The machine has the keyboard. Control+Alt+K gives it back to the page.');
+  await expect(page.locator('.capture-note')).toContainText(`The machine has the keyboard. ${MOD}+K gives it back to the page.`);
   // The way out is described where assistive technology finds it.
   const hint = await screen.getAttribute('aria-describedby');
-  await expect(page.locator(`#${hint}`)).toContainText('Control+Alt+K gives it back to the page');
+  await expect(page.locator(`#${hint}`)).toContainText(`${MOD}+K gives it back to the page`);
 
   // A key goes down and up: the Amiga's A is raw key $20.
   await page.keyboard.down('KeyA');
@@ -691,7 +691,7 @@ test('full screen and the captured mouse, where the browser allows them', async 
     return;
   }
   await expect(page.locator('.screen')).toHaveAttribute('data-mouse', 'true');
-  await expect(page.locator('.capture-note')).toHaveText('The machine has the keyboard and the mouse. Esc releases the mouse.');
+  await expect(page.locator('.capture-note')).toHaveText(`The machine has the keyboard and the mouse. Esc releases the mouse. ${MOD}+X is Esc for the game.`);
   // Movement and buttons go to the machine without disturbing it.
   await page.mouse.move(600, 400);
   await page.mouse.down();

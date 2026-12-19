@@ -11,6 +11,10 @@
 //   unit test keeps the two in step.
 
 import { formatBytes, formatCount } from '../shared/format.ts';
+import { isMac, shortcutModifiers } from './keyboard-layout.ts';
+
+/** The two keys of Ramona's shortcuts, as they are called on the keyboard of this computer. */
+const MOD = shortcutModifiers(isMac());
 
 export const texts = {
   app: {
@@ -287,14 +291,14 @@ export const texts = {
     screenPaused: 'Paused',
     screenPausedHidden: 'Paused while this tab was out of sight',
     keyboardHint:
-      'Click the picture, or move to it with the Tab key: the keyboard then belongs to the machine, Tab included. Control+Alt+K gives it back to the page, and so does a click anywhere else. A click on the picture also hands the mouse to the machine; Esc takes it back.',
+      `Click the picture, or move to it with the Tab key: the keyboard then belongs to the machine, Tab included. ${MOD}+K gives it back to the page, and so does a click anywhere else. A click on the picture also hands the mouse to the machine; Esc takes it back, and does not reach the game then.`,
     overlayHint:
-      'During play, move the pointer to the lower part of the picture, or touch the picture, for an overlay with pause, saves, disks, settings and full screen. Control+Alt+O opens it from the keyboard and leads back to the machine.',
+      `During play, move the pointer to the lower part of the picture, or touch the picture, for an overlay with pause, saves, disks, settings and full screen. ${MOD}+O opens it from the keyboard and leads back to the machine.`,
     keyboardMapLink: 'Keyboard map and all shortcuts',
     shortcutsHint:
-      'More shortcuts while the machine has the keyboard: Control+Alt+S saves the machine as it is now (quick save), Control+Alt+R restores the quick save (quick load), Control+Alt+U undoes the last load, Control+Alt+P pauses and resumes, Control+Alt+D puts the next disk of the game into DF0, Control+Alt+F enters and leaves full screen (Esc leaves it as well), Control+Alt+J switches the joystick keys, Control+Alt+M mutes, Control+Alt+E shows Amiga keys below the picture. On a Mac, Alt is the Option key.',
-    keyboardCaptured: 'The machine has the keyboard. Control+Alt+K gives it back to the page.',
-    mouseCaptured: 'The machine has the keyboard and the mouse. Esc releases the mouse.',
+      `More shortcuts while the machine has the keyboard: ${MOD}+S saves the machine as it is now (quick save), ${MOD}+R restores the quick save (quick load), ${MOD}+U undoes the last load, ${MOD}+P pauses and resumes, ${MOD}+D puts the next disk of the game into DF0, ${MOD}+F enters and leaves full screen (Esc leaves it as well, and does not reach the game), ${MOD}+J switches the joystick keys, ${MOD}+M mutes, ${MOD}+E shows Amiga keys below the picture.`,
+    keyboardCaptured: `The machine has the keyboard. ${MOD}+K gives it back to the page.`,
+    mouseCaptured: `The machine has the keyboard and the mouse. Esc releases the mouse. ${MOD}+X is Esc for the game.`,
     keyboardReleased: 'The page has the keyboard again.',
 
     needsRom: (machine: string, kickstart: string): string =>
@@ -817,21 +821,21 @@ export const texts = {
         what === 'quick' ? 'Quick save made.' : what === 'resume' ? 'Resume point written.' : `Saved to ${name}.`,
       saveFailed: (reason: string): string => `The state was not saved: ${reason}`,
       machineOff: 'The machine is off: there is nothing to save.',
-      noQuickSave: 'There is no quick save here yet. Control+Alt+S makes one.',
+      noQuickSave: `There is no quick save here yet. ${MOD}+S makes one.`,
       noUndo: 'There is no load to undo.',
       full: (limit: number): string => `There are ${limit} slots already, and that is the most. Save over one, or delete one.`,
       confirm: (name: string, disks: readonly string[]): string => {
         const which = disks.length === 1 ? `the disk ${disks[0]}` : `the disks ${disks.join(', ')}`;
         return `Loading ${name} rewinds ${which}: since this state was saved, the machine has written to ${disks.length === 1 ? 'it' : 'them'}, and what it wrote, saves made inside the game included, would be replaced by the disk as it was then. "Undo load" brings it back once. Load the state?`;
       },
-      confirmShortcut: 'Control+Alt+R once more loads it.',
+      confirmShortcut: `${MOD}+R once more loads it.`,
       confirmYes: 'Load it',
       confirmNo: 'Do not load',
       loaded: (name: string): string => `${name} is loaded.`,
       undone: 'The load was undone: the machine and its disks are as they were just before it.',
       rewound: (name: string, tracks: number): string =>
         `${name} is as it was at that moment: ${tracks === 1 ? '1 track' : `${tracks} tracks`} of what was stored for it changed.`,
-      canUndo: '"Undo load" (Control+Alt+U) brings back the machine and the disks as they were before.',
+      canUndo: `"Undo load" (${MOD}+U) brings back the machine and the disks as they were before.`,
       loadedNotStored: (name: string, reason: string): string =>
         `${name} is loaded, but this browser could not store how its disks are now: ${reason} That is kept in memory and tried again when the machine writes to a disk. "Undo load" is not available for this load.`,
       undoneOff: (disks: number): string =>
@@ -934,7 +938,7 @@ export const texts = {
       `${
         {
           'arrows-space': 'Arrow keys and space bar are',
-          'arrows-ctrl': `Arrow keys and right ${mac ? 'Control' : 'Ctrl'} are`,
+          'arrows-ctrl': `Arrow keys and ${mac ? 'right Control or right Option' : 'right Ctrl'} are`,
           'wasd-space': 'W, A, S, D and space bar are',
           numpad: 'The numeric pad is',
           custom: 'Your own keys are',
@@ -944,7 +948,7 @@ export const texts = {
     layoutOption: (layout: string, mac: boolean): string =>
       ({
         'arrows-space': 'Arrow keys, space bar fires',
-        'arrows-ctrl': `Arrow keys, right ${mac ? 'Control' : 'Ctrl'} fires`,
+        'arrows-ctrl': `Arrow keys, ${mac ? 'right Control or right Option' : 'right Ctrl'} fires`,
         'wasd-space': 'W, A, S, D, space bar fires',
         numpad: 'Numeric pad, 0 or Enter fires',
         custom: 'Your own keys',
@@ -964,13 +968,14 @@ export const texts = {
         name: 'One more key for up',
         removeNamed: 'Remove it: the key added for up',
         removed: 'The key added for up is an ordinary key again.',
-        hint: 'For platform games that jump with "up": a key beside the fire button can do it as well.',
+        hint: (_mac: boolean): string => 'For platform games that jump with "up": a key beside the fire button can do it as well.',
       },
       fire2: {
         name: 'Key for the second fire button',
         removeNamed: 'Remove it: the key for the second fire button',
         removed: 'The second fire button has no key now.',
-        hint: 'Some games use a second fire button, and most do not. It works with every choice of joystick keys. To begin with it is on End, a key that the Amiga does not have.',
+        hint: (mac: boolean): string =>
+          `Some games use a second fire button, and most do not. It works with every choice of joystick keys. To begin with it is on End, a key that the Amiga does not have.${mac ? ' A MacBook has no End key of its own (it is Fn and the right arrow together), so choose another key there.' : ''}`,
       },
     },
 
@@ -1016,8 +1021,8 @@ export const texts = {
       ['Left mouse button', 'left button'],
       ['Right mouse button', 'right button'],
     ] as const,
-    mouseNote: 'A click on the picture hands the mouse to the machine, and Esc takes it back.',
-    keysOff: 'The joystick keys are switched off, so they are ordinary keys. Control+Alt+J switches them on.',
+    mouseNote: 'A click on the picture hands the mouse to the machine, and Esc takes it back without reaching the game.',
+    keysOff: `The joystick keys are switched off, so they are ordinary keys. ${MOD}+J switches them on.`,
     padHere: (names: readonly string[]): string => `Connected here: ${names.join(', ')}.`,
     padMissing: 'No gamepad is connected for this port.',
     keyboardHeading: 'Keyboard of the Amiga',
@@ -1025,10 +1030,11 @@ export const texts = {
     keyboardAll: 'Every key is the Amiga key in the same place.',
     special: (mac: boolean) =>
       [
-        ['Left and right Amiga key', `${mac ? 'left and right Command' : 'left and right Windows key'}, or Control+Alt+Comma and Control+Alt+Period`],
-        ['Help', 'Control+Alt+H'],
-        ['F1 to F10', 'the same keys, or Control+Alt+1 to 0'],
-        ['Keyboard reset', 'Control+Alt+B'],
+        ['Left and right Amiga key', `${mac ? 'left and right Command' : 'left and right Windows key'}, or ${shortcutModifiers(mac)}+Comma and ${shortcutModifiers(mac)}+Period`],
+        ['Esc', `Esc, or ${shortcutModifiers(mac)}+X while the machine has the mouse or fills the screen`],
+        ['Help', `${shortcutModifiers(mac)}+H`],
+        ['F1 to F10', `the same keys${mac ? ' (together with Fn if they change the brightness or the sound)' : ''}, or ${shortcutModifiers(mac)}+1 to 0`],
+        ['Keyboard reset', `${shortcutModifiers(mac)}+B`],
       ] as const,
     does: 'On the Amiga',
     with: 'You use',
@@ -1055,12 +1061,13 @@ export const texts = {
     close: 'Close',
     closeNamed: 'Close this panel of the overlay',
     slotsHint: 'Naming, overwriting and deleting states is on the Machine view, below the picture.',
-    disksHint: 'Other disks are put in on the Machine view, below the picture. Control+Alt+D puts the next disk of the game into DF0.',
+    disksHint: `Other disks are put in on the Machine view, below the picture. ${MOD}+D puts the next disk of the game into DF0.`,
   },
 
   keyStrip: {
     label: 'Amiga keys',
     sticky: { 0x63: 'Ctrl', 0x60: 'Shift', 0x64: 'Alt', 0x66: 'Left Amiga', 0x67: 'Right Amiga' } as Record<number, string>,
+    escape: 'Esc',
     help: 'Help',
     reset: 'Keyboard reset',
     resetHint: 'Ctrl and both Amiga keys together',
@@ -1136,7 +1143,7 @@ export const texts = {
       0x67: 'Amiga',
     } as Record<number, string>,
     missingKeys:
-      'Every Amiga key can be reached. The two keys marked * exist only on international keyboards. Keys that your keyboard does not have, such as a numeric pad on a laptop, and keys that your browser or your system keeps for itself are among the Amiga keys below the picture: Control+Alt+E shows them.',
+      `Every Amiga key can be reached. The two keys marked * exist only on international keyboards. Keys that your keyboard does not have, such as a numeric pad on a laptop, and keys that your browser or your system keeps for itself are among the Amiga keys below the picture: ${MOD}+E shows them.`,
     tableSummary: 'The same as a table',
     tableCaption: 'Amiga keys and the keys of your keyboard that act as them',
     columnAmiga: 'Amiga key',
@@ -1144,41 +1151,42 @@ export const texts = {
     or: ' or ',
     /** Shortcuts that stand for an Amiga key, by raw key code. */
     alternative: {
-      0x50: 'Control+Alt+1',
-      0x51: 'Control+Alt+2',
-      0x52: 'Control+Alt+3',
-      0x53: 'Control+Alt+4',
-      0x54: 'Control+Alt+5',
-      0x55: 'Control+Alt+6',
-      0x56: 'Control+Alt+7',
-      0x57: 'Control+Alt+8',
-      0x58: 'Control+Alt+9',
-      0x59: 'Control+Alt+0',
-      0x5f: 'Control+Alt+H',
-      0x66: 'Control+Alt+Comma',
-      0x67: 'Control+Alt+Period',
+      0x45: `${MOD}+X`,
+      0x50: `${MOD}+1`,
+      0x51: `${MOD}+2`,
+      0x52: `${MOD}+3`,
+      0x53: `${MOD}+4`,
+      0x54: `${MOD}+5`,
+      0x55: `${MOD}+6`,
+      0x56: `${MOD}+7`,
+      0x57: `${MOD}+8`,
+      0x58: `${MOD}+9`,
+      0x59: `${MOD}+0`,
+      0x5f: `${MOD}+H`,
+      0x66: `${MOD}+Comma`,
+      0x67: `${MOD}+Period`,
     } as Record<number, string>,
-    shortcutsCaption: (mac: boolean): string =>
-      mac ? 'Shortcuts while the machine has the keyboard. Alt is the Option key.' : 'Shortcuts while the machine has the keyboard',
+    shortcutsCaption: 'Shortcuts while the machine has the keyboard',
     columnKey: 'Press',
     columnDoes: 'What it does',
     shortcuts: [
-      ['Control+Alt+O', 'Opens the overlay over the picture, and leads from it back to the machine'],
-      ['Control+Alt+K', 'Gives the keyboard back to the page'],
-      ['Control+Alt+P', 'Pauses and resumes'],
-      ['Control+Alt+S', 'Quick save'],
-      ['Control+Alt+R', 'Quick load'],
-      ['Control+Alt+U', 'Undoes the last load'],
-      ['Control+Alt+D', 'Puts the next disk of the game into DF0'],
-      ['Control+Alt+F', 'Enters and leaves full screen'],
-      ['Control+Alt+M', 'Mutes and turns the sound on again'],
-      ['Control+Alt+J', 'Switches the joystick keys on and off'],
-      ['Control+Alt+E', 'Shows and hides the Amiga keys below the picture'],
-      ['Control+Alt+1 to 0', 'The function keys F1 to F10'],
-      ['Control+Alt+H', 'The Help key'],
-      ['Control+Alt+Comma', 'The left Amiga key: it stays down for the next key'],
-      ['Control+Alt+Period', 'The right Amiga key: it stays down for the next key'],
-      ['Control+Alt+B', 'Keyboard reset: Ctrl and both Amiga keys together'],
+      [`${MOD}+O`, 'Opens the overlay over the picture, and leads from it back to the machine'],
+      [`${MOD}+K`, 'Gives the keyboard back to the page'],
+      [`${MOD}+P`, 'Pauses and resumes'],
+      [`${MOD}+S`, 'Quick save'],
+      [`${MOD}+R`, 'Quick load'],
+      [`${MOD}+U`, 'Undoes the last load'],
+      [`${MOD}+D`, 'Puts the next disk of the game into DF0'],
+      [`${MOD}+F`, 'Enters and leaves full screen'],
+      [`${MOD}+M`, 'Mutes and turns the sound on again'],
+      [`${MOD}+J`, 'Switches the joystick keys on and off'],
+      [`${MOD}+E`, 'Shows and hides the Amiga keys below the picture'],
+      [`${MOD}+1 to 0`, 'The function keys F1 to F10'],
+      [`${MOD}+H`, 'The Help key'],
+      [`${MOD}+X`, 'The Esc key, also while Esc itself would release the mouse or leave full screen'],
+      [`${MOD}+Comma`, 'The left Amiga key: it stays down for the next key'],
+      [`${MOD}+Period`, 'The right Amiga key: it stays down for the next key'],
+      [`${MOD}+B`, 'Keyboard reset: Ctrl and both Amiga keys together'],
     ] as const,
   },
 

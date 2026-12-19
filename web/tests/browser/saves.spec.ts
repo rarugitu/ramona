@@ -15,7 +15,7 @@ import { diskBytes, DISK_SIZE, TRACK_SIZE } from '../disks.ts';
 import { testRom, testRomColour, testTrackData } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, watchErrors, watchRequests } from './helpers.ts';
-import { expectPicture, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
+import { expectPicture, MOD, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
 
 interface TestFile {
   name: string;
@@ -214,7 +214,7 @@ test('quick save and quick load bring an earlier moment back, three states each 
   loads.push(times.load);
   stored.push(times.stored);
   await expectPicture(page, AFTER.a, 'the quick save is back');
-  await expect(status(page)).toHaveText('Quick save is loaded. "Undo load" (Control+Alt+U) brings back the machine and the disks as they were before.');
+  await expect(status(page)).toHaveText(`Quick save is loaded. "Undo load" (${MOD}+U) brings back the machine and the disks as they were before.`);
   await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
   const frames = await statusNumber(page, 'frames');
   await expect.poll(() => statusNumber(page, 'frames')).toBeGreaterThan(frames);
@@ -272,7 +272,7 @@ test('quick save and quick load bring an earlier moment back, three states each 
   await expect.poll(() => pictureColour(page), { message: 'Control and Alt were let go after the load' }).toEqual([...testRomColour({ lastKey: 0xe4 })]);
 
   // The shortcuts are named where the others are.
-  await expect(page.locator('#view-machine')).toContainText('Control+Alt+S saves the machine as it is now (quick save), Control+Alt+R restores the quick save (quick load), Control+Alt+U undoes the last load');
+  await expect(page.locator('#view-machine')).toContainText(`${MOD}+S saves the machine as it is now (quick save), ${MOD}+R restores the quick save (quick load), ${MOD}+U undoes the last load`);
   await expectBasicAccessibility(page);
   await expectNoSidewaysScroll(page);
 
@@ -555,13 +555,13 @@ test('a state brings back the tracks its disk had, the library follows, the user
   await page.locator('.screen').focus();
   await page.keyboard.press('Control+Alt+KeyR');
   await expect(page.locator('.screen-toast')).toContainText('Loading Quick save rewinds the disk Saver.adf');
-  await expect(page.locator('.screen-toast')).toContainText('Control+Alt+R once more loads it.');
+  await expect(page.locator('.screen-toast')).toContainText(`${MOD}+R once more loads it.`);
   await expect(page.locator('.screen')).toBeFocused();
   await expect(status(page)).toHaveAttribute('data-loads', '0');
   await page.keyboard.press('Control+Alt+KeyR');
   const first = await loaded(page, 1);
   await expect(status(page)).toHaveText(
-    'Quick save is loaded. Saver.adf is as it was at that moment: 1 track of what was stored for it changed. "Undo load" (Control+Alt+U) brings back the machine and the disks as they were before.',
+    `Quick save is loaded. Saver.adf is as it was at that moment: 1 track of what was stored for it changed. "Undo load" (${MOD}+U) brings back the machine and the disks as they were before.`,
   );
   // The rule: the tracks the state carries are the truth for the disk, in the machine and in the library.
   await expect(df0).toHaveAttribute('data-changed', 'false');
@@ -593,7 +593,7 @@ test('a state brings back the tracks its disk had, the library follows, the user
   saves.push(await saved(page, 2));
   await page.getByRole('button', { name: 'Load Slot 1', exact: true }).click();
   const third = await loaded(page, 4);
-  await expect(status(page)).toHaveText('Slot 1 is loaded. "Undo load" (Control+Alt+U) brings back the machine and the disks as they were before.');
+  await expect(status(page)).toHaveText(`Slot 1 is loaded. "Undo load" (${MOD}+U) brings back the machine and the disks as they were before.`);
   await expect(df0).toHaveAttribute('data-changed', 'true');
 
   // The game's card in the library says the same.
