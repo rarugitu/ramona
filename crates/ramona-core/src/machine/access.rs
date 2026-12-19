@@ -217,6 +217,35 @@ pub struct IoAccess {
     pub clock: u64,
 }
 
+/// A blit the processor started, as kept while
+/// [`Machine::watch_blits`](super::Machine::watch_blits) is on: the
+/// blitter's registers at the write that started it. The three data
+/// registers are left out, because after a blit they hold words of memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlitRecord {
+    /// BLTCON0 and BLTCON1.
+    pub control: [u16; 2],
+    /// BLTAFWM and BLTALWM.
+    pub masks: [u16; 2],
+    /// The pointers of channels A, B, C and D.
+    pub pointers: [u32; 4],
+    /// The modulos of channels A, B, C and D.
+    pub modulos: [u16; 4],
+    /// The width in words.
+    pub width: u16,
+    /// The height in rows; in line mode, the length in pixels.
+    pub height: u16,
+    /// Another blit was still in progress, and was abandoned.
+    pub while_running: bool,
+    /// The address of the instruction that started it.
+    pub pc: u32,
+    /// The processor's clock at the start.
+    pub clock: u64,
+}
+
+/// The most blits the watch keeps.
+pub const BLITS_KEPT: usize = 16384;
+
 /// The most register accesses the watch keeps.
 pub const IO_ACCESSES_KEPT: usize = 4096;
 
@@ -234,6 +263,8 @@ pub struct AccessLog {
     background_dropped: u64,
     /// The watch of register accesses, if it is on.
     pub(super) io: Option<Vec<IoAccess>>,
+    /// The watch of blits, if it is on.
+    pub(super) blits: Option<Vec<BlitRecord>>,
     /// The address of the instruction in progress.
     pub(super) pc: u32,
 }
@@ -245,6 +276,7 @@ impl AccessLog {
             background: Vec::new(),
             background_dropped: 0,
             io: None,
+            blits: None,
             pc: 0,
         }
     }
@@ -307,6 +339,26 @@ impl AccessLog {
         {
             io.push(access);
         }
+    }
+
+    /// Adds a blit to the watch, if it is on and not full.
+    #[cold]
+    pub(super) fn note_blit(&mut self, mut blit: BlitRecord) {
+        blit.pc = self.pc;
+        if let Some(blits) = &mut self.blits
+            && blits.len() < BLITS_KEPT
+        {
+            blits.push(blit);
+        }
+    }
+
+    /// The blits kept since the watch was switched on with
+    /// [`Machine::watch_blits`](super::Machine::watch_blits): the first
+    /// [`BLITS_KEPT`] the processor started, in order. Blits the Copper
+    /// starts are not among them. Empty while the watch is off.
+    #[must_use]
+    pub fn blits(&self) -> &[BlitRecord] {
+        self.blits.as_deref().unwrap_or(&[])
     }
 
     /// The register accesses kept since the watch was switched on with

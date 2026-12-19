@@ -5,7 +5,7 @@
 //! are described in the documentation of the [parent module](super).
 
 use crate::agnus::{self, Agnus, RegisterBus, Slot, dma};
-use crate::blitter::{self, Blitter};
+use crate::blitter::{self, Blitter, Channel};
 use crate::chip_memory::ChipMemory;
 use crate::cia::{Cia, wiring};
 use crate::denise::{self, Denise, VerticalState};
@@ -15,7 +15,7 @@ use crate::paula::{AudioDmaRequest, AudioPointers, IrqSource, Paula, PotInput, P
 use crate::state::codec::{Writer, ensure};
 use crate::state::{ImageId, Sections, StateDisk, StateError, StateInfo, tag};
 
-use super::access::{AccessKind, AccessLog, IoAccess, RegisterUse, register_use};
+use super::access::{AccessKind, AccessLog, BlitRecord, IoAccess, RegisterUse, register_use};
 use super::audio::AudioOut;
 use super::config::{MachineConfig, Model};
 use super::memory::{Area, ChipRam, Memory, UNMAPPED_READ};
@@ -813,10 +813,44 @@ impl Board {
     pub fn custom_write(&mut self, offset: u16, value: u16) {
         self.chip.latch = value;
         self.agnus.write_register(offset, value);
+        let blit_running = self.blitter.is_running();
         let mut writes = chip_writes!(self);
         writes.write_register(offset, value);
         let touched = writes.touched;
+        if touched & TOUCHED_BLITTER != 0 && self.access_log.is_some() {
+            self.note_blit(offset, blit_running);
+        }
         self.after_register_writes(touched);
+    }
+
+    /// Adds the blit that a write to `offset` started, if it did, to the
+    /// record of accesses.
+    #[cold]
+    fn note_blit(&mut self, offset: u16, while_running: bool) {
+        let starts = matches!(
+            offset,
+            blitter::register::BLTSIZE | blitter::register::BLTSIZH
+        );
+        let clock = self.clock;
+        let Some(log) = self.access_log.as_mut().filter(|_| starts) else {
+            return;
+        };
+        let channels = [Channel::A, Channel::B, Channel::C, Channel::D];
+        let (width, height) = self.blitter.size_left();
+        log.note_blit(BlitRecord {
+            control: [self.blitter.control0(), self.blitter.control1()],
+            masks: [
+                self.blitter.first_word_mask(),
+                self.blitter.last_word_mask(),
+            ],
+            pointers: channels.map(|channel| self.blitter.pointer(channel)),
+            modulos: channels.map(|channel| self.blitter.modulo(channel)),
+            width,
+            height,
+            while_running,
+            pc: 0,
+            clock,
+        });
     }
 
     /// A read of the custom chip register at `offset` by the processor.

@@ -687,6 +687,13 @@ impl Blitter {
         self.bltalwm
     }
 
+    /// The width in words of the blit in progress, and the rows it still
+    /// has to do, the one it is at included; in line mode, the pixels.
+    #[must_use]
+    pub const fn size_left(&self) -> (u16, u16) {
+        (self.width, self.rows_left)
+    }
+
     /// The pointer register of a channel: only the bits of
     /// [`Blitter::pointer_mask`] are ever set.
     #[must_use]

@@ -78,6 +78,9 @@
 //!   are. `--colour-notes <file>` gives meanings of your own: a text file
 //!   with lines of a three-digit hexadecimal colour and a text, such as
 //!   `0F0 my note`; the text is printed next to a value that matches.
+//! - `--blits [M]`: the blits the processor started: how many of each
+//!   sort, and the blitter's registers for the first M of them (default
+//!   200; 0 for the sorts alone). Not a part of `--report`.
 //! - `--where`: where the processor is after the run (one more field is run
 //!   on a copy of the machine): how many instructions at how many
 //!   addresses, and if it is a small loop, its addresses and the hardware
@@ -103,10 +106,11 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use ramona_core::agnus::VideoStandard;
+use ramona_core::blitter::{bltcon0, bltcon1};
 use ramona_core::cia::{Cia, reg};
 use ramona_core::cpu::State;
 use ramona_core::floppy::Disk;
-use ramona_core::machine::access::{AccessKind, AccessLog};
+use ramona_core::machine::access::{AccessKind, AccessLog, BLITS_KEPT, BlitRecord};
 use ramona_core::machine::{
     FRAME_HEIGHT, FRAME_WIDTH, Machine, MachineConfig, RUN_FRAME_LIMIT_CLOCKS,
 };
@@ -128,6 +132,7 @@ struct Options {
     accesses: bool,
     colours: bool,
     colour_notes: Option<String>,
+    blits: Option<u64>,
     whereabouts: bool,
     frame_log: u64,
     screenshot: Option<String>,
@@ -139,7 +144,7 @@ const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--chip KB] [--slow K
            [--load-state <file>] [--save-state <file>]
            [--frames N] [--stop] [--loop-frames N]
            [--report] [--exceptions] [--accesses] [--colours]
-           [--colour-notes <file>] [--where] [--frame-log [K]]
+           [--colour-notes <file>] [--blits [M]] [--where] [--frame-log [K]]
            [--screenshot out.ppm] [--screenshot-every K] [--trace [M]]
 The options are described at the top of crates/ramona-core/examples/run.rs.";
 
@@ -159,6 +164,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         accesses: false,
         colours: false,
         colour_notes: None,
+        blits: None,
         whereabouts: false,
         frame_log: 0,
         screenshot: None,
@@ -213,6 +219,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 options.colour_notes = Some(value(&mut index, "--colour-notes")?);
                 options.colours = true;
             }
+            "--blits" => options.blits = Some(optional(&mut index, 200)),
             "--where" => options.whereabouts = true,
             "--frame-log" => options.frame_log = optional(&mut index, 1).max(1),
             "--screenshot" => options.screenshot = Some(value(&mut index, "--screenshot")?),
@@ -572,6 +579,7 @@ fn run(options: &Options) -> Result<(), String> {
         None => BTreeMap::new(),
     };
     machine.record_accesses(true);
+    machine.watch_blits(options.blits.is_some());
     let mut watch = Watch::new(&machine);
 
     let started = Instant::now();
@@ -1050,6 +1058,10 @@ fn report(options: &Options, machine: &Machine, watch: &Watch, notes: &BTreeMap<
             any = true;
             colour_list(machine, log, notes);
         }
+        if let Some(listed) = options.blits {
+            any = true;
+            blit_list(machine, log, listed);
+        }
     }
 
     // Where the processor is.
@@ -1146,6 +1158,94 @@ fn colour_list(machine: &Machine, log: &AccessLog, notes: &BTreeMap<u16, String>
         println!(
             "    (what a colour means is not in the manuals this project works from; \
              --colour-notes <file> adds notes of your own)"
+        );
+    }
+}
+
+/// What a blit is, in a few words: the line or area mode with its options,
+/// the channels in use and the logic function.
+fn blit_sort(blit: &BlitRecord) -> String {
+    let [control0, control1] = blit.control;
+    let mut sort = String::new();
+    let mut options = |names: &[(u16, &str)]| {
+        for &(bit, name) in names {
+            if control1 & bit != 0 {
+                sort.push_str(name);
+            }
+        }
+    };
+    if control1 & bltcon1::LINE != 0 {
+        options(&[(bltcon1::LINE, "line"), (bltcon1::SING, ", one dot a row")]);
+    } else {
+        options(&[
+            (bltcon1::DESC, "descending "),
+            (bltcon1::IFE, "inclusive fill "),
+            (bltcon1::EFE, "exclusive fill "),
+            (bltcon1::FCI, "carry in "),
+        ]);
+        sort.push_str("area");
+    }
+    sort.push_str(", channels ");
+    for (bit, name) in [
+        (bltcon0::USEA, 'A'),
+        (bltcon0::USEB, 'B'),
+        (bltcon0::USEC, 'C'),
+        (bltcon0::USED, 'D'),
+    ] {
+        sort.push(if control0 & bit != 0 { name } else { '-' });
+    }
+    sort.push_str(&format!(", function {:02X}", control0 & 0xFF));
+    if blit.while_running {
+        sort.push_str(", ABANDONS THE BLIT BEFORE IT");
+    }
+    sort
+}
+
+fn blit_list(machine: &Machine, log: &AccessLog, listed: u64) {
+    let blits = log.blits();
+    println!(
+        "  blits started by the processor: {}{}",
+        blits.len(),
+        if blits.len() == BLITS_KEPT {
+            " (no more are kept)"
+        } else {
+            ""
+        }
+    );
+    let mut sorts: BTreeMap<(String, u32), (u64, f64)> = BTreeMap::new();
+    for blit in blits {
+        sorts
+            .entry((blit_sort(blit), blit.pc))
+            .or_insert((0, seconds(machine, blit.clock)))
+            .0 += 1;
+    }
+    for ((sort, pc), (count, first)) in &sorts {
+        println!("    {count:>6} from {pc:06X}, first at {first:.3} s: {sort}");
+    }
+    if listed == 0 || blits.is_empty() {
+        return;
+    }
+    println!(
+        "    time, width x height, BLTCON0 BLTCON1, masks, pointers A B C D, modulos A B C D, \
+         instruction address"
+    );
+    for blit in blits
+        .iter()
+        .take(usize::try_from(listed).unwrap_or(usize::MAX))
+    {
+        let [a, b, c, d] = blit.pointers;
+        let [am, bm, cm, dm] = blit.modulos;
+        println!(
+            "    {:>8.3} {:>2}x{:<4} {:04X} {:04X}  {:04X} {:04X}  {a:06X} {b:06X} {c:06X} {d:06X}  \
+             {am:04X} {bm:04X} {cm:04X} {dm:04X}  {:06X}",
+            seconds(machine, blit.clock),
+            blit.width,
+            blit.height,
+            blit.control[0],
+            blit.control[1],
+            blit.masks[0],
+            blit.masks[1],
+            blit.pc
         );
     }
 }

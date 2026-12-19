@@ -90,6 +90,7 @@ cargo run --release -p ramona-core --example run -- --rom <file> --frames 1500 -
 | `--exceptions` | The exceptions taken, by vector, with the address of the first of each. |
 | `--accesses` | Accesses where the machine has nothing, writes to the ROM, and accesses to custom chip registers in the direction they do not have: address, kind, count, and the address of the instruction that did it first. |
 | `--colours` | The values the processor wrote to the background colour, in order. `--colour-notes <file>` adds your own notes on what a colour means. |
+| `--blits [M]` | The blits the processor started: how many of each sort, and the blitter's registers for the first M (default 200). Not part of `--report`. |
 | `--where` | Where the processor is at the end: the addresses of its loop and the hardware registers the loop uses. |
 | `--frame-log [K]` | One line of state every K fields. |
 | `--screenshot out.ppm` | The last field as a PPM picture. With `--screenshot-every K`, also every K-th field, as numbered files. |

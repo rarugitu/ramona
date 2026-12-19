@@ -950,6 +950,20 @@ impl Machine {
         }
     }
 
+    /// Switches the watch of blits on or off: while it is on, the
+    /// blitter's registers are kept for every blit the processor starts,
+    /// up to [`BLITS_KEPT`](access::BLITS_KEPT) of them
+    /// ([`AccessLog::blits`]). Switching it on starts an empty list, and
+    /// switches the record of accesses on if it is off.
+    pub fn watch_blits(&mut self, on: bool) {
+        if on && self.board.access_log.is_none() {
+            self.record_accesses(true);
+        }
+        if let Some(log) = &mut self.board.access_log {
+            log.blits = on.then(Vec::new);
+        }
+    }
+
     /// The record of accesses, if it is switched on with
     /// [`record_accesses`](Self::record_accesses).
     #[must_use]

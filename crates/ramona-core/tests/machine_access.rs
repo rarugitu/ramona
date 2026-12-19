@@ -283,3 +283,50 @@ fn the_watch_keeps_the_register_accesses_of_a_stretch_of_program() {
     let kept = machine.access_log().unwrap().io_accesses().len();
     assert_eq!(kept, ramona_core::machine::access::IO_ACCESSES_KEPT);
 }
+
+#[test]
+fn the_watch_of_blits_keeps_the_registers_of_every_blit() {
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.custom(reg::DMACON, 0x8240); // DMAEN, BLTEN
+    asm.custom(reg::BLTAFWM, 0xFFFF);
+    asm.custom(reg::BLTALWM, 0x0FF0);
+    // A line of five pixels, then at once, without waiting for it, a clear
+    // of three words by two rows.
+    asm.custom(reg::BLTCON0, 0x4BCA);
+    asm.custom(reg::BLTCON1, 0x0053);
+    asm.custom_l(reg::BLTAPTH, 0xFFFC);
+    asm.custom_l(reg::BLTCPTH, 0x1_0000);
+    asm.custom_l(reg::BLTDPTH, 0x1_0000);
+    asm.custom(reg::BLTAMOD, 0xFFF4);
+    asm.custom(reg::BLTBMOD, 0x0004);
+    asm.custom(reg::BLTCMOD, 40);
+    asm.custom(reg::BLTDMOD, 42);
+    let line = asm.here();
+    asm.custom(reg::BLTSIZE, 5 << 6 | 2);
+    asm.custom(reg::BLTCON1, 0);
+    let clear = asm.here();
+    asm.custom(reg::BLTSIZE, 2 << 6 | 3);
+    let end = asm.here();
+    asm.halt();
+
+    let mut machine = a500_with(&asm);
+    machine.record_accesses(true);
+    run_to(&mut machine, end, 100_000);
+    assert!(machine.access_log().unwrap().blits().is_empty());
+
+    let mut machine = a500_with(&asm);
+    machine.watch_blits(true);
+    run_to(&mut machine, end, 100_000);
+    let blits = machine.access_log().unwrap().blits();
+    assert_eq!(blits.len(), 2);
+    assert_eq!(blits[0].control, [0x4BCA, 0x0053]);
+    assert_eq!(blits[0].masks, [0xFFFF, 0x0FF0]);
+    assert_eq!(blits[0].pointers, [0xFFFC, 0, 0x1_0000, 0x1_0000]);
+    assert_eq!(blits[0].modulos, [0xFFF4, 0x0004, 40, 42]);
+    assert_eq!((blits[0].width, blits[0].height), (2, 5));
+    assert_eq!((blits[0].pc, blits[0].while_running), (line, false));
+    assert_eq!((blits[1].width, blits[1].height), (3, 2));
+    assert_eq!((blits[1].pc, blits[1].while_running), (clear, true));
+    assert!(blits[0].clock < blits[1].clock);
+}
