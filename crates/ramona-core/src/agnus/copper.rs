@@ -27,6 +27,19 @@
 //!   real horizontal position available", to get into the next line; that
 //!   works only if the position is noticed in a colour clock in which the
 //!   Copper cannot have the bus.
+//! - The first comparison of a WAIT belongs to its third memory cycle, the
+//!   one after the two words: it is made in the first slot the Copper can
+//!   have after the second word, and if the position has been reached already,
+//!   that slot is the one for waking up. Only a Copper that has found the
+//!   position not reached yet goes off the bus and watches the beam. This
+//!   matters at the end of a line too. When the second word comes at `$E0`,
+//!   the next slot is the first one of the next line, because the one at
+//!   `$E2` belongs to the memory refresh.
+//!
+//!   The manual does not spell this out. It follows that a Copper that is
+//!   busy over the end of line 255 can go on with a WAIT for a line beyond
+//!   it: that WAIT is not compared with the end of line 255, which is above
+//!   every position.
 //!
 //! So a MOVE or a SKIP that begins in slot `h` has its second word in slot
 //! `h + 2`, and the next instruction begins in slot `h + 4`. A WAIT whose
@@ -57,6 +70,9 @@ pub enum CopperState {
     FetchFirst,
     /// Fetch the second word and carry the instruction out.
     FetchSecond,
+    /// Both words of a WAIT are there: compare for the first time, and wake
+    /// up in the same slot if the beam has reached the position already.
+    Compare,
     /// A WAIT is in progress: stay off the bus until the beam has reached the
     /// position.
     Waiting,
@@ -135,7 +151,7 @@ impl Agnus {
     /// enable.
     pub(super) fn copper_wants_slot(&self) -> bool {
         match self.copper.state {
-            CopperState::Waiting => self.copper_compare(),
+            CopperState::Compare | CopperState::Waiting => self.copper_compare(),
             _ => true,
         }
     }
@@ -190,11 +206,12 @@ impl Agnus {
     ///
     /// - A SKIP is decided in the slot of its second word, against the beam
     ///   position of that slot.
-    /// - A WAIT is compared against the beam position in every colour clock
-    ///   after the one of its second word. The first slot the Copper can
-    ///   have from the colour clock on in which the comparison is true is
-    ///   the "extra memory cycle to wake up". Nothing is read from memory in
-    ///   that slot.
+    /// - A WAIT is compared against the beam position in the first slot the
+    ///   Copper can have after its second word, and from then on in every
+    ///   colour clock. The first slot the Copper can have from the colour
+    ///   clock on in which the comparison is true is the "extra memory cycle
+    ///   to wake up". Nothing is read from memory in that slot, and a first
+    ///   comparison that fails leaves its slot to others.
     /// - A SKIP that is taken steps the program counter over the next
     ///   instruction without fetching it.
     /// - A MOVE to a register the Copper may not write is fetched like any
@@ -234,11 +251,20 @@ impl Agnus {
                         self.copper.stop();
                     }
                 } else if ir2 & 1 == 0 {
-                    self.copper.state = CopperState::Waiting;
+                    self.copper.state = CopperState::Compare;
                 } else if self.copper_compare() {
                     self.copper.pc = self.copper.pc.wrapping_add(4) & mask;
                 }
                 true
+            }
+            CopperState::Compare => {
+                let reached = self.copper_compare();
+                self.copper.state = if reached {
+                    CopperState::FetchFirst
+                } else {
+                    CopperState::Waiting
+                };
+                reached
             }
             CopperState::Waiting => false,
             CopperState::WakeUp => {

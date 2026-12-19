@@ -203,7 +203,7 @@ impl LineSettings {
         if !self.dma_on(DMAF_BPLEN) || !self.bitplane_window || self.planes == 0 {
             return None;
         }
-        FetchWindow::new(self.ddfstrt, self.ddfstop, self.resolution)
+        FetchWindow::new(self.ddfstrt, self.ddfstop)
     }
 
     /// The slot allocation of the whole line, indexed by horizontal position.

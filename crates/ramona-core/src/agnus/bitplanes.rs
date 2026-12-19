@@ -158,17 +158,19 @@ impl FetchWindow {
     ///   text).
     /// - The hardware stop at `$D8` acts like a DDFSTOP of `$D8` when
     ///   DDFSTOP itself is not reached first.
-    /// - In the unit that begins at the hardware stop, high resolution
-    ///   fetches one word, not two. Source: HRM chapter 3, "Maximum Display
-    ///   Window Size": "In high resolution mode the maximum here is 49 words,
+    /// - The unit that begins at the hardware stop is fetched completely in
+    ///   every resolution. In high resolution that is two words, and 50 from
+    ///   `$18` to `$D8`. The sources disagree here. For two words: the formula
+    ///   of chapter 3 (`DDFSTRT = DDFSTOP - 4 * (word count - 2)`), the
+    ///   drawing of Figure 6-9, whose high-resolution band has a cycle at
+    ///   `$DC` to `$DF` and reaches the "End of Horizontal Line Data Fetch
+    ///   Cycle" at `$E0`, and "Amiga Intern", quoted in the module text: "so
+    ///   that 32 points are always read". For one word: HRM chapter 3,
+    ///   "Maximum Display Window Size", "the maximum here is 49 words,
     ///   because the rightmost limit remains ($D8) and only one word is
-    ///   fetched at this limit", while low resolution gets its 25th word
-    ///   there. Table 3-14 repeats the numbers: "max words fetched 25 49".
-    ///   Figure 6-9 marks `$E0` as the "End of Horizontal Line Data Fetch
-    ///   Cycle" and draws both resolutions up to there, the high-resolution
-    ///   band with a 41st cycle at `$DC` to `$DF`. For low resolution that is
-    ///   the same as the text. For high resolution the drawing shows a word
-    ///   more than the text allows; the text and the table are followed.
+    ///   fetched at this limit", and Table 3-14. Programs settle it: one that
+    ///   fetches from `$30` to `$D8` in high resolution and has rows of 92
+    ///   bytes sets a modulo of 4, which fits 44 words and not 43.
     ///
     /// UNDOCUMENTED: the manual describes only DDFSTRT below DDFSTOP, both
     /// within the limits and a multiple of eight (low resolution) or four
@@ -180,10 +182,8 @@ impl FetchWindow {
     /// so a DDFSTOP that lies before the start, or beyond `$D8`, is never
     /// seen and the hardware stop ends the fetch; a DDFSTRT beyond the
     /// hardware stop fetches nothing. No unit begins after the hardware stop,
-    /// which is there to keep the fetch out of the refresh slots. For SuperHires the cut at the hardware
-    /// stop is taken to be the same four colour clocks as for high
-    /// resolution.
-    pub fn new(ddfstrt: u16, ddfstop: u16, resolution: Resolution) -> Option<Self> {
+    /// which is there to keep the fetch out of the refresh slots.
+    pub fn new(ddfstrt: u16, ddfstop: u16) -> Option<Self> {
         let ddfstrt = ddfstrt & DDF_MASK;
         let ddfstop = ddfstop & DDF_MASK;
         let start = if ddfstrt < DDF_HARD_START {
@@ -203,9 +203,10 @@ impl FetchWindow {
         if last_unit > DDF_HARD_STOP {
             last_unit -= FETCH_UNIT;
         }
-        let cut = last_unit == DDF_HARD_STOP && !matches!(resolution, Resolution::Lores);
-        let end = last_unit + if cut { FETCH_UNIT / 2 } else { FETCH_UNIT };
-        Some(Self { start, end })
+        Some(Self {
+            start,
+            end: last_unit + FETCH_UNIT,
+        })
     }
 
     /// Whether the horizontal position lies in the window.

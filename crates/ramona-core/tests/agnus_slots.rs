@@ -504,11 +504,14 @@ fn words_fetched_per_line() {
     assert_eq!(words(Resolution::Lores, 0x40, 0xC8), 18);
     assert_eq!(words(Resolution::Lores, 0x30, 0xD8), 22);
     // Chapter 3, Table 3-14: with the hardware limits, $18 and $D8, "max
-    // words fetched 25" in low resolution and 49 in high resolution,
-    // "because the rightmost limit remains ($D8) and only one word is fetched
-    // at this limit".
+    // words fetched 25" in low resolution.
     assert_eq!(words(Resolution::Lores, 0x18, 0xD8), 25);
-    assert_eq!(words(Resolution::Hires, 0x18, 0xD8), 49);
+    // For high resolution the table has 49. The formula above gives 50, and
+    // the last unit is fetched completely, as Figure 6-9 draws it (see
+    // `FetchWindow::new`).
+    assert_eq!(words(Resolution::Hires, 0x18, 0xD8), 50);
+    assert_eq!(words(Resolution::Hires, 0x30, 0xD8), 44);
+    assert_eq!(words(Resolution::Hires, 0x28, 0xD8), 46);
 }
 
 #[test]
@@ -527,7 +530,7 @@ fn a_stop_inside_a_unit_fetches_the_next_unit_too() {
     assert_eq!(words(Resolution::Lores, 0x38, 0xD4), 21);
     for start in (0x18..=0xD8u16).step_by(4) {
         for stop in (start..=0xD8).step_by(4) {
-            let window = FetchWindow::new(start, stop, Resolution::Lores).unwrap();
+            let window = FetchWindow::new(start, stop).unwrap();
             assert_eq!((window.end - start) % 8, 0, "{start:X} {stop:X}");
             // Never past the end of the last unit the hardware stop allows.
             assert!(window.end <= 0xE0, "{start:X} {stop:X}");
@@ -544,35 +547,32 @@ fn a_stop_inside_a_unit_fetches_the_next_unit_too() {
 #[test]
 fn fetch_window_limits() {
     // Table 3-14: "DDFSTRT (hw limits) $0018", "DDFSTOP (hw limits) $00D8".
-    let window = |ddfstrt, ddfstop, resolution| FetchWindow::new(ddfstrt, ddfstop, resolution);
+    let window = FetchWindow::new;
     assert_eq!(
-        window(0x38, 0xD0, Resolution::Lores),
+        window(0x38, 0xD0),
         Some(FetchWindow {
             start: 0x38,
             end: 0xD8
         })
     );
     assert_eq!(
-        window(0x3C, 0xD4, Resolution::Hires),
+        window(0x3C, 0xD4),
         Some(FetchWindow {
             start: 0x3C,
             end: 0xDC
         })
     );
     // A start before the limit is held at the limit.
-    assert_eq!(window(0x00, 0xD0, Resolution::Lores).unwrap().start, 0x18);
-    assert_eq!(window(0x10, 0xD0, Resolution::Lores).unwrap().start, 0x18);
+    assert_eq!(window(0x00, 0xD0).unwrap().start, 0x18);
+    assert_eq!(window(0x10, 0xD0).unwrap().start, 0x18);
     // A stop beyond the limit, or none in reach, ends at the hardware stop.
-    assert_eq!(window(0x38, 0xF0, Resolution::Lores).unwrap().end, 0xE0);
-    assert_eq!(window(0x38, 0x20, Resolution::Lores).unwrap().end, 0xE0);
-    assert_eq!(window(0x38, 0xD8, Resolution::Lores).unwrap().end, 0xE0);
-    assert_eq!(window(0x18, 0xD8, Resolution::Hires).unwrap().end, 0xDC);
+    assert_eq!(window(0x38, 0xF0).unwrap().end, 0xE0);
+    assert_eq!(window(0x38, 0x20).unwrap().end, 0xE0);
+    assert_eq!(window(0x38, 0xD8).unwrap().end, 0xE0);
+    assert_eq!(window(0x18, 0xD8).unwrap().end, 0xE0);
     // The registers have a resolution of four colour clocks (Appendix A:
     // bits H8 to H3).
-    assert_eq!(
-        window(0x3B, 0xD3, Resolution::Lores),
-        window(0x38, 0xD0, Resolution::Lores)
-    );
+    assert_eq!(window(0x3B, 0xD3), window(0x38, 0xD0));
     // No bitplane slot ever lies in the refresh, disk or audio slots, or at
     // the end of the line.
     let mut random = Random(7);

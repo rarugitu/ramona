@@ -861,6 +861,52 @@ fn lines_beyond_255() {
 }
 
 #[test]
+fn a_copper_busy_over_the_end_of_line_255_is_on_line_256() {
+    // "The WAIT instruction requires three memory cycles": the two words, and
+    // one in which it wakes up if the position is there already. Moves carry
+    // the Copper over the end of line 255 here, so that the second word of
+    // the next WAIT falls on each of the last slots of the line and on the
+    // first ones of line 256. Slot $E2 is the memory refresh's. A WAIT whose
+    // third cycle comes on line 256, which "will appear as a zero in the
+    // comparison", must not see the end of line 255.
+    for (first, second_word) in [(0xCE, 0xDE), (0xD0, 0xE0), (0xD2, 0x00), (0xD4, 0x02)] {
+        for (next, expected) in [
+            // A line beyond 255.
+            (wait_line(4), Some(260)),
+            // A position at the end of line 255, gone by then.
+            (wait(255, 0xDC), None),
+        ] {
+            let mut machine = Machine::pal();
+            start(
+                &mut machine,
+                // Wake-up at `first`, six slots for the moves, and then the
+                // two words of the WAIT.
+                &[
+                    wait(255, first),
+                    mov(COLOR01, 1),
+                    mov(COLOR01, 2),
+                    mov(COLOR01, 3),
+                    next,
+                    mov(COLOR00, 0x0123),
+                    END,
+                ],
+            );
+            machine.run_frame();
+            let slots: Vec<(u16, u16)> = copper_slots(&machine);
+            let wake = slots.iter().position(|&s| s == (255, first)).unwrap();
+            assert_eq!(slots[wake + 8].1, second_word, "wake-up at {first:X}");
+            let lines: Vec<u16> = machine.writes_to(COLOR00).iter().map(|w| w.0).collect();
+            if second_word == 0xDE {
+                // The third cycle is still on line 255, where both are true.
+                assert_eq!(lines, [256], "wake-up at {first:X}");
+            } else {
+                assert_eq!(lines, Vec::from_iter(expected), "wake-up at {first:X}");
+            }
+        }
+    }
+}
+
+#[test]
 fn comparison_enable_bits() {
     // "A Copper Loop Example": a WAIT with the vertical mask $0F waits for
     // the next line whose low four bits are all set; a MOVE to INTREQ is the

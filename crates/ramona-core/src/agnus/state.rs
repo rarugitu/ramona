@@ -194,6 +194,7 @@ impl Agnus {
             CopperState::FetchSecond => 1,
             CopperState::Waiting => 2,
             CopperState::WakeUp => 3,
+            CopperState::Compare => 4,
         });
         w.bool(*danger);
         w.u32(*dskpt);
@@ -317,6 +318,7 @@ impl Agnus {
                 1 => CopperState::FetchSecond,
                 2 => CopperState::Waiting,
                 3 => CopperState::WakeUp,
+                4 => CopperState::Compare,
                 _ => return Err(StateError::Damaged("the Copper is in no known state")),
             },
             danger: r.bool()?,
