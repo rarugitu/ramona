@@ -11,7 +11,7 @@ use crate::cia::{Cia, wiring};
 use crate::denise::{self, Denise, VerticalState};
 use crate::floppy::{DiskController, DiskDma, DriveKind};
 use crate::keyboard::{Keyboard, ResetStyle};
-use crate::paula::{AudioDmaRequest, AudioPointers, IrqSource, Paula};
+use crate::paula::{AudioDmaRequest, AudioPointers, IrqSource, Paula, PotInput, PotPin};
 use crate::state::codec::{Writer, ensure};
 use crate::state::{ImageId, Sections, StateDisk, StateError, StateInfo, tag};
 
@@ -106,6 +106,17 @@ pub const fn cpu_can_use(h: u16) -> bool {
 /// apply to whole picture lines, from horizontal blanking to horizontal
 /// blanking.
 pub const PICTURE_LINE_START_H: u16 = super::video::TAIL_CCKS;
+
+/// For how long after a word has been read from a disk the machine counts
+/// as loading, in milliseconds of its own time. See
+/// [`Machine::is_loading`](super::Machine::is_loading).
+///
+/// This is no behaviour of the hardware: it only decides what the host is
+/// told. A disk turns once in 200 ms, so a program that reads one track
+/// after the other, with a step and the decoding in between, stays inside;
+/// and a quarter of a second after the last word the machine is back at its
+/// own speed.
+pub const LOADING_HOLD_MILLISECONDS: u32 = 250;
 
 /// Who used the chip bus in a logged colour clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,6 +274,17 @@ pub struct Board {
     drive_lines: u8,
     /// The fire buttons of the two controller ports: pressed.
     pub fire: [bool; 2],
+    /// The two switches that can be on pin 9 of each controller port: the
+    /// right button of a mouse and the second button of a joystick.
+    right_button: [bool; 2],
+    second_fire: [bool; 2],
+
+    /// The host wants to shorten floppy loading. Nothing on the board looks
+    /// at it.
+    pub fast_loading: bool,
+    /// The colour clock up to which the machine counts as loading because
+    /// of the last word it read from a disk.
+    loading_until: u64,
 
     /// The keyboard holds the reset line.
     pub reset_line: bool,
@@ -342,6 +364,10 @@ impl Board {
             sp_out: true,
             drive_lines: 0xFF,
             fire: [false; 2],
+            right_button: [false; 2],
+            second_fire: [false; 2],
+            fast_loading: false,
+            loading_until: 0,
             reset_line: false,
             fresh: true,
             log: None,
@@ -464,7 +490,12 @@ impl Board {
         }
 
         // 7. Denise.
-        let pixels = self.denise.tick(h, self.vertical);
+        let mut vertical = self.vertical;
+        if self.agnus.programmed_horizontal_blank() {
+            // ECS: blanking positions that a program has set.
+            vertical.blanking |= self.agnus.in_programmed_horizontal_blank(h);
+        }
+        let pixels = self.denise.tick(h, vertical);
         self.video.put(v, h, &pixels);
 
         self.fresh = false;
@@ -562,6 +593,7 @@ impl Board {
             DiskDma::Read => {
                 let word = self.disk.disk_dma_read_word();
                 self.chip.write_word(pointer, word);
+                self.loading_until = self.ccks + loading_hold(&self.config);
             }
             DiskDma::Write => {
                 let word = self.chip.read_word(pointer);
@@ -926,6 +958,37 @@ impl Board {
         self.cia_a.set_port_a_inputs(levels);
     }
 
+    /// Puts the switches of pin 9 of controller port `port` on Paula's pot
+    /// input: `POTxY`. Pressed, a button "shorts to ground"; released, it
+    /// leaves the pin open (HRM chapter 8, "Digital Input/Output on the
+    /// Controller Port"). With two switches on the pin, either grounds it.
+    pub fn set_pin_9(&mut self, port: usize, right_button: bool, second_fire: bool) {
+        self.right_button[port] = right_button;
+        self.second_fire[port] = second_fire;
+        let input = if right_button || second_fire {
+            PotInput::Level(false)
+        } else {
+            PotInput::Open
+        };
+        self.paula.set_pot_input(PIN_9[port], input);
+    }
+
+    /// The right mouse button and the second fire button of `port`.
+    pub fn pin_9_switches(&self, port: usize) -> (bool, bool) {
+        (self.right_button[port], self.second_fire[port])
+    }
+
+    /// Whether floppy loading is going on. See
+    /// [`Machine::is_loading`](super::Machine::is_loading).
+    pub fn is_loading(&self) -> bool {
+        self.ccks < self.loading_until
+            || (0..crate::floppy::DRIVES).any(|unit| {
+                self.disk
+                    .drive(unit)
+                    .is_some_and(|drive| drive.motor_on() && drive.has_disk() && !drive.is_ready())
+            })
+    }
+
     /// Takes over what CIA-A puts out: the overlay line and the interrupt
     /// request.
     fn cia_a_wires(&mut self) {
@@ -1008,8 +1071,8 @@ impl Board {
         })
     }
 
-    /// Writes the board into a saved state: one section for itself and one
-    /// for each of its parts.
+    /// Writes the board into a saved state: one section for itself
+    /// (version 2) and one for each of its parts.
     pub fn save_state(&self, w: &mut Writer) {
         let Self {
             // Written first of all, by the machine.
@@ -1042,6 +1105,10 @@ impl Board {
             sp_out,
             drive_lines,
             fire,
+            right_button,
+            second_fire,
+            fast_loading,
+            loading_until,
             reset_line,
             fresh,
             // The two records are not part of a state: see `crate::state`.
@@ -1079,6 +1146,11 @@ impl Board {
             w.bools(fire);
             w.bool(*reset_line);
             w.bool(*fresh);
+            // Since version 2.
+            w.bools(right_button);
+            w.bools(second_fire);
+            w.bool(*fast_loading);
+            w.u64(*loading_until);
         });
         w.section(tag::CHIP_MEMORY, |w| chip.save_state(w));
         w.section(tag::SLOW_MEMORY, |w| mem.save_state(w));
@@ -1175,6 +1247,10 @@ impl Board {
             sp_out,
             drive_lines,
             fire,
+            right_button,
+            second_fire,
+            fast_loading,
+            loading_until,
             reset_line,
             fresh,
             log,
@@ -1249,6 +1325,27 @@ impl Board {
             r.bools(fire)?;
             *reset_line = r.bool()?;
             *fresh = r.bool()?;
+            if r.version() >= 2 {
+                r.bools(right_button)?;
+                r.bools(second_fire)?;
+                *fast_loading = r.bool()?;
+                *loading_until = r.u64()?;
+                ensure(
+                    *loading_until <= *ccks + loading_hold(config),
+                    "a disk was read later than now",
+                )?;
+            } else {
+                // In version 1 the only switch on pin 9 was the right
+                // mouse button. There was no fast loading, and nothing
+                // kept the time of the last word from a disk: the machine
+                // counts as loading again with the next one.
+                for (port, pressed) in right_button.iter_mut().enumerate() {
+                    *pressed = paula.pot_input(PIN_9[port]) == PotInput::Level(false);
+                }
+                *second_fire = [false; 2];
+                *fast_loading = false;
+                *loading_until = 0;
+            }
             Ok(())
         })?;
         // As `keyboard_wires` leaves it. While the keyboard waits for an
@@ -1267,6 +1364,20 @@ impl Board {
         *access_log = None;
         Ok(())
     }
+}
+
+/// Pin 9 of the two controller ports: "data for port 1, pin 9 (right mouse
+/// button)" and "data for port 2, pin 9" (HRM Table 8-4). The manual counts
+/// the ports from 1 there.
+const PIN_9: [PotPin; 2] = [PotPin::LeftY, PotPin::RightY];
+
+/// [`LOADING_HOLD_MILLISECONDS`] in colour clocks.
+fn loading_hold(config: &MachineConfig) -> u64 {
+    let hz = match config.video {
+        agnus::VideoStandard::Pal => agnus::beam::PAL_CCK_PER_SECOND,
+        agnus::VideoStandard::Ntsc => agnus::beam::NTSC_CCK_PER_SECOND,
+    };
+    u64::from(hz) * u64::from(LOADING_HOLD_MILLISECONDS) / 1000
 }
 
 /// A blitter for the machine: of its chip set, with pointers as wide as the

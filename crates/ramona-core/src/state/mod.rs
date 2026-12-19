@@ -138,7 +138,7 @@
 //! | 6 | 4 | the length of the contents in bytes |
 //! | 10 | … | the contents |
 //!
-//! The sections of version 1 of the format, in the order they are written
+//! The sections of the format, in the order they are written
 //! (a reader finds them by name, in any order):
 //!
 //! | Name | Contents |
@@ -175,6 +175,14 @@
 //! four is how many times the one byte that follows is repeated.
 //!
 //! # Versions
+//!
+//! The sections are in version 1, but for these:
+//!
+//! | Section | Version | What is new in it | What a machine from an older state gets |
+//! |---------|--------:|-------------------|------------------------------------------|
+//! | `BORD` | 2 | the right mouse button and the second fire button of each port, the setting of fast loading, the time until which the machine counts as loading | the right button as Paula's pin 9 shows it, the second button released, fast loading off, not loading until the next word from a disk |
+//! | `AGNS` | 2 | the registers of the programmable blanking and sync signals of the Enhanced Chip Set | 0 in them, the value before a program writes them |
+//! | `DENI` | 2 | for each sprite, the pixel that a sprite half a pixel late still has to show | none left over: version 1 had no such sprites |
 //!
 //! Every state carries the version of the format and a version for each
 //! section (requirements C5 and SAVE-5, decision D56). A state is refused
@@ -265,15 +273,22 @@ pub(crate) mod tag {
         }
     }
 
+    const fn version_2(name: &[u8; 4]) -> Tag {
+        Tag {
+            name: *name,
+            version: 2,
+        }
+    }
+
     pub const CONFIG: Tag = version_1(b"CONF");
     pub const MEDIA: Tag = version_1(b"MDIA");
     pub const MACHINE: Tag = version_1(b"MACH");
     pub const CPU: Tag = version_1(b"CPU ");
-    pub const BOARD: Tag = version_1(b"BORD");
+    pub const BOARD: Tag = version_2(b"BORD");
     pub const CHIP_MEMORY: Tag = version_1(b"CHIP");
     pub const SLOW_MEMORY: Tag = version_1(b"SLOW");
-    pub const AGNUS: Tag = version_1(b"AGNS");
-    pub const DENISE: Tag = version_1(b"DENI");
+    pub const AGNUS: Tag = version_2(b"AGNS");
+    pub const DENISE: Tag = version_2(b"DENI");
     pub const PAULA: Tag = version_1(b"PAUL");
     pub const AUDIO_POINTERS: Tag = version_1(b"AUDP");
     pub const BLITTER: Tag = version_1(b"BLIT");

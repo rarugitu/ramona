@@ -398,3 +398,81 @@ fn input_while_the_program_does_not_listen_does_no_harm() {
     }
     run_to(&mut machine, CODE, 10);
 }
+
+#[test]
+fn a_program_reads_the_second_fire_button_as_the_manual_says() {
+    // HRM chapter 8: "This button may be read in the same manner as the
+    // right mouse button", and for that: "set the proper pin to output, and
+    // drive the line high (set both OUT... and DAT... to 1). Reading POTINP
+    // will produce a 0 if the button is pressed, a 1 if it is not." The
+    // line can take "up to 300 microseconds" to change: the program waits
+    // that long. Pin 9 is bits 11 and 10 for port 0, 15 and 14 for port 1.
+    let mut asm = Asm::new();
+    asm.custom(reg::POTGO, 0xCC00);
+    asm.put(move_(Sz::W, Ea::Imm(220), Ea::D(7)));
+    let wait = asm.here();
+    asm.dbra(7, wait);
+    let top = asm.here();
+    for (bit, register) in [(10, 0), (14, 1)] {
+        // D0 and D1: 1 if the button of the port is pressed.
+        asm.put(common::asm::moveq(0, register));
+        asm.put(move_(
+            Sz::W,
+            Ea::AbsL(CUSTOM + u32::from(reg::POTGOR)),
+            Ea::D(6),
+        ));
+        asm.put(andi(Sz::W, 1 << bit, Ea::D(6)));
+        let open = asm.branch_forward(cc::NE);
+        asm.put(common::asm::moveq(1, register));
+        asm.land(open);
+    }
+    asm.branch(cc::T, top);
+    let mut machine = a500_with(&asm);
+    machine.run_clocks(10_000);
+    let pressed = |machine: &mut Machine| {
+        // Once round the loop, and to its start, where both are settled.
+        machine.run_clocks(1_000);
+        run_to(machine, top, 100);
+        (machine.cpu().d(0) == 1, machine.cpu().d(1) == 1)
+    };
+    assert_eq!(pressed(&mut machine), (false, false));
+    machine.set_second_fire(1, true);
+    assert_eq!(pressed(&mut machine), (false, true));
+    machine.set_second_fire(0, true);
+    assert_eq!(pressed(&mut machine), (true, true));
+    machine.set_second_fire(1, false);
+    assert_eq!(pressed(&mut machine), (true, false));
+    machine.set_second_fire(0, false);
+    assert_eq!(pressed(&mut machine), (false, false));
+}
+
+#[test]
+fn the_second_fire_button_disturbs_no_other_button() {
+    for port in 0..2 {
+        let mut machine = reader();
+        let pin_9 = if port == 0 { 0x0400 } else { 0x4000 };
+        let open = read(&mut machine);
+        // Nothing but the bit of pin 9 changes.
+        machine.set_second_fire(port, true);
+        let held = read(&mut machine);
+        assert_eq!(held, [open[0], open[1], open[2], open[3] & !pin_9]);
+        // A host that goes on calling `set_joystick` and
+        // `set_mouse_buttons` does not release it.
+        machine.set_joystick(port, Joystick::default(), false);
+        machine.set_mouse_buttons(port, false, false, false);
+        assert_eq!(read(&mut machine), held);
+        // The right mouse button is the same line: either grounds it.
+        machine.set_mouse_buttons(port, false, true, false);
+        machine.set_second_fire(port, false);
+        assert_eq!(read(&mut machine), held);
+        // Both are in a saved state, each for itself.
+        machine.set_second_fire(port, true);
+        let state = machine.save_state();
+        let mut machine =
+            Machine::from_state(&state, machine.rom().to_vec(), &[]).expect("a state");
+        machine.set_mouse_buttons(port, false, false, false);
+        assert_eq!(read(&mut machine), held);
+        machine.set_second_fire(port, false);
+        assert_eq!(read(&mut machine), open);
+    }
+}

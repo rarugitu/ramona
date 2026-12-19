@@ -117,9 +117,20 @@
 //!
 //! # Enhanced chip set
 //!
-//! The seams for the enhanced Denise are marked `// ECS:`. Done: DENISEID
-//! and the horizontal bits of DIWHIGH. Not done: BPLCON3, SuperHires, border
-//! blank and the genlock extensions.
+//! What only the enhanced Denise does is marked `// ECS:`. It is, from AHRM
+//! appendix C:
+//!
+//! - DENISEID, and the horizontal bits of DIWHIGH;
+//! - SuperHires with its colour registers, see [`superhires`];
+//! - the 70 ns sprite positions of SuperHires (SHSH1 in SPRxCTL);
+//! - border blank (BRDRBLNK in BPLCON3, if ENBPLCN3 of BPLCON0 enables that
+//!   register) and KILLEHB in BPLCON2.
+//!
+//! The genlock bits (ZDBPSEL, ZDBPEN and ZDCTEN in BPLCON2, BRDNTRAN in
+//! BPLCON3) say where an external picture shows through. There is no
+//! genlock here: they are stored and change nothing. So are BPLHWRM and
+//! SPRHWRM of BPLCON0, which the appendix names and does not explain. It
+//! does not describe sprites in the border.
 
 mod bitplanes;
 mod collision;
@@ -127,6 +138,7 @@ mod joy;
 mod priority;
 pub mod registers;
 mod sprites;
+pub mod superhires;
 pub mod support;
 pub mod timing;
 
@@ -147,10 +159,8 @@ pub enum Revision {
     /// The original Denise, 8362.
     #[default]
     Original,
-    /// The enhanced Denise, 8373 (AHRM appendix C).
-    ///
-    /// ECS: only DENISEID and the horizontal bits of DIWHIGH are implemented.
-    /// In everything else this behaves like the original chip.
+    /// The enhanced Denise, 8373 (AHRM appendix C). See "Enhanced chip
+    /// set" in the [module text](self).
     Enhanced,
 }
 
@@ -234,6 +244,16 @@ pub const fn rgb12_to_rgb888(rgb: u16) -> [u8; 3] {
     ]
 }
 
+// ECS: bits of the enhanced chip (AHRM appendix C, "Genlock Extensions",
+// book page 307; the bit numbers were checked on the page scan).
+
+/// BPLCON0 bit 0, ENBPLCN3: "Enable new BPLCON3 register".
+const BPLCON0_ENBPLCN3: u16 = 0x0001;
+/// BPLCON2 bit 9, KILLEHB: "Kill halfbrite".
+const BPLCON2_KILLEHB: u16 = 0x0200;
+/// BPLCON3 bit 5, BRDRBLNK: "Border blank".
+const BPLCON3_BRDRBLNK: u16 = 0x0020;
+
 /// A register write that waits for its pixel, see
 /// [`timing::register_write_delay`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -259,8 +279,11 @@ pub struct Denise {
     bplcon1: u16,
     /// BPLCON2 as written.
     bplcon2: u16,
-    /// BPLCON3 as written. ECS: not yet, the value has no effect.
+    /// BPLCON3 as written. ECS: only the enhanced chip looks at it.
     bplcon3: u16,
+    /// ECS: the border is black and not COLOR00, see
+    /// [`update_mode`](Self::update_mode).
+    border_blank: bool,
     /// The colour mode that BPLCON0 selects.
     mode: PlayfieldMode,
     /// The priorities that BPLCON2 selects.
@@ -316,6 +339,7 @@ impl Denise {
             bplcon1: 0,
             bplcon2: 0,
             bplcon3: 0,
+            border_blank: false,
             mode: PlayfieldMode::Single,
             priorities: Priorities::default(),
             diw_hstart: 0,
@@ -455,10 +479,12 @@ impl Denise {
             BPLCON2 => {
                 self.bplcon2 = value;
                 self.priorities = Priorities::from_bplcon2(value);
+                self.update_mode();
             }
-            // ECS: not yet. BPLCON3 (border blank, genlock keys, "kill
-            // halfbrite") is stored and has no effect.
-            BPLCON3 => self.bplcon3 = value,
+            BPLCON3 => {
+                self.bplcon3 = value;
+                self.update_mode();
+            }
             BPL1DAT..=BPL6DAT => {
                 self.bitplanes
                     .write_data(usize::from((offset - BPL1DAT) >> 1), value);
@@ -481,16 +507,41 @@ impl Denise {
         }
     }
 
-    /// Takes over BPLCON0 and BPLCON1.
+    /// Takes over BPLCON0 to BPLCON3, as far as they choose a mode.
     ///
     /// Of BPLCON0, Denise uses HIRES, BPU, HOMOD and DBLPF. COLOR (bit 9)
     /// switches the colour burst of the composite output and "does not
     /// affect the RGB video signal" (AHRM chapter 3, "Enabling the color
     /// display"). GAUD and ERSY concern a genlock, LPEN the light pen latch
     /// and LACE the vertical counter of Agnus: no effect here.
+    ///
+    /// ECS (AHRM appendix C, "SuperHires Mode" and "Genlock Extensions"):
+    ///
+    /// - SHRES, bit 6 of BPLCON0: SuperHires.
+    /// - KILLEHB, bit 9 of BPLCON2: "Kill halfbrite". Six planes are then a
+    ///   single playfield without the mode, as on a chip that has no
+    ///   extra-half-brite.
+    /// - BRDRBLNK, bit 5 of BPLCON3: "Border blank", if ENBPLCN3, bit 0 of
+    ///   BPLCON0, says "Enable new BPLCON3 register".
+    ///
+    /// UNDOCUMENTED: the colour of a blanked border. The appendix describes
+    /// it for a genlock ("creates a transparent 'frame' surrounding the
+    /// active area"). Here, where nothing is behind the picture, it is
+    /// black. KILLEHB is in BPLCON2 and is taken without ENBPLCN3.
     fn update_mode(&mut self) {
-        self.mode = playfield_mode(self.bplcon0, self.config.extra_half_brite);
-        self.bitplanes.configure(self.bplcon0, self.bplcon1);
+        let enhanced = self.config.revision == Revision::Enhanced;
+        let half_brite =
+            self.config.extra_half_brite && !(enhanced && self.bplcon2 & BPLCON2_KILLEHB != 0);
+        self.mode = playfield_mode(self.bplcon0, half_brite);
+        let superhires = self.bitplanes.superhires();
+        self.bitplanes
+            .configure(self.bplcon0, self.bplcon1, enhanced);
+        if superhires != self.bitplanes.superhires() {
+            self.sprites.forget_previous();
+        }
+        self.border_blank = enhanced
+            && self.bplcon0 & BPLCON0_ENBPLCN3 != 0
+            && self.bplcon3 & BPLCON3_BRDRBLNK != 0;
     }
 
     /// Reads the custom chip register at `offset`, if it is one that Denise
@@ -600,6 +651,9 @@ impl Denise {
     /// delivered before the call. Another value of `h` is taken modulo the
     /// length of the line.
     pub fn tick(&mut self, h: u16, vertical: VerticalState) -> [Pixel; 4] {
+        if self.bitplanes.superhires() {
+            return self.tick_superhires(h, vertical);
+        }
         let mut out = [Pixel {
             rgb: 0,
             blank: vertical.blanking,
@@ -634,6 +688,99 @@ impl Denise {
         out
     }
 
+    /// ECS: [`tick`](Self::tick) in SuperHires. Each of the four pixels is
+    /// made of two SuperHires pixels, see [`superhires`].
+    ///
+    /// A register write that ends the mode in the middle of a colour clock
+    /// (there is none as long as [`timing::register_write_delay`] is zero)
+    /// takes effect with the next colour clock.
+    fn tick_superhires(&mut self, h: u16, vertical: VerticalState) -> [Pixel; 4] {
+        let mut out = [Pixel {
+            rgb: 0,
+            blank: vertical.blanking,
+        }; 4];
+        let mut sprites = [0; 2];
+        let mut inside = false;
+        for (index, pixel) in out.iter_mut().enumerate() {
+            if self.pending_len != 0 {
+                self.run_pending_writes();
+            }
+            let half = index & 1;
+            if half == 0 {
+                let x = timing::position(h, index as u16 >> 1);
+                sprites = self.sprites.half_steps(x);
+                inside = vertical.in_display_window && self.in_horizontal_window(x);
+            }
+            let left = self.bitplanes.step();
+            let right = self.bitplanes.step();
+            pixel.rgb = self.superhires_pair(left, right, sprites[half], inside);
+        }
+        out
+    }
+
+    /// The colour of two SuperHires pixels together, from the plane bits of
+    /// each and the sprite pixels they share. See [`superhires`].
+    fn superhires_pair(&mut self, left: u8, right: u8, sprites: u16, inside: bool) -> u16 {
+        let (left, right) = (left & 3, right & 3);
+        if inside || !timing::COLLISIONS_ONLY_IN_DISPLAY_WINDOW {
+            self.collisions.detect(left, sprites);
+            self.collisions.detect(right, sprites);
+        }
+        if !inside {
+            self.ham_hold = self.colours[0];
+            return if self.border_blank {
+                0
+            } else {
+                superhires::pair_mean(self.colours[0])
+            };
+        }
+        let sprite = front_sprite(sprites, self.sprites.attached());
+        let (left, left_sprite) = self.superhires_layer(left, sprite);
+        let (right, right_sprite) = self.superhires_layer(right, sprite);
+        let playfield = self.colours[usize::from(left | right << 2)];
+        let mut word = playfield;
+        if let Some(sprite) = sprite {
+            let register = if self.sprites.attached() & (1 << sprite.group) != 0 {
+                sprite.colour
+            } else {
+                16 + 5 * (sprite.colour & 3)
+            };
+            let colour = self.colours[usize::from(register)];
+            if left_sprite {
+                word = (word & !superhires::LEFT) | (colour & superhires::LEFT);
+            }
+            if right_sprite {
+                word = (word & !superhires::RIGHT) | (colour & superhires::RIGHT);
+            }
+        }
+        superhires::pair_mean(word)
+    }
+
+    /// What one SuperHires pixel shows: its playfield colour, 0 to 3, and
+    /// whether the sprite `sprite` is in front of it. The rules are those of
+    /// the other resolutions, see [`pixel`](Self::pixel) and
+    /// [`dual_playfield_layer`].
+    fn superhires_layer(&self, planes: u8, sprite: Option<priority::FrontSprite>) -> (u8, bool) {
+        if self.mode == PlayfieldMode::Dual {
+            let layer = dual_playfield_layer(
+                planes & 1 != 0,
+                planes & 2 != 0,
+                sprite.map(|sprite| sprite.group),
+                self.priorities,
+            );
+            return match layer {
+                DualLayer::Background => (0, false),
+                DualLayer::Playfield1 => (1, false),
+                DualLayer::Playfield2 => (2, false),
+                DualLayer::Sprite => (0, true),
+            };
+        }
+        let covered = sprite.is_some_and(|sprite| {
+            planes == 0 || sprite_in_front_of(sprite.group, self.priorities.playfield2)
+        });
+        (planes, covered)
+    }
+
     /// The colour of one pixel, from its plane bits (bit p is plane p+1) and
     /// its eight 2-bit sprite pixels. Registers collisions and keeps the
     /// hold-and-modify colour up to date.
@@ -656,7 +803,12 @@ impl Denise {
             // entire screen as a modification of that original color"
             // (chapter 3, "Hold-and-modify mode").
             self.ham_hold = self.colours[0];
-            return self.colours[0];
+            // ECS: the border can be blanked, see `update_mode`.
+            return if self.border_blank {
+                0
+            } else {
+                self.colours[0]
+            };
         }
 
         let sprite = front_sprite(sprites, self.sprites.attached());
@@ -781,7 +933,7 @@ const fn half_brite(rgb: u16) -> u16 {
 // ----- A saved state -----
 
 impl Denise {
-    /// Writes Denise into a saved state.
+    /// Writes Denise into a saved state. (Version 2 of the section.)
     pub(crate) fn save_state(&self, w: &mut Writer) {
         let Self {
             // The kind of chip follows from the configuration.
@@ -790,7 +942,8 @@ impl Denise {
             bplcon1,
             bplcon2,
             bplcon3,
-            // What `update_mode` makes of BPLCON0 and BPLCON1.
+            // What `update_mode` makes of BPLCON0 to BPLCON3.
+            border_blank: _,
             mode: _,
             // What BPLCON2 says.
             priorities: _,
@@ -827,6 +980,8 @@ impl Denise {
             w.u8(*countdown);
         }
         w.u8(*pending_len);
+        // Since version 2.
+        sprites.save_previous(w);
     }
 
     /// Reads Denise from a saved state into a chip of the right kind.
@@ -837,6 +992,7 @@ impl Denise {
             bplcon1,
             bplcon2,
             bplcon3,
+            border_blank: _,
             mode: _,
             priorities,
             diw_hstart,
@@ -890,6 +1046,12 @@ impl Denise {
             "a write waits for a register Denise does not have",
         )?;
         self.update_mode();
+        if r.version() >= 2 {
+            self.sprites.load_previous(r)?;
+        } else {
+            // Version 1 had no SuperHires: no sprite pixel is left over.
+            self.sprites.forget_previous();
+        }
         Ok(())
     }
 }

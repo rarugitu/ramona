@@ -21,6 +21,13 @@
 //!   is shown again on every line until the registers are written or the
 //!   sprite is disarmed.
 //!
+//! The enhanced chip adds bit 4 of SPRxCTL, SHSH1: "Start horizontal (SHR
+//! mode) 70ns increment" (AHRM appendix C, "SuperHires 70ns Sprite
+//! Positioning"). It moves the sprite by half a low-resolution pixel, and
+//! "70ns sprite positions are only available in SuperHires mode": see
+//! [`Sprites::half_steps`]. Bit 3, SHSH0, is "35ns (unimplemented)" there
+//! and does nothing here.
+//!
 //! The vertical positions in SPRxPOS and SPRxCTL are used by Agnus to decide
 //! when to fetch; Denise has no use for them.
 
@@ -28,6 +35,9 @@ use super::timing::SPRITE_START_DELAY;
 
 use crate::state::StateError;
 use crate::state::codec::{Reader, Writer};
+
+/// SPRxCTL bit 4 on the enhanced chip, SHSH1 (AHRM appendix C).
+const SPRCTL_SHSH1: u16 = 0x0010;
 
 /// One sprite's registers and shift registers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,6 +73,12 @@ pub(super) struct Sprites {
     /// Bit p set: the odd sprite of pair p (sprite 2p+1) has its attach bit
     /// set.
     attached: u8,
+    /// Two bits for each sprite, as in the result of `step`: set if SHSH1 is
+    /// set in SPRxCTL.
+    half_late: u16,
+    /// In SuperHires: the sprite pixels of the low-resolution pixel before.
+    /// 0 in every other resolution.
+    previous: u16,
 }
 
 impl Sprites {
@@ -83,6 +99,7 @@ impl Sprites {
     pub(super) fn write_ctl(&mut self, n: usize, value: u16) {
         self.sprites[n].ctl = value;
         self.armed &= !(1 << n);
+        self.update_half_late(n);
         // The attach bit "is valid only for odd-numbered sprites" (AHRM
         // chapter 4, "Summary of sprite registers").
         if n & 1 == 1 {
@@ -110,6 +127,37 @@ impl Sprites {
     fn update_hstart(&mut self, n: usize) {
         let sprite = &mut self.sprites[n];
         sprite.hstart = ((sprite.pos & 0x00FF) << 1) | (sprite.ctl & 1);
+    }
+
+    fn update_half_late(&mut self, n: usize) {
+        let bits = 0b11 << (2 * n);
+        if self.sprites[n].ctl & SPRCTL_SHSH1 != 0 {
+            self.half_late |= bits;
+        } else {
+            self.half_late &= !bits;
+        }
+    }
+
+    /// SuperHires begins or ends: no sprite pixel is left over from the
+    /// low-resolution pixel before.
+    pub(super) fn forget_previous(&mut self) {
+        self.previous = 0;
+    }
+
+    /// For SuperHires: [`step`](Self::step) with the sprite pixels of each
+    /// half of the low-resolution pixel at `x`. A sprite with SHSH1 set is
+    /// 70 ns, half a low-resolution pixel, further to the right: in the
+    /// first half it still shows its pixel of the position before.
+    ///
+    /// UNDOCUMENTED: the width of a sprite pixel in SuperHires. Appendix C
+    /// speaks of finer positions only, so the rule of chapter 4 holds: a
+    /// sprite pixel is as wide as a low-resolution pixel whatever the
+    /// playfield.
+    pub(super) fn half_steps(&mut self, x: u16) -> [u16; 2] {
+        let pixels = self.step(x);
+        let first = (pixels & !self.half_late) | (self.previous & self.half_late);
+        self.previous = pixels;
+        [first, pixels]
     }
 
     /// Bit p set: the sprites of pair p are attached.
@@ -171,6 +219,10 @@ impl Sprites {
             shifting,
             // What `write_ctl` makes of the attach bits of SPRxCTL.
             attached: _,
+            // What it makes of the SHSH1 bits.
+            half_late: _,
+            // At the end of Denise's section, since version 2 of it.
+            previous: _,
         } = self;
         for sprite in sprites {
             let Sprite {
@@ -196,6 +248,8 @@ impl Sprites {
             armed,
             shifting,
             attached,
+            half_late: _,
+            previous: _,
         } = self;
         *attached = 0;
         for (n, sprite) in sprites.iter_mut().enumerate() {
@@ -224,7 +278,19 @@ impl Sprites {
         *shifting = r.u8()?;
         for n in 0..self.sprites.len() {
             self.update_hstart(n);
+            self.update_half_late(n);
         }
+        Ok(())
+    }
+
+    /// The part of the state that version 2 of Denise's section added.
+    pub(super) fn save_previous(&self, w: &mut Writer) {
+        w.u16(self.previous);
+    }
+
+    /// Reads what [`save_previous`](Self::save_previous) wrote.
+    pub(super) fn load_previous(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        self.previous = r.u16()?;
         Ok(())
     }
 }

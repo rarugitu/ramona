@@ -443,6 +443,11 @@ impl Paula {
         self.pots.set_input(pin, input);
     }
 
+    /// What is connected to the pot pin `pin`.
+    pub const fn pot_input(&self, pin: PotPin) -> PotInput {
+        self.pots.input(pin)
+    }
+
     /// Sets the length of the reset interval after POTGO START, in raster
     /// lines: [`POT_RESET_LINES_PAL`] (the default) or
     /// [`POT_RESET_LINES_NTSC`].

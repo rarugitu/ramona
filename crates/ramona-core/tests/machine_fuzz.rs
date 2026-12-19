@@ -60,6 +60,13 @@ fn random_input(machine: &mut Machine, rng: &mut Rng, adf: &[u8]) {
             }
             7 if rng.next().is_multiple_of(16) => machine.reset(),
             8 if rng.next().is_multiple_of(64) => machine.power_on(),
+            9 => {
+                let bits = rng.next();
+                machine.set_second_fire((bits >> 8 & 1) as usize, bits & 1 != 0);
+                if bits & 6 == 0 {
+                    machine.set_fast_loading(bits & 8 != 0);
+                }
+            }
             _ => {}
         }
     }
@@ -111,6 +118,10 @@ fn torture_with(
                 .0
                 .iter()
                 .all(|pixel| pixel[3] == 255)
+        );
+        assert_eq!(
+            machine.may_run_unthrottled(),
+            machine.fast_loading() && machine.is_loading()
         );
         let (line, h) = machine.beam();
         // The beam is where the counters can be: nine bits of line number
@@ -359,6 +370,10 @@ enum Theme {
     /// Code in Chip memory that changes itself, under an overlay that
     /// comes and goes.
     Overlay,
+    /// The Enhanced Chip Set: programmed beam counters and blanking,
+    /// SuperHires, and the registers that go with them. The original chips
+    /// get the same programs, and have to ignore most of it.
+    Enhanced,
 }
 
 /// Where the interrupt handler and the restart routine of a directed
@@ -495,6 +510,44 @@ fn step(program: &mut Program, rng: &mut Rng, theme: Theme) {
                     let register = REGISTERS[rng.next() as usize % REGISTERS.len()];
                     program.w(register, word(rng));
                 }
+            }
+        }
+        Theme::Enhanced => {
+            program.spin((rng.next() % 700) as u16);
+            match rng.next() % 12 {
+                // A scan rate: lines and fields from a few counts to the
+                // longest, sometimes of a size that a program would use.
+                // A line of a few positions has no slot left for the
+                // processor: it then waits as long as the machine lets it
+                // for every access, and the program gets nowhere. That is
+                // tried too, but seldom.
+                0 if rng.next().is_multiple_of(32) => program.w(0x1C0, word(rng)), // HTOTAL
+                0 | 1 => program.w(0x1C0, 0x60 + (rng.next() % 0xA0) as u16),
+                2 => program.w(0x1C8, word(rng)), // VTOTAL
+                3 => program.w(0x1C8, 100 + (rng.next() % 600) as u16),
+                // BEAMCON0: any bits, or the programmed counters and
+                // blanking with the rest at random.
+                4 => program.w(0x1DC, word(rng)),
+                5 => program.w(0x1DC, (rng.next() as u16 & 0x50A0) | 0x0080),
+                // HSSTOP to VBSTOP, and HSSTRT, VSSTRT and HCENTER.
+                6 => program.w(0x1C2 + (rng.next() % 7 * 2) as u16, word(rng) & 0x07FF),
+                7 => program.w(0x1DE + (rng.next() % 3 * 2) as u16, word(rng)),
+                // SuperHires, with any planes, modes and ENBPLCN3.
+                8 => program.w(reg::BPLCON0, rng.next() as u16 | 0x0040),
+                9 => {
+                    // BPLCON3, and BPLCON2 with the genlock bits.
+                    program.w(0x106, word(rng));
+                    program.w(reg::BPLCON2, word(rng));
+                }
+                10 => {
+                    // A sprite with all bits of its position, and colours.
+                    let sprite = 0x140 + (rng.next() % 8 * 8) as u16;
+                    program.w(sprite, word(rng));
+                    program.w(sprite + 2, word(rng));
+                    program.w(sprite + 4, word(rng));
+                    program.w(0x180 + (rng.next() % 32 * 2) as u16, word(rng));
+                }
+                _ => program.w(0x1E4, word(rng)), // DIWHIGH
             }
         }
         Theme::Cia => {
@@ -713,7 +766,7 @@ fn directed_rom(rng: &mut Rng, theme: Theme, config: MachineConfig, steps: usize
     program.w(reg::INTENA, 0x7FFF);
     program.w(reg::INTREQ, 0x7FFF);
     match theme {
-        Theme::Beam | Theme::Copper => {
+        Theme::Beam | Theme::Copper | Theme::Enhanced => {
             program.l(reg::COP1LCH, 0x1000);
             program.l(reg::COP1LCH + 4, 0x2000);
             program.w(reg::COPJMP1, 0);
@@ -859,7 +912,9 @@ fn directed(theme: Theme, seed_base: u64, frames: u32) {
             torture_with(config, image, seed, frames, |machine, rng| {
                 match theme {
                     Theme::Copper => fill_chip_memory(machine, rng, true),
-                    Theme::Overlay | Theme::Beam => fill_chip_memory(machine, rng, false),
+                    Theme::Overlay | Theme::Beam | Theme::Enhanced => {
+                        fill_chip_memory(machine, rng, false)
+                    }
                     Theme::Blitter if rng.next().is_multiple_of(2) => {
                         fill_chip_memory(machine, rng, false);
                     }
@@ -906,10 +961,14 @@ fn code_that_changes_itself_under_the_overlay() {
 }
 
 #[test]
+fn random_scan_rates_and_modes_of_the_enhanced_chip_set() {
+    directed(Theme::Enhanced, 0x8_0000, 10);
+}
+
+#[test]
 fn the_directed_programs_get_to_the_parts_they_aim_at() {
     // Without this the tests above could pass by doing nothing.
-    let config = MachineConfig::a500();
-    let run = |theme: Theme, seen: &dyn Fn(&Machine) -> bool| {
+    let run_on = |config: MachineConfig, theme: Theme, seen: &dyn Fn(&Machine) -> bool| {
         let mut rng = Rng::new(0x7_0000);
         let image = directed_rom(&mut rng, theme, config, 600);
         let mut machine = Machine::new(config, image).expect("a valid machine");
@@ -923,9 +982,22 @@ fn the_directed_programs_get_to_the_parts_they_aim_at() {
         for _ in 0..3000 {
             machine.run_clocks(500);
             count += u32::from(seen(&machine));
+            // Ten fields and some more. (A processor that gets no slot on
+            // the chip bus takes fields for one instruction.)
+            if machine.clock() > 3_000_000 {
+                break;
+            }
         }
         assert!(count > 0, "{theme:?} never got there");
     };
+    let run = |theme, seen: &dyn Fn(&Machine) -> bool| run_on(MachineConfig::a500(), theme, seen);
+    let enhanced = |seen: &dyn Fn(&Machine) -> bool| {
+        run_on(MachineConfig::a500_plus(), Theme::Enhanced, seen);
+    };
+    enhanced(&|m| m.denise().bplcon0() & 0x7040 == 0x2040);
+    enhanced(&|m| m.beam().0 > 320);
+    enhanced(&|m| m.beam().1 > 0xE4);
+    enhanced(&|m| m.agnus().in_programmed_horizontal_blank(m.beam().1));
     run(Theme::Beam, &|m| m.denise().bplcon0() & 0x7000 != 0);
     run(Theme::Beam, &|m| m.agnus().dmaconr() & 0x0300 == 0x0300);
     run(Theme::Cia, &|m| m.cia_a().irq() || m.cia_b().irq());
@@ -1044,7 +1116,9 @@ fn directed_states(theme: Theme, seed_base: u64, frames: u32) {
             saved_at_random_moments(config, image, seed, frames, |machine, rng| {
                 match theme {
                     Theme::Copper => fill_chip_memory(machine, rng, true),
-                    Theme::Overlay | Theme::Beam => fill_chip_memory(machine, rng, false),
+                    Theme::Overlay | Theme::Beam | Theme::Enhanced => {
+                        fill_chip_memory(machine, rng, false)
+                    }
                     Theme::Blitter if rng.next().is_multiple_of(2) => {
                         fill_chip_memory(machine, rng, false);
                     }
@@ -1091,6 +1165,11 @@ fn states_at_random_moments_of_copper_lists() {
 #[test]
 fn states_at_random_moments_of_code_under_the_overlay() {
     directed_states(Theme::Overlay, 0x16_0000, 5);
+}
+
+#[test]
+fn states_at_random_moments_of_the_enhanced_chip_set() {
+    directed_states(Theme::Enhanced, 0x18_0000, 5);
 }
 
 #[test]

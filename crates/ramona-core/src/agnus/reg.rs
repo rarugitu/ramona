@@ -88,8 +88,18 @@ pub const SPR0DATB: u16 = 0x146;
 pub const SPR7DATB: u16 = 0x17E;
 /// ECS: highest horizontal count.
 pub const HTOTAL: u16 = 0x1C0;
+/// ECS: horizontal position for horizontal sync stop.
+pub const HSSTOP: u16 = 0x1C2;
+/// ECS: horizontal position for horizontal blanking start.
+pub const HBSTRT: u16 = 0x1C4;
+/// ECS: horizontal position for horizontal blanking stop.
+pub const HBSTOP: u16 = 0x1C6;
 /// ECS: highest numbered vertical line.
 pub const VTOTAL: u16 = 0x1C8;
+/// ECS: vertical line for vertical sync stop.
+pub const VSSTOP: u16 = 0x1CA;
+/// ECS: vertical line for vertical blanking start.
+pub const VBSTRT: u16 = 0x1CC;
 /// ECS: vertical line for VBLANK stop, the last of the first group of
 /// programmable sync and blank registers (`$1C0` to `$1CE`).
 pub const VBSTOP: u16 = 0x1CE;

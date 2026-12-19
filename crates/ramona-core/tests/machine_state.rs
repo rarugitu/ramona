@@ -643,7 +643,12 @@ fn a_state_is_laid_out_as_described() {
     let names: Vec<String> = sections(&state)
         .iter()
         .map(|section| {
-            assert_eq!(section.version, 1);
+            // The table in the documentation of `state`, "Versions".
+            let version = match &section.name {
+                b"BORD" | b"AGNS" | b"DENI" => 2,
+                _ => 1,
+            };
+            assert_eq!(section.version, version);
             String::from_utf8(section.name.to_vec()).unwrap()
         })
         .collect();
@@ -1037,14 +1042,15 @@ fn a_state_of_another_version_is_refused_by_name() {
     // Each section.
     for section in sections(&state) {
         let mut newer = state.clone();
-        newer[section.version_at..section.version_at + 2].copy_from_slice(&2u16.to_le_bytes());
+        let next = section.version + 1;
+        newer[section.version_at..section.version_at + 2].copy_from_slice(&next.to_le_bytes());
         assert!(matches!(load(&newer), Err(StateError::Damaged(_))));
         fix_checksum(&mut newer);
         assert_eq!(
             load(&newer),
             Err(StateError::UnsupportedVersion {
                 section: Some(section.name),
-                found: 2,
+                found: next.into(),
             }),
         );
         // No version 0 was ever written.

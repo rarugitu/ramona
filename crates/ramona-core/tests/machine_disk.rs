@@ -976,3 +976,251 @@ fn a_changed_state_of_drives_and_disks_is_refused_or_runs_part_1() {
 fn a_changed_state_of_drives_and_disks_is_refused_or_runs_part_2() {
     changed_states_of_drives_and_disks(true);
 }
+
+// ----- Fast loading -----
+
+/// A program that loads `tracks` tracks, one after the other from track 0
+/// on, as a loader does: the motor on, then for each track a read of a
+/// whole revolution and more, a pass over the words in the buffer, and the
+/// other side or a step. Then it turns the motor off. Returns the program
+/// and the address of its last loop.
+fn loader(tracks: u32) -> (Asm, u32) {
+    let mut asm = Asm::new();
+    asm.boot();
+    start_drive(&mut asm, 0, 0);
+    for track in 0..tracks {
+        transfer(&mut asm, 0x1A00, false);
+        // Something to do with the words: their sum, in slow memory.
+        asm.put(common::asm::lea(Ea::AbsL(BUFFER), 0));
+        asm.put(move_(Sz::W, Ea::Imm(0x1A00 - 1), Ea::D(0)));
+        asm.put(moveq(0, 2));
+        let top = asm.here();
+        asm.put(common::asm::add(Sz::W, Ea::Inc(0), 2));
+        asm.dbra(0, top);
+        asm.put(move_(Sz::W, Ea::D(2), Ea::AbsL(SLOW + 0x400 + 2 * track)));
+        let idle = !MOTOR & !SELECT_0 & !OUTWARD;
+        if track % 2 == 0 {
+            asm.write_b(idle & !SIDE_0, PRB);
+        } else {
+            asm.write_b(idle & !STEP, PRB);
+            asm.write_b(idle, PRB);
+            delay(&mut asm, 18);
+        }
+    }
+    asm.write_b(0xFF, PRB);
+    asm.write_b(!SELECT_0, PRB);
+    let end = asm.here();
+    asm.halt();
+    (asm, end)
+}
+
+#[test]
+fn fast_loading_changes_nothing_in_the_machine() {
+    let (asm, end) = loader(3);
+    let image = random_adf(31);
+    let mut slow = machine_common::a500_with(&asm);
+    assert!(!slow.fast_loading(), "off in a new machine");
+    slow.insert_disk(0, Disk::from_adf_bytes(&image).unwrap())
+        .unwrap();
+    let mut fast = slow.clone();
+    let mut switched = slow.clone();
+    fast.set_fast_loading(true);
+    let mut loading = 0;
+    for field in 0.. {
+        assert!(field < 400, "the loader does not end");
+        switched.set_fast_loading(field % 3 == 0);
+        for machine in [&mut slow, &mut fast, &mut switched] {
+            machine.run_frame();
+        }
+        // The whole machine, to the last bit, but for the switch itself.
+        for machine in [&fast, &switched] {
+            assert_eq!(machine.clock(), slow.clock());
+            let mut same = machine.clone();
+            same.set_fast_loading(false);
+            assert!(same == slow, "field {field}");
+        }
+        assert!(!slow.may_run_unthrottled());
+        assert_eq!(fast.is_loading(), slow.is_loading());
+        assert_eq!(fast.may_run_unthrottled(), slow.is_loading());
+        loading += u32::from(slow.is_loading());
+        if slow.cpu().pc() == end && !slow.is_loading() {
+            break;
+        }
+    }
+    assert!(loading > 50, "fields while loading: {loading}");
+}
+
+#[test]
+fn fast_loading_covers_the_whole_load_and_ends_with_it() {
+    let (asm, end) = loader(6);
+    let image = random_adf(32);
+    let mut machine = machine_common::a500_with(&asm);
+    machine
+        .insert_disk(0, Disk::from_adf_bytes(&image).unwrap())
+        .unwrap();
+    // What the program makes of the tracks without the option.
+    let mut plain = machine.clone();
+    run_until(&mut plain, end, 400);
+    machine.set_fast_loading(true);
+    assert!(!machine.may_run_unthrottled(), "nothing has begun");
+    // The fields the host waits for and those it runs through.
+    let (mut waited, mut passed) = (0, 0);
+    while machine.cpu().pc() != end {
+        if machine.may_run_unthrottled() {
+            passed += 1;
+        } else {
+            waited += 1;
+        }
+        machine.run_frame();
+        assert!(waited + passed < 400, "the loader does not end");
+    }
+    // Half a second for the motor and six revolutions, and more for the
+    // rest: two seconds at least, of which the user waits for the few
+    // fields before the motor turns and the pause between the motor and
+    // the first word.
+    assert!(passed >= 100, "{passed} fields run through");
+    assert!(waited <= 5, "{waited} fields waited for");
+    // All tracks have arrived: the six sums are the same, and not those of
+    // an empty buffer, and the last track is in the buffer.
+    let sums = |machine: &Machine| machine.slow_memory()[0x400..0x40C].to_vec();
+    assert_eq!(sums(&machine), sums(&plain));
+    assert!(
+        sums(&machine)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|s| *s != [0, 0])
+    );
+    let decoded = decode_track(&read_back(&machine, 0x1A00)).unwrap();
+    let data = decoded.track_data(5).expect("eleven good sectors");
+    assert!(data[..] == image[5 * TRACK_BYTES..6 * TRACK_BYTES]);
+    // A quarter of a second later the machine is back at its own speed,
+    // and stays there.
+    for _ in 0..14 {
+        machine.run_frame();
+    }
+    for _ in 0..20 {
+        assert!(!machine.may_run_unthrottled());
+        machine.run_frame();
+    }
+}
+
+#[test]
+fn an_empty_drive_and_a_write_are_no_loading() {
+    // A motor that turns without a disk.
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.write_b(0xFF, CIAB + 0x300);
+    asm.write_b(0xFF, PRB);
+    asm.write_b(!MOTOR, PRB);
+    asm.write_b(!MOTOR & !SELECT_0, PRB);
+    asm.halt();
+    let mut machine = machine_common::a500_with(&asm);
+    machine.set_fast_loading(true);
+    for _ in 0..10 {
+        machine.run_frame();
+        assert!(!machine.may_run_unthrottled());
+    }
+
+    // A track is written: the machine keeps its speed, and what it writes
+    // is the same with the option and without.
+    let mut data = [0u8; TRACK_BYTES];
+    data.fill(0x5C);
+    let words = track_words(&data, 0);
+    let mut asm = Asm::new();
+    asm.boot();
+    start_drive(&mut asm, 0, 0);
+    let start = asm.here();
+    transfer(&mut asm, words.len() as u16, true);
+    let end = asm.here();
+    asm.halt();
+    let written = [false, true].map(|fast| {
+        let mut machine = machine_common::a500_with(&asm);
+        machine.set_fast_loading(fast);
+        let image = random_adf(33);
+        machine
+            .insert_disk(0, Disk::from_adf_bytes(&image).unwrap())
+            .unwrap();
+        poke_words(&mut machine, BUFFER, &words);
+        run_to(&mut machine, start, 50_000_000);
+        while machine.cpu().pc() != end {
+            assert!(!machine.may_run_unthrottled());
+            machine.run_frame();
+        }
+        let mut saved = image.clone();
+        machine
+            .disk(0)
+            .unwrap()
+            .save_dirty_tracks(&mut saved)
+            .unwrap();
+        assert!(saved[..TRACK_BYTES] == data[..]);
+        (machine.clock(), saved)
+    });
+    assert!(written[0] == written[1]);
+}
+
+#[test]
+fn a_state_and_a_power_cycle_keep_the_setting_of_fast_loading() {
+    let (asm, _) = loader(2);
+    let image = random_adf(34);
+    let images = [Some(&image[..])];
+    let mut machine = machine_common::a500_with(&asm);
+    machine
+        .insert_disk(0, Disk::from_adf_bytes(&image).unwrap())
+        .unwrap();
+    machine.set_fast_loading(true);
+    let mut loading = 0;
+    for _ in 0..60 {
+        machine.run_frame();
+        let loaded = reloaded(&machine, &images);
+        assert!(loaded.fast_loading());
+        assert_eq!(loaded.may_run_unthrottled(), machine.may_run_unthrottled());
+        loading += u32::from(loaded.may_run_unthrottled());
+    }
+    assert!(loading > 20, "{loading}");
+    machine.reset();
+    assert!(machine.fast_loading());
+    machine.power_on();
+    assert!(machine.fast_loading());
+    assert!(!machine.is_loading());
+    machine.set_fast_loading(false);
+    assert!(!reloaded(&machine, &images).fast_loading());
+}
+
+/// What fast loading gains on this computer. A measurement, not a check:
+///
+/// ```text
+/// cargo test --release -p ramona-core --test machine_disk -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement: run in release mode with --ignored --nocapture"]
+fn speed_of_a_load() {
+    let tracks = 60;
+    let (asm, end) = loader(tracks);
+    let mut machine = machine_common::a500_with(&asm);
+    machine
+        .insert_disk(0, Disk::from_adf_bytes(&random_adf(35)).unwrap())
+        .unwrap();
+    machine.set_fast_loading(true);
+    let field = 1.0 / 50.08;
+    let (mut waited, mut passed) = (0u32, 0u32);
+    let start = std::time::Instant::now();
+    while machine.cpu().pc() != end {
+        if machine.may_run_unthrottled() {
+            passed += 1;
+        } else {
+            waited += 1;
+        }
+        machine.run_frame();
+        machine.clear_audio();
+    }
+    let run = start.elapsed().as_secs_f64();
+    // The fields the host waits for take their real time.
+    let fast = f64::from(waited) * field + run;
+    let slow = f64::from(waited + passed) * field;
+    println!(
+        "{tracks} tracks: {slow:.1} s at the speed of an Amiga, {fast:.1} s with fast loading \
+         ({passed} fields run through, {waited} waited for), {:.1} times as fast",
+        slow / fast
+    );
+}

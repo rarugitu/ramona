@@ -1,6 +1,6 @@
 # ramona-core
 
-The emulation core of Ramona: an Amiga 500 built from its chips, in Rust, with no dependencies outside this workspace and no `unsafe` code.
+The emulation core of Ramona: an Amiga 500 or an Amiga 500 Plus built from its chips, in Rust, with no dependencies outside this workspace and no `unsafe` code.
 
 The crate has one module per chip (`cpu`, `agnus`, `denise`, `paula`, `blitter`, `cia`, `floppy`, `keyboard`), the module `machine`, which wires them into a computer, and the module `state`, which turns a machine into bytes and back. `machine::Machine` is what a front end uses: it takes a ROM image, runs field by field, and gives back a frame buffer and audio samples. The documentation of each module says what it models, which manual each behaviour comes from, and what it leaves out. A behaviour that the manuals do not settle is marked `UNDOCUMENTED:` in the source, with the choice that was made.
 
@@ -39,6 +39,20 @@ So are the time it takes to save and to load a state, and the size of a state:
 cargo test --release -p ramona-core --test machine_state_speed -- --ignored --nocapture
 ```
 
+How much fast loading gains on your computer:
+
+```sh
+cargo test --release -p ramona-core --test machine_disk -- --ignored --nocapture
+```
+
+## The two machines
+
+`MachineConfig::a500()` is an Amiga 500 with the original chip set. `MachineConfig::a500_plus()` is an Amiga 500 Plus with the Enhanced Chip Set and 1 MB of Chip memory, for Kickstart 2.04. The second one does what Appendix C of the Hardware Reference Manual describes. Its battery-backed clock is missing, because the sources this project works from do not describe the clock's registers.
+
+## Fast loading
+
+`Machine::set_fast_loading` changes nothing in the emulated machine. While it is on and a program reads from a floppy disk, `Machine::may_run_unthrottled` tells the host that it may run field after field without waiting for real time. The documentation of the module `machine` shows the loop and says what a user can notice.
+
 ## Saved states
 
 `Machine::save_state` gives the complete state of a machine as bytes, between any two instructions. `Machine::from_state` builds the machine again, and `Machine::load_state` puts a state into a machine that exists; the machine then goes on exactly as the one that was saved. The format is Ramona's own and has a version. The documentation of the module `state` describes it, says what a state holds and what it leaves out, and lists what a later version has to do to keep reading the states of this one.
@@ -47,7 +61,7 @@ A state does not contain the ROM or the disk images. It names them by length and
 
 A state is treated as untrusted input. Every length and every value in it is checked before it is used, and a file that is damaged, cut short, written by a version this build does not read, or saved with another ROM, disk or configuration gives a `StateError` that says which. Nothing of such a file is loaded.
 
-The tests are in `machine_state` (states at many moments of busy programs, and every way a file can be wrong), in `machine_disk` (states in the middle of reading and writing a disk) and in `machine_fuzz` (states at random moments of random programs). `RAMONA_FUZZ_ROUNDS` makes these longer too.
+The tests are in `machine_state` (states at many moments of busy programs, and every way a file can be wrong), in `machine_old_states` (states written by earlier versions of this code, kept as files, still load and go on as they did), in `machine_disk` (states in the middle of reading and writing a disk) and in `machine_fuzz` (states at random moments of random programs). `RAMONA_FUZZ_ROUNDS` makes these longer too.
 
 ## The runner
 

@@ -5,8 +5,8 @@ use crate::state::codec::{Reader, Writer, ensure};
 
 use super::dma::DMACON_WRITABLE;
 use super::{
-    Agnus, Beam, ChipSet, Copper, CopperState, Events, LineSettings, Resolution, SpriteChannel,
-    bitplanes,
+    Agnus, Beam, ChipSet, Copper, CopperState, Events, HORIZONTAL_BITS, LineSettings, Resolution,
+    SpriteChannel, SyncRegisters, VERTICAL_BITS, bitplanes,
 };
 
 /// The highest line number the beam counter can hold: nine bits on the
@@ -108,7 +108,7 @@ impl LineSettings {
 }
 
 impl Agnus {
-    /// Writes Agnus into a saved state.
+    /// Writes Agnus into a saved state. (Version 2 of the section.)
     pub(crate) fn save_state(&self, w: &mut Writer) {
         let Self {
             // The kind of chip follows from the configuration.
@@ -134,6 +134,9 @@ impl Agnus {
             beamcon0,
             htotal,
             vtotal,
+            hblank,
+            vblank,
+            sync,
             line,
             // The table of slots follows from the settings of the line.
             slots: _,
@@ -201,6 +204,17 @@ impl Agnus {
         line.save_state(w);
         pending.save_state(w);
         events.save_state(w);
+        // Since version 2.
+        w.u16s(hblank);
+        w.u16s(vblank);
+        let SyncRegisters {
+            hsstrt,
+            hsstop,
+            vsstrt,
+            vsstop,
+            hcenter,
+        } = sync;
+        w.u16s(&[*hsstrt, *hsstop, *vsstrt, *vsstop, *hcenter]);
     }
 
     /// Reads Agnus from a saved state into a chip of the right kind.
@@ -236,6 +250,9 @@ impl Agnus {
             beamcon0,
             htotal,
             vtotal,
+            hblank,
+            vblank,
+            sync,
             line,
             slots,
             pending,
@@ -317,6 +334,25 @@ impl Agnus {
         line.fill(slots);
         *pending = Events::load_state(r)?;
         *events = Events::load_state(r)?;
+        // Version 1 ignored writes to these registers. Their reset state,
+        // zero, gives what it did: no programmed blanking and no effect of
+        // the rest.
+        if r.version() >= 2 {
+            r.u16s(hblank)?;
+            r.u16s(vblank)?;
+            ensure(
+                (hblank[0] | hblank[1]) & !HORIZONTAL_BITS == 0
+                    && (vblank[0] | vblank[1]) & !VERTICAL_BITS == 0,
+                "a blanking position has bits it does not have",
+            )?;
+            *sync = SyncRegisters {
+                hsstrt: r.u16()?,
+                hsstop: r.u16()?,
+                vsstrt: r.u16()?,
+                vsstop: r.u16()?,
+                hcenter: r.u16()?,
+            };
+        }
         Ok(())
     }
 }

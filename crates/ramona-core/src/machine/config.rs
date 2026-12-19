@@ -27,9 +27,12 @@ pub enum Model {
     /// The Amiga 500 Plus: MC68000, Enhanced Chip Set with 1 MB of Chip
     /// memory.
     ///
-    /// The chips implement the Enhanced Chip Set only in part (see the `ECS`
-    /// notes in `agnus`, `denise` and `blitter`): this preset is a
-    /// configuration of what is there, not a finished model.
+    /// What the chips do of the Enhanced Chip Set is what HRM Appendix C
+    /// describes: see the `ECS` notes in `agnus`, `denise` and `blitter`,
+    /// which also name what is kept without an effect (the programmable sync
+    /// signals and the genlock bits). The battery-backed clock of this
+    /// computer is missing: see "What is not there" in the documentation of
+    /// [`machine`](super).
     A500Plus,
 }
 

@@ -49,12 +49,16 @@ use super::support::PAL_LINE_CCKS;
 /// 'adjusted' to match" the values that data-fetch start requires). The
 /// half colour clock is not open: see [`POSITION_LAG`].
 ///
-/// The value must not exceed 41: the shift registers keep 128 bits of
-/// history and the furthest tap is at bit `15 + 2 * (delay + 15)` in high
-/// resolution.
+/// UNDOCUMENTED: the delay in SuperHires, which the figure does not show.
+/// Here it is the same again. A SuperHires word is plane data for two colour
+/// clocks and Agnus fetches it in a unit of two, with plane 1 last.
+///
+/// The value must not exceed 13: the shift registers keep 128 bits of
+/// history and the furthest tap is at bit `15 + 4 * (delay + 15)` in
+/// SuperHires.
 pub const BITPLANE_OUTPUT_DELAY: u16 = 12;
 
-const _: () = assert!(15 + 2 * (BITPLANE_OUTPUT_DELAY + 15) < 128);
+const _: () = assert!(15 + 4 * (BITPLANE_OUTPUT_DELAY + 15) < 128);
 
 /// Low-resolution pixels by which the horizontal positions of the display
 /// window and of the sprites lag behind the horizontal counter of the

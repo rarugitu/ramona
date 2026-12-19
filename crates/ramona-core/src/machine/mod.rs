@@ -135,7 +135,8 @@
 //!   connected: their inputs are high, their outputs go nowhere.
 //! - **Controller ports**: the direction pins go to Denise (JOY0DAT,
 //!   JOY1DAT), the fire button to CIA-A, pins 5 and 9 to Paula's pot inputs
-//!   (the middle and right mouse buttons; HRM chapter 8).
+//!   (pin 5: the middle mouse button; pin 9: the right mouse button and the
+//!   second fire button; HRM chapter 8).
 //!
 //! # Reset
 //!
@@ -163,12 +164,49 @@
 //! and does not contain them. The format, its versions and what is checked
 //! when a state is loaded are described in [`crate::state`].
 //!
+//! # Fast loading
+//!
+//! [`Machine::set_fast_loading`] is an option, off at first, that shortens
+//! the time a user waits for a floppy disk. It changes nothing in the
+//! emulated machine. The drive turns at its speed, a track takes its 200 ms
+//! and every program sees the timing it always sees. What changes is how
+//! much of that time passes in a second of the host: while the machine is
+//! loading, [`Machine::may_run_unthrottled`] is true, and the host does not
+//! wait for the next picture but runs field after field, as fast as it can:
+//!
+//! ```text
+//! // Once per picture of the host's display:
+//! machine.run_frame();
+//! while machine.may_run_unthrottled() && there_is_time_left() {
+//!     machine.clear_audio();  // the sound of the field that is passed over
+//!     machine.run_frame();
+//! }
+//! show(machine.frame_buffer());
+//! ```
+//!
+//! The other way would be to let the drive deliver its data faster. Agnus
+//! has three disk slots in a line (HRM Figure 6-9) and a disk at its normal
+//! speed already fills two of them, so that could gain at most half as much
+//! speed again; and it would take the timing away that loaders with their
+//! own disk routines, and protected disks, measure. The host gains as much
+//! as it is faster than an Amiga, which is far more.
+//!
+//! What a user can notice: everything the machine does while it loads, it
+//! does faster. Music and animation of a loading screen run fast (and the
+//! sound of the fields that are passed over is dropped), and so does a game
+//! that goes on while it loads: for such a game the option is better off.
+//! Writing to a disk is not sped up.
+//!
+//! The setting is part of a saved state, and it stays as it is when the
+//! machine is reset or turned off and on.
+//!
 //! # What is not there
 //!
-//! The battery-backed clock at `$DC0000`, expansion boards (autoconfig),
-//! devices on the serial and parallel ports, the light pen, a second fire
-//! button, proportional controllers (the pot inputs carry only the mouse
-//! buttons), the audio filters, and bus errors.
+//! The battery-backed clock at `$DC0000` (the A500 Plus has one; the sources
+//! this project works from name its address and do not describe its
+//! registers), expansion boards (autoconfig), devices on the serial and
+//! parallel ports, the light pen, proportional controllers (the pot inputs
+//! carry only the buttons), the audio filters, and bus errors.
 //!
 //! A program that reaches for one of these gets what an empty machine
 //! gives: 0 from an address without a device, lines that nothing pulls.
@@ -200,7 +238,7 @@ use memory::Area;
 
 pub use board::{
     BLITTER_IDLE_CYCLE_NEEDS_FREE_SLOT, BLITTER_YIELDS_AFTER_MISSED_CYCLES, CCKS_PER_E_CYCLE,
-    ChipBusEvent, ChipBusUser, E_CLOCK_FIRST_CCK, PICTURE_LINE_START_H,
+    ChipBusEvent, ChipBusUser, E_CLOCK_FIRST_CCK, LOADING_HOLD_MILLISECONDS, PICTURE_LINE_START_H,
     READ_LOADS_WRITE_ONLY_REGISTER, cpu_can_use,
 };
 pub use config::{
@@ -299,12 +337,15 @@ impl Machine {
 
     /// Turns the machine off and on again. Memory is cleared and time
     /// starts at zero; the disks stay in their drives, with their unsaved
-    /// changes. The recording of the chip bus is switched off.
+    /// changes, and [fast loading](Self::set_fast_loading) stays on or off.
+    /// The recording of the chip bus is switched off.
     pub fn power_on(&mut self) {
         let rom = self.board.mem.rom.to_vec();
         let mut board = Board::new(self.board.config, rom);
         // The same image, not a copy of it.
         board.mem.rom = self.board.mem.rom.clone();
+        // A wish of the host, not a state of the hardware.
+        board.fast_loading = self.board.fast_loading;
         for unit in 0..crate::floppy::DRIVES {
             if let Some(disk) = self.board.disk.eject_disk(unit) {
                 // The new board has the same drives.
@@ -695,20 +736,41 @@ impl Machine {
     pub fn set_mouse_buttons(&mut self, port: usize, left: bool, right: bool, middle: bool) {
         assert!(port < 2, "controller port {port}");
         self.board.fire[port] = left;
-        let (pin_5, pin_9) = if port == 0 {
-            (PotPin::LeftX, PotPin::LeftY)
+        let pin_5 = [PotPin::LeftX, PotPin::RightX][port];
+        let input = if middle {
+            PotInput::Level(false)
         } else {
-            (PotPin::RightX, PotPin::RightY)
+            PotInput::Open
         };
-        let level = |pressed| {
-            if pressed {
-                PotInput::Level(false)
-            } else {
-                PotInput::Open
-            }
-        };
-        self.board.paula.set_pot_input(pin_5, level(middle));
-        self.board.paula.set_pot_input(pin_9, level(right));
+        self.board.paula.set_pot_input(pin_5, input);
+        let (_, second_fire) = self.board.pin_9_switches(port);
+        self.board.set_pin_9(port, right, second_fire);
+    }
+
+    /// Presses or releases the second fire button of a joystick in
+    /// controller port `port` (0 or 1, as for
+    /// [`set_joystick`](Self::set_joystick), which leaves this button
+    /// alone).
+    ///
+    /// "Some, but not all, joysticks have a second button. ... This button
+    /// may be read in the same manner as the right mouse button" (HRM
+    /// chapter 8, "Reading Digital Joystick Controllers"): it is on pin 9 of
+    /// the port and grounds it, and a program reads it at POTGOR (POTINP),
+    /// bit 10 for port 0 and bit 14 for port 1, after it has made the pin an
+    /// output that is high with POTGO ("set both OUT... and DAT... to 1").
+    ///
+    /// The right mouse button of [`set_mouse_buttons`](Self::set_mouse_buttons)
+    /// is on the same pin. The machine keeps the two apart: a program sees a
+    /// 0 as long as either is pressed, and releasing one does not release
+    /// the other.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `port` is not 0 or 1.
+    pub fn set_second_fire(&mut self, port: usize, pressed: bool) {
+        assert!(port < 2, "controller port {port}");
+        let (right, _) = self.board.pin_9_switches(port);
+        self.board.set_pin_9(port, right, pressed);
     }
 
     /// A key goes down. `code` is the raw key code of the key, `$00` to
@@ -793,6 +855,44 @@ impl Machine {
     /// mark tracks as saved ([`Disk::mark_saved`]).
     pub fn disk_mut(&mut self, drive: usize) -> Option<&mut Disk> {
         self.board.disk.disk_mut(drive)
+    }
+
+    // ----- Fast loading -----
+
+    /// Switches fast loading on or off; it is off in a new machine. It can
+    /// be switched at any time and changes nothing in the emulated machine:
+    /// it makes [`may_run_unthrottled`](Self::may_run_unthrottled) answer.
+    /// See "Fast loading" in the [module documentation](self).
+    pub fn set_fast_loading(&mut self, on: bool) {
+        self.board.fast_loading = on;
+    }
+
+    /// Whether fast loading is switched on.
+    #[must_use]
+    pub fn fast_loading(&self) -> bool {
+        self.board.fast_loading
+    }
+
+    /// Whether the machine is loading from a floppy disk at present,
+    /// whatever the option says: the disk controller has read a word from a
+    /// disk within the last [`LOADING_HOLD_MILLISECONDS`] of the machine's
+    /// time, or the motor of a drive with a disk in it is getting up to
+    /// speed.
+    ///
+    /// Reading means disk DMA. A program that takes single bytes from
+    /// DSKBYTR with the processor is not noticed, nor is one that writes.
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.board.is_loading()
+    }
+
+    /// Whether the host may run the machine as fast as it can, without
+    /// waiting for real time to pass: [fast loading](Self::set_fast_loading)
+    /// is on and the machine [is loading](Self::is_loading). To be asked
+    /// after every field.
+    #[must_use]
+    pub fn may_run_unthrottled(&self) -> bool {
+        self.board.fast_loading && self.board.is_loading()
     }
 
     // ----- For tests and debuggers -----

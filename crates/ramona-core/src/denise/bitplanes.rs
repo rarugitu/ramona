@@ -36,6 +36,14 @@
 //! "In high resolution mode, scrolling is in increments of 2 pixels"
 //! (chapter 3, "Horizontal scrolling").
 //!
+//! In SuperHires, on the enhanced chip, the registers shift twice as fast
+//! again: a word lasts 16 pixels of 35 ns, two colour clocks, and the taps
+//! are four times as far as in low resolution.
+//!
+//! UNDOCUMENTED: the scroll delay in SuperHires. Appendix C does not mention
+//! it. Here the rule goes on: BPLCON1 counts low-resolution pixels in every
+//! resolution, which is four SuperHires pixels.
+//!
 //! UNDOCUMENTED: what a change of the scroll delay does in the middle of a
 //! line. With the taps above, the new delay applies from the next pixel on to
 //! whatever is in the registers: the picture jumps, and no bits are lost.
@@ -47,6 +55,9 @@ use crate::state::codec::{Reader, Writer};
 
 /// BPLCON0 bit 15: high resolution.
 pub(super) const BPLCON0_HIRES: u16 = 0x8000;
+/// BPLCON0 bit 6, on the enhanced chip: "SuperHires 35ns pixel enable bit"
+/// (AHRM appendix C, "SuperHires Mode").
+pub(super) const BPLCON0_SHRES: u16 = 0x0040;
 /// BPLCON0 bit 11: hold-and-modify.
 pub(super) const BPLCON0_HOMOD: u16 = 0x0800;
 /// BPLCON0 bit 10: dual playfield.
@@ -83,15 +94,28 @@ pub(super) struct Bitplanes {
     plane_mask: u8,
     /// BPLCON0 bit 15.
     hires: bool,
+    /// BPLCON0 bit 6 on the enhanced chip.
+    superhires: bool,
 }
 
 impl Bitplanes {
     /// Takes over what BPLCON0 and BPLCON1 say about resolution, number of
-    /// planes and scroll delays.
-    pub(super) fn configure(&mut self, bplcon0: u16, bplcon1: u16) {
-        self.hires = bplcon0 & BPLCON0_HIRES != 0;
+    /// planes and scroll delays. `enhanced` says that the chip is the
+    /// enhanced one, which has SuperHires.
+    ///
+    /// "Set [HIRES] to zero if SHRES enabled" (appendix C, BPLCON0).
+    ///
+    /// UNDOCUMENTED: what the chip does when both are set. Here SHRES wins,
+    /// as it does in Agnus.
+    pub(super) fn configure(&mut self, bplcon0: u16, bplcon1: u16, enhanced: bool) {
+        self.superhires = enhanced && bplcon0 & BPLCON0_SHRES != 0;
+        self.hires = bplcon0 & BPLCON0_HIRES != 0 && !self.superhires;
         self.plane_mask = plane_mask(bplcon0);
-        let scale = if self.hires { 2 } else { 1 };
+        let scale = match (self.superhires, self.hires) {
+            (true, _) => 4,
+            (_, true) => 2,
+            _ => 1,
+        };
         let tap = |scroll: u16| (15 + scale * (BITPLANE_OUTPUT_DELAY + scroll)) as u8;
         self.tap_odd = tap(bplcon1 & 0x000F);
         self.tap_even = tap((bplcon1 >> 4) & 0x000F);
@@ -101,6 +125,11 @@ impl Bitplanes {
     /// clock instead of twice.
     pub(super) fn hires(&self) -> bool {
         self.hires
+    }
+
+    /// True in SuperHires: the registers shift eight times per colour clock.
+    pub(super) fn superhires(&self) -> bool {
+        self.superhires
     }
 
     /// A write to BPLxDAT, `plane` counting from 0 for BPL1DAT.
@@ -198,6 +227,7 @@ impl Bitplanes {
             tap_even: _,
             plane_mask: _,
             hires: _,
+            superhires: _,
         } = self;
         w.u16s(data);
         for register in shift {
@@ -215,6 +245,7 @@ impl Bitplanes {
             tap_even: _,
             plane_mask: _,
             hires: _,
+            superhires: _,
         } = self;
         r.u16s(data)?;
         for register in shift {

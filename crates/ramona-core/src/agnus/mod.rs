@@ -113,8 +113,13 @@
 //! - External synchronisation (BPLCON0 ERSY).
 //! - STREQU is never generated: the manual does not say which lines carry
 //!   equalisation pulses.
-//! - ECS: the programmable sync and blank registers are accepted and
-//!   ignored. See `ECS: not yet` in the code.
+//! - ECS: the programmable sync signals (HSSTRT, HSSTOP, VSSTRT, VSSTOP and
+//!   HCENTER, and the bits of BEAMCON0 for them). They are for a monitor and
+//!   are kept without an effect: see [`SyncRegisters`]. The programmable
+//!   blanking is there: [`Agnus::in_vertical_blank`],
+//!   [`Agnus::in_programmed_horizontal_blank`].
+//! - ECS: the bits LPENDIS (no light pen) and DUAL ("Special ultra
+//!   resolution mode enable") of BEAMCON0.
 
 #![warn(missing_docs)]
 
@@ -171,12 +176,43 @@ const BPLCON0_LACE: u16 = 0x0004;
 // BEAMCON0 (HRM Appendix C, "New BEAMCON0 Register", book page 305). The OCR
 // copy lost the bit numbers of the table; they were read from a page scan.
 
+/// BEAMCON0 bit 14: "Disable hardwired vertical/horizontal blank".
+const BEAMCON0_HARDDIS: u16 = 0x4000;
+/// BEAMCON0 bit 12: "Use VBSTRT/STOP disable hard window stop".
+const BEAMCON0_VARVBEN: u16 = 0x1000;
 /// BEAMCON0 bit 11: disable the long line/short line toggle.
 const BEAMCON0_LOLDIS: u16 = 0x0800;
 /// BEAMCON0 bit 7: variable beam counter comparator enable.
 const BEAMCON0_VARBEAMEN: u16 = 0x0080;
 /// BEAMCON0 bit 5: programmable PAL mode enable.
 const BEAMCON0_PAL: u16 = 0x0020;
+
+/// ECS: the registers of the programmable sync signals, as written. They
+/// shape the signals for a monitor, and there is none here: the host gets
+/// whole fields from the beam counters, which HTOTAL and VTOTAL program.
+/// Nothing reads them; they are kept so that what a program wrote is not
+/// lost (HRM Appendix C, "Multi-Sync and Bi-Sync Monitors").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncRegisters {
+    /// HSSTRT: "Horizontal line position for HSYNC start".
+    pub hsstrt: u16,
+    /// HSSTOP: "Horizontal line position for HSYNC stop".
+    pub hsstop: u16,
+    /// VSSTRT: "Vertical line position for VSYNC start".
+    pub vsstrt: u16,
+    /// VSSTOP: "Vertical line position for VSYNC stop".
+    pub vsstop: u16,
+    /// HCENTER: "Horizontal position for Vsync on interlace".
+    pub hcenter: u16,
+}
+
+/// The bits of VBSTRT and VBSTOP that are compared with the line counter,
+/// and of HBSTRT and HBSTOP that are compared with the horizontal counter.
+///
+/// UNDOCUMENTED: the manual gives no bit layout for these four registers.
+/// Here they have the bits of the counters: V10 to V0 and H8 to H1.
+const VERTICAL_BITS: u16 = 0x07FF;
+const HORIZONTAL_BITS: u16 = 0x00FF;
 
 /// The DMACON bits that the slot table of a line depends on.
 const LINE_DMA_BITS: u16 = DMAF_DMAEN
@@ -225,6 +261,12 @@ pub struct Agnus {
     htotal: u16,
     /// ECS: VTOTAL.
     vtotal: u16,
+    /// ECS: HBSTRT and HBSTOP.
+    hblank: [u16; 2],
+    /// ECS: VBSTRT and VBSTOP.
+    vblank: [u16; 2],
+    /// ECS: the programmable sync signals.
+    sync: SyncRegisters,
     /// The settings the slot table was built from.
     line: LineSettings,
     /// The slot table of the current line, indexed by horizontal position.
@@ -283,6 +325,9 @@ impl Agnus {
             },
             htotal: 0,
             vtotal: 0,
+            hblank: [0; 2],
+            vblank: [0; 2],
+            sync: SyncRegisters::default(),
             line: LineSettings::new(CCK_PER_SHORT_LINE),
             slots: [CELL_FREE; 256],
             pending: Events {
@@ -378,7 +423,7 @@ impl Agnus {
                 } else {
                     self.beam.v + 1
                 };
-                let strobe = if next < vertical_blank_stop(self.effective_standard()) {
+                let strobe = if self.vertical_blank_at(next) {
                     reg::STRVBL
                 } else {
                     reg::STRHOR
@@ -630,10 +675,17 @@ impl Agnus {
                 self.diw_vstop = (self.diw_vstop & 0x00FF) | (value & 0x0700);
                 self.update_line();
             }
-            // ECS: not yet. HSSTOP, HBSTRT, HBSTOP, VSSTOP, VBSTRT, VBSTOP,
-            // HSSTRT, VSSTRT and HCENTER (programmable sync and blank,
-            // Appendix C, "Multi-Sync and Bi-Sync Monitors") are accepted and
-            // have no effect.
+            // Programmable blanking and sync: Appendix C, "Multi-Sync and
+            // Bi-Sync Monitors".
+            reg::HBSTRT => self.hblank[0] = value & HORIZONTAL_BITS,
+            reg::HBSTOP => self.hblank[1] = value & HORIZONTAL_BITS,
+            reg::VBSTRT => self.vblank[0] = value & VERTICAL_BITS,
+            reg::VBSTOP => self.vblank[1] = value & VERTICAL_BITS,
+            reg::HSSTRT => self.sync.hsstrt = value,
+            reg::HSSTOP => self.sync.hsstop = value,
+            reg::VSSTRT => self.sync.vsstrt = value,
+            reg::VSSTOP => self.sync.vsstop = value,
+            reg::HCENTER => self.sync.hcenter = value,
             _ => {}
         }
     }
@@ -805,10 +857,58 @@ impl Agnus {
         self.line.fetch_window()
     }
 
-    /// Whether the present line lies in the vertical blanking area (HRM
-    /// chapter 3, Table 3-13).
+    /// Whether the present line lies in the vertical blanking area: the
+    /// hard-wired one (HRM chapter 3, Table 3-13), or on the ECS chip the
+    /// one that a program has set.
+    ///
+    /// ECS, Appendix C: VBSTRT and VBSTOP are the "vertical line position
+    /// for VBLANK" start and stop; BEAMCON0 has the bits VARVBEN, "Use
+    /// VBSTRT/STOP disable hard window stop", and HARDDIS, "Disable
+    /// hardwired vertical/horizontal blank".
+    ///
+    /// UNDOCUMENTED: how the two bits work together. Here VARVBEN puts the
+    /// programmed area in the place of the hard-wired one, and HARDDIS
+    /// without VARVBEN leaves no vertical blanking at all. The area runs
+    /// from VBSTRT up to, not including, VBSTOP, over the end of the field
+    /// if VBSTRT is the greater, and is empty if they are equal. The sprites
+    /// and the vertical blank interrupt do not follow it: they keep the
+    /// lines they have without it.
     pub fn in_vertical_blank(&self) -> bool {
-        self.beam.v < vertical_blank_stop(self.effective_standard())
+        self.vertical_blank_at(self.beam.v)
+    }
+
+    fn vertical_blank_at(&self, line: u16) -> bool {
+        if self.is_ecs() && self.beamcon0 & (BEAMCON0_VARVBEN | BEAMCON0_HARDDIS) != 0 {
+            return self.beamcon0 & BEAMCON0_VARVBEN != 0 && in_range(line, self.vblank);
+        }
+        line < vertical_blank_stop(self.effective_standard())
+    }
+
+    /// ECS: whether a program can have set a horizontal blanking of its own.
+    /// If this is false, so is
+    /// [`in_programmed_horizontal_blank`](Self::in_programmed_horizontal_blank)
+    /// everywhere.
+    #[inline]
+    pub fn programmed_horizontal_blank(&self) -> bool {
+        self.beamcon0 & BEAMCON0_HARDDIS != 0 && self.is_ecs()
+    }
+
+    /// ECS: whether the horizontal position `h` is in the horizontal
+    /// blanking that a program has set with HBSTRT and HBSTOP, "Horizontal
+    /// line position for HBLANK" start and stop (Appendix C). The hard-wired
+    /// blanking is not in this answer: it is outside what the machine's
+    /// frame buffer shows.
+    ///
+    /// UNDOCUMENTED: what puts the two registers into effect. BEAMCON0 has
+    /// no bit of its own for them. Here it is HARDDIS, which takes the
+    /// hard-wired blanking away. The area runs like the vertical one.
+    pub fn in_programmed_horizontal_blank(&self, h: u16) -> bool {
+        self.programmed_horizontal_blank() && in_range(h, self.hblank)
+    }
+
+    /// ECS: the registers of the programmable sync signals.
+    pub fn sync_registers(&self) -> &SyncRegisters {
+        &self.sync
     }
 
     /// The settings from which the slots of the present line are allocated.
@@ -919,6 +1019,17 @@ impl Agnus {
     /// A pointer with its high word replaced.
     fn with_high(&self, pointer: u32, value: u16) -> u32 {
         ((u32::from(value) << 16) | (pointer & 0x0000_FFFF)) & self.pointer_mask()
+    }
+}
+
+/// Whether a counter at `position` is between a programmed start and stop:
+/// from the start up to, not including, the stop, over the end of the
+/// count if the start is the greater.
+const fn in_range(position: u16, [start, stop]: [u16; 2]) -> bool {
+    if start <= stop {
+        start <= position && position < stop
+    } else {
+        position >= start || position < stop
     }
 }
 

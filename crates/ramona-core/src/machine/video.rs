@@ -52,6 +52,20 @@
 //! [`crate::denise::rgb12_to_rgb888`]); alpha is always 255. Pixels in
 //! vertical blanking are black.
 //!
+//! # SuperHires and programmed scan rates
+//!
+//! The Enhanced Chip Set has pixels half as wide as a column of this buffer.
+//! A column shows the mean of the two SuperHires pixels that share it: see
+//! [`crate::denise::superhires`].
+//!
+//! It can also count other lines and fields than those of PAL and NTSC
+//! (BEAMCON0, HTOTAL, VTOTAL; HRM Appendix C). The buffer keeps its size
+//! and its place in the units of the beam counters: what a program shows
+//! outside of it is cut off, rows and columns the beam does not reach are
+//! black, and a field ends when the programmed counter wraps. Such a
+//! picture is drawn at the size of a 15 kHz picture and not stretched to
+//! the shape a monitor of that mode would give it.
+//!
 //! # Two buffers
 //!
 //! Denise draws into one buffer while the host reads the other; they change
