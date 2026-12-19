@@ -104,6 +104,28 @@ pub const TAIL_CCKS: u16 = VISIBLE_CCKS - (crate::agnus::CCK_PER_SHORT_LINE - FI
 
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 
+/// The rows of a field that show bit-planes: the first one, and the one
+/// after the last.
+///
+/// It is a remark about the picture for the host, which can follow a
+/// program that puts its picture higher or lower than usual. The machine
+/// does not depend on it, so it is not in a saved state (after a state was
+/// loaded it is unknown until the next field is complete), and it takes no
+/// part in the comparison of two machines.
+#[derive(Clone, Copy, Debug, Default)]
+struct PictureRows {
+    front: Option<(u16, u16)>,
+    back: Option<(u16, u16)>,
+}
+
+impl PartialEq for PictureRows {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for PictureRows {}
+
 /// The frame buffers and what is known about the fields in them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Video {
@@ -122,6 +144,7 @@ pub struct Video {
     front_interlace: bool,
     /// Fields completed since power-on.
     frames: u64,
+    picture_rows: PictureRows,
 }
 
 impl Video {
@@ -139,6 +162,7 @@ impl Video {
             front_long: false,
             front_interlace: false,
             frames: 0,
+            picture_rows: PictureRows::default(),
         }
     }
 
@@ -164,6 +188,26 @@ impl Video {
     /// The number of fields completed since power-on.
     pub fn frames(&self) -> u64 {
         self.frames
+    }
+
+    /// The rows of the field in [`frame`](Self::frame) that show
+    /// bit-planes: the first one, and the one after the last. `None` if
+    /// there are none, or if it is not known.
+    pub fn picture_rows(&self) -> Option<(u16, u16)> {
+        self.picture_rows.front
+    }
+
+    /// Bit-planes are fetched on raster line `line`.
+    #[inline]
+    pub fn picture_line(&mut self, line: u16) {
+        let Some(row) = line.checked_sub(self.first_line) else {
+            return;
+        };
+        if usize::from(row) >= FRAME_HEIGHT {
+            return;
+        }
+        let first = self.picture_rows.back.map_or(row, |(first, _)| first);
+        self.picture_rows.back = Some((first, row + 1));
     }
 
     /// The raster line that row 0 shows.
@@ -222,6 +266,7 @@ impl Video {
         std::mem::swap(&mut self.front, &mut self.back);
         self.front_long = long_frame;
         self.front_interlace = interlace;
+        self.picture_rows.front = self.picture_rows.back.take();
         self.frames += 1;
     }
 }
@@ -258,6 +303,7 @@ impl Video {
             front_long,
             front_interlace,
             frames,
+            picture_rows: _,
         } = self;
         w.u16(*previous_line);
         w.u16(*previous_line_length);
@@ -287,7 +333,9 @@ impl Video {
             front_long,
             front_interlace,
             frames,
+            picture_rows,
         } = self;
+        *picture_rows = PictureRows::default();
         *previous_line = r.u16()?;
         *previous_line_length = r.u16()?;
         // `put` adds it to a horizontal count.

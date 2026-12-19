@@ -7,7 +7,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { diskBytes } from '../disks.ts';
-import { LONG_FIELD_COLOUR, SHORT_FIELD_COLOUR, testRomColour } from '../test-rom.ts';
+import { LONG_FIELD_COLOUR, SHORT_FIELD_COLOUR, testRomColour, WINDOW_COLOUR } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors, watchRequests } from './helpers.ts';
 import { screenshots } from './library-helpers.ts';
@@ -317,6 +317,22 @@ test('the picture is cropped to the normal window, and a setting shows the borde
   await page.reload();
   await expect(border).toBeChecked();
   await border.uncheck();
+});
+
+test('a picture that lies higher than usual is not cut off', async ({ page, installHooks, coreFacts }) => {
+  // 240 lines from raster line $24 on: rows 7 to 246 of the frame buffer.
+  await openMachineWithTestRom(page, installHooks, coreFacts, { window: { first: 0x24, lines: 240 } });
+  const canvas = page.locator('canvas.screen-picture');
+  await expect(canvas).toHaveAttribute('data-area', '48,15,640,256');
+  await startMachine(page);
+  await expectPicture(page, [...WINDOW_COLOUR]);
+  await expect(canvas).toHaveAttribute('data-area', '48,0,640,256');
+  // The border setting still shows everything.
+  const border = page.locator('#view-machine').getByRole('checkbox', { name: 'Show the border around the picture' });
+  await border.check();
+  await expect(canvas).toHaveAttribute('data-area', '0,0,736,284');
+  await border.uncheck();
+  await expect(canvas).toHaveAttribute('data-area', '48,0,640,256');
 });
 
 test('an interlaced picture is woven from its two fields, row by row', async ({ page, installHooks, coreFacts }) => {

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { belongTogether, PIXEL_ASPECTS, shownArea, weaveFields } from '../../src/app/picture-area.ts';
+import { AreaFollower, belongTogether, PIXEL_ASPECTS, shownArea, STEADY_FIELDS, weaveFields } from '../../src/app/picture-area.ts';
 
 test('normally the normal display window is shown, and with the border every row a field has', () => {
   assert.deepEqual(shownArea('pal', false, 736, 284), { x: 48, y: 15, width: 640, height: 256 });
@@ -13,6 +13,64 @@ test('normally the normal display window is shown, and with the border every row
   assert.deepEqual(shownArea('ntsc', true, 736, 284), { x: 0, y: 0, width: 736, height: 242 });
   // A frame buffer the window does not fit into is shown whole.
   assert.deepEqual(shownArea('pal', false, 320, 200), { x: 0, y: 0, width: 320, height: 200 });
+});
+
+test('the shown part moves only for a picture that the normal window would cut', () => {
+  const pal = (first: number, end: number, border = false): number[] => {
+    const area = shownArea('pal', border, 736, 284, { first, end });
+    return [area.x, area.y, area.width, area.height];
+  };
+  // Inside the normal window, rows 15 to 270: nothing moves.
+  assert.deepEqual(pal(15, 271), [48, 15, 640, 256]);
+  assert.deepEqual(pal(15, 215), [48, 15, 640, 256]);
+  assert.deepEqual(pal(40, 100), [48, 15, 640, 256]);
+  // 240 lines from raster line $24 on: in the middle, as far as there are rows.
+  assert.deepEqual(pal(7, 247), [48, 0, 640, 256]);
+  assert.deepEqual(pal(12, 252), [48, 4, 640, 256]);
+  assert.deepEqual(pal(5, 45), [48, 0, 640, 256]);
+  // Lower than usual.
+  assert.deepEqual(pal(24, 274), [48, 21, 640, 256]);
+  assert.deepEqual(pal(80, 284), [48, 28, 640, 256]);
+  // More lines than the normal window has.
+  assert.deepEqual(pal(0, 283), [48, 0, 640, 283]);
+  assert.deepEqual(pal(8, 272), [48, 8, 640, 264]);
+  // With the border everything is there anyway.
+  assert.deepEqual(pal(7, 247, true), [0, 0, 736, 284]);
+  assert.deepEqual(shownArea('ntsc', false, 736, 284, { first: 13, end: 213 }), { x: 48, y: 13, width: 640, height: 200 });
+  // Wherever a picture lies, all of it is shown.
+  for (let first = 0; first < 284; first += 1) {
+    for (let end = first + 1; end <= 284; end += 1) {
+      const area = shownArea('pal', false, 736, 284, { first, end });
+      assert.ok(area.y >= 0 && area.y <= first && area.y + area.height >= end && area.y + area.height <= 284, `${first} to ${end}`);
+      assert.ok(area.height >= 256);
+    }
+  }
+});
+
+test('the shown part follows a picture that stays, and not one that shakes', () => {
+  const follower = new AreaFollower();
+  const usual = { first: 15, end: 271 };
+  const high = { first: 7, end: 247 };
+  const take = (rows: typeof usual | null, times: number): boolean[] => Array.from({ length: times }, () => follower.take(rows));
+  assert.equal(follower.rows, null);
+  assert.deepEqual(take(null, 10).includes(true), false);
+  const first = take(usual, STEADY_FIELDS);
+  assert.deepEqual(first, [...first.slice(1).map(() => false), true]);
+  assert.deepEqual(follower.rows, usual);
+  assert.equal(take(usual, 20).includes(true), false);
+  // One field too few, then back.
+  assert.equal(take(high, STEADY_FIELDS - 1).includes(true), false);
+  assert.equal(take(usual, 1).includes(true), false);
+  assert.equal(take(high, STEADY_FIELDS - 1).includes(true), false);
+  assert.deepEqual(follower.rows, usual);
+  assert.deepEqual(take(high, 1), [true]);
+  assert.deepEqual(follower.rows, high);
+  // A shaking picture, and fields without one.
+  for (let field = 0; field < 50; field += 1) assert.equal(follower.take({ first: 7 + (field % 3), end: 247 + (field % 3) }), false);
+  assert.equal(take(null, 50).includes(true), false);
+  assert.deepEqual(follower.rows, high);
+  follower.clear();
+  assert.equal(follower.rows, null);
 });
 
 test('the proportions follow the television standards', () => {

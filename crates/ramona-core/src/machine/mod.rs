@@ -636,6 +636,17 @@ impl Machine {
         self.board.video.interlace()
     }
 
+    /// The rows of the frame buffer that show bit-planes: the first one,
+    /// and the one after the last. A program can put its picture higher or
+    /// lower than the normal display window (rows 15 to 270 on a PAL
+    /// machine), and a host that does not show the whole frame buffer can
+    /// follow it. `None` if the field shows no bit-planes, and after a saved
+    /// state was loaded until the next field is complete.
+    #[must_use]
+    pub fn picture_rows(&self) -> Option<(u16, u16)> {
+        self.board.video.picture_rows()
+    }
+
     // ----- Audio -----
 
     /// The samples made since [`clear_audio`](Self::clear_audio): signed

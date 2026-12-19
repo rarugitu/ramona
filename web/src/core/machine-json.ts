@@ -171,9 +171,9 @@ export function rawCodes(keys: readonly KeyInfo[]): Map<string, number> {
 // The status block
 
 /** The length of the status block in bytes. */
-export const STATUS_LEN = 56;
+export const STATUS_LEN = 60;
 /** The layout this shell reads. */
-export const STATUS_VERSION = 1;
+export const STATUS_VERSION = 2;
 /** How many drives the block has room for. */
 export const DRIVE_SLOTS = 4;
 
@@ -188,6 +188,7 @@ const OFFSET = {
   drives: 36,
   driveTable: 40,
   driveEntry: 4,
+  pictureRows: 56,
 } as const;
 
 const FLAG = { on: 1, powerLed: 2, interlace: 4, longFrame: 8, fieldEnded: 16, audioFilter: 32, capsLock: 64, fastLoading: 128, loading: 256 } as const;
@@ -289,10 +290,18 @@ export function parseStatus(view: DataView, at = 0): MachineStatus {
   };
 }
 
-/** What the picture needs to know about the field it shows, straight from a status block. */
-export function statusField(view: DataView, at = 0): { interlace: boolean; longFrame: boolean } {
+/** The rows of a field that show bit-planes: the first one, and the one after the last. */
+export interface PictureRows {
+  first: number;
+  end: number;
+}
+
+/** What the picture needs to know about the field it shows, straight from a status block. `rows` is `null` if it shows no bit-planes. */
+export function statusField(view: DataView, at = 0): { interlace: boolean; longFrame: boolean; rows: PictureRows | null } {
   const flags = view.getUint32(at + OFFSET.flags, true);
-  return { interlace: (flags & FLAG.interlace) !== 0, longFrame: (flags & FLAG.longFrame) !== 0 };
+  const first = view.getUint16(at + OFFSET.pictureRows, true);
+  const end = view.getUint16(at + OFFSET.pictureRows + 2, true);
+  return { interlace: (flags & FLAG.interlace) !== 0, longFrame: (flags & FLAG.longFrame) !== 0, rows: end > first ? { first, end } : null };
 }
 
 /**
@@ -313,15 +322,16 @@ export function statusFrames(view: DataView, at = 0): number {
 
 /**
  * Whether two status blocks differ in anything a light or a label shows:
- * everything but the counters, which change with every field, and the kind
- * of field, which alternates in an interlaced picture.
+ * everything but the counters, which change with every field, the kind of
+ * field, which alternates in an interlaced picture, and the rows of the
+ * picture.
  */
 export function statusLooksDifferent(a: DataView, aAt: number, b: DataView, bAt: number): boolean {
   const steady = ~(FLAG.longFrame | FLAG.fieldEnded);
   if ((a.getUint32(aAt + OFFSET.flags, true) & steady) !== (b.getUint32(bAt + OFFSET.flags, true) & steady)) return true;
   for (let offset: number = OFFSET.clockHz; offset < STATUS_LEN; offset += 4) {
     // The count of lost samples is a counter as well.
-    if (offset === OFFSET.audioDropped) continue;
+    if (offset === OFFSET.audioDropped || offset === OFFSET.pictureRows) continue;
     if (a.getUint32(aAt + offset, true) !== b.getUint32(bAt + offset, true)) return true;
   }
   return false;

@@ -534,6 +534,9 @@ impl Board {
         if let Some((lines, long, interlace)) = self.field_end.take() {
             self.video.frame_ended(lines, long, interlace);
         }
+        if self.agnus.bitplane_dma_line() {
+            self.video.picture_line(self.agnus.beam().0);
+        }
     }
 
     /// The colour clock at position 0 of line `v` has been done.

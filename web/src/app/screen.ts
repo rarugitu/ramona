@@ -16,7 +16,8 @@
 //
 // # What is shown, and its proportions
 //
-// Normally the normal display window, without the border around it; see
+// Normally the normal display window, without the border around it, moved up
+// or down for a program that puts its picture elsewhere; see
 // `picture-area.ts` for both standards' numbers and where they come from.
 //
 // # Scaling
@@ -29,7 +30,7 @@
 
 import { STATUS_LEN, statusField } from '../core/machine-json.ts';
 import type { VideoStandard } from '../core/rom-json.ts';
-import { belongTogether, PIXEL_ASPECTS, shownArea, weaveFields, type Area } from './picture-area.ts';
+import { AreaFollower, belongTogether, PIXEL_ASPECTS, shownArea, weaveFields, type Area } from './picture-area.ts';
 import type { Scaling } from './play-settings.ts';
 
 /** How much wider a high-resolution pixel is than half a row is high, on a PAL machine. */
@@ -99,6 +100,7 @@ export class Screen {
   #frameHeight = 284;
   #video: VideoStandard = 'pal';
   #border = false;
+  readonly #follower = new AreaFollower();
   readonly #reserved: () => number;
   #scaling: Scaling = 'sharp';
   #current: Field | null = null;
@@ -143,6 +145,7 @@ export class Screen {
     this.#frameWidth = width;
     this.#frameHeight = height;
     this.#video = video;
+    this.#follower.clear();
     this.clear();
     this.fit();
   }
@@ -162,7 +165,7 @@ export class Screen {
 
   /** The part of the frame buffer that is shown. */
   get area(): Area {
-    return shownArea(this.#video, this.#border, this.#frameWidth, this.#frameHeight);
+    return shownArea(this.#video, this.#border, this.#frameWidth, this.#frameHeight, this.#follower.rows);
   }
 
   /** A field arrived: the picture, with the status block behind it. */
@@ -172,11 +175,12 @@ export class Screen {
       this.#recycle(buffer);
       return;
     }
-    const kind = statusField(new DataView(buffer, buffer.byteLength - STATUS_LEN, STATUS_LEN));
+    const { rows, ...kind } = statusField(new DataView(buffer, buffer.byteLength - STATUS_LEN, STATUS_LEN));
     if (this.#previous !== null) this.#recycle(this.#previous.buffer);
     this.#previous = this.#current;
     this.#current = { buffer, ...kind };
-    this.#invalidate();
+    if (this.#follower.take(rows)) this.fit();
+    else this.#invalidate();
   }
 
   /** A copy of the latest field, its border included, or `null` while the machine is off. */

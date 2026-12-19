@@ -66,6 +66,9 @@
 // The ninth variant resets the chips over and over, so that no field of the
 // picture ever ends.
 //
+// The tenth variant shows one empty bit-plane in a display window that begins
+// and ends where the test says. The picture is plain blue.
+//
 // # The instructions
 //
 // Encoded by hand from the instruction formats of Motorola's "M68000
@@ -599,7 +602,38 @@ function resetProgram(): number[] {
   return p.words;
 }
 
+/** The colour of the tenth variant. */
+export const WINDOW_COLOUR = [0, 0, 255] as const;
+
+/** The tenth variant: a display window of `lines` lines from raster line `first` on. */
+function windowProgram(first: number, lines: number): number[] {
+  const p = new Program();
+  // LEA $DFF000,A0
+  p.put(0x41f9, 0x00df, 0xf000);
+  // DIWSTOP has no ninth bit: it is the opposite of bit 7 of the line (HRM
+  // chapter 3), so the window has to end from line 128 to line 383.
+  const stop = (first + lines) & 0xff;
+  for (const [register, value] of [
+    [0x08e, (first << 8) | 0x81], // DIWSTRT
+    [0x090, (stop << 8) | 0xc1], // DIWSTOP
+    [0x092, 0x0038], // DDFSTRT
+    [0x094, 0x00d0], // DDFSTOP
+    [0x100, 0x1200], // BPLCON0: one bit-plane, COLOR
+    [0x180, 0x000f], // COLOR00: blue
+    [0x182, 0x000f], // COLOR01: the same
+    [0x096, 0x8300], // DMACON: DMAEN, BPLEN
+  ] as const) {
+    // MOVE.W #value,register(A0)
+    p.put(0x317c, value, register);
+  }
+  // BRA.S to itself
+  p.branch(BRA, p.here);
+  return p.words;
+}
+
 export interface TestRomOptions {
+  /** Show a display window that begins at raster line `first` and has `lines` lines. Nothing else of the program runs then. */
+  window?: { first: number; lines: number };
   /** Reset the chips over and over: no field ever ends. Nothing else of the program runs then. */
   resets?: boolean;
   /** Show the second fire buttons of both ports. Nothing else of the program runs then. */
@@ -631,13 +665,15 @@ export function testRom(options: TestRomOptions = {}): Uint8Array<ArrayBuffer> {
   view.setUint32(4, ROM_BASE + ENTRY);
   const diskWrite = options.diskWrite === 'standard' ? 'standard' : options.diskWrite === true ? 'pattern' : null;
   const words =
-    options.interlace === true
-      ? interlaceProgram()
-      : options.secondFire === true
-        ? secondFireProgram()
-        : options.resets === true
-          ? resetProgram()
-          : program(options.sound === true, diskWrite, options.bothPorts === true, options.diskLoad ?? 0);
+    options.window !== undefined
+      ? windowProgram(options.window.first, options.window.lines)
+      : options.interlace === true
+        ? interlaceProgram()
+        : options.secondFire === true
+          ? secondFireProgram()
+          : options.resets === true
+            ? resetProgram()
+            : program(options.sound === true, diskWrite, options.bothPorts === true, options.diskLoad ?? 0);
   if (ENTRY + 2 * words.length > TRACK_IN_ROM) throw new Error('the program runs into the words of the track');
   words.forEach((word, index) => view.setUint16(ENTRY + 2 * index, word));
   if (diskWrite === 'standard') standardTrack().forEach((word, index) => view.setUint16(TRACK_IN_ROM + 2 * index, word));

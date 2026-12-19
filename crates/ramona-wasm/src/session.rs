@@ -78,6 +78,8 @@
 //! | 32 | 4 | stereo samples lost because nobody took them (stops at the largest number) |
 //! | 36 | 4 | number of drives of the machine (0 while it is off) |
 //! | 40 | 4 × 4 | one entry per drive, DF0 first: flags, cylinder, side, 0 |
+//! | 56 | 2 | the first row of the frame buffer that shows bit-planes |
+//! | 58 | 2 | the row after the last one that does; 0 if there is none |
 //!
 //! Flags of the machine: bit 0 [`FLAG_ON`], bit 1 [`FLAG_POWER_LED`], bit 2
 //! [`FLAG_INTERLACE`], bit 3 [`FLAG_LONG_FRAME`], bit 4 [`FLAG_FIELD_ENDED`],
@@ -112,9 +114,9 @@ pub mod saved;
 pub const DRIVE_SLOTS: usize = ramona_core::floppy::DRIVES;
 
 /// The length of the status block in bytes.
-pub const STATUS_LEN: usize = 56;
+pub const STATUS_LEN: usize = 60;
 /// The layout of the status block. It changes when the block does.
-pub const STATUS_VERSION: u32 = 1;
+pub const STATUS_VERSION: u32 = 2;
 
 /// Where the fields of the status block are.
 pub mod offset {
@@ -129,6 +131,7 @@ pub mod offset {
     pub const DRIVE_TABLE: usize = 40;
     /// The size of one entry of the drive table.
     pub const DRIVE_ENTRY: usize = 4;
+    pub const PICTURE_ROWS: usize = 56;
 }
 
 /// A machine exists: the power is on.
@@ -1224,6 +1227,9 @@ impl Session {
             put_u32(&mut block, offset::AUDIO_DROPPED, dropped);
             // At most four.
             put_u32(&mut block, offset::DRIVES, machine.drives() as u32);
+            let (first, end) = machine.picture_rows().unwrap_or((0, 0));
+            let rows = u32::from(first) | u32::from(end) << 16;
+            put_u32(&mut block, offset::PICTURE_ROWS, rows);
         }
         put_u32(&mut block, offset::FLAGS, flags);
         for drive in 0..DRIVE_SLOTS {
@@ -1937,8 +1943,9 @@ mod tests {
     /// Registers and values: Amiga Hardware Reference Manual, chapters 2
     /// and 3 and Appendix B. DIWSTRT `$2C81` and DIWSTOP `$xxC1` are the
     /// normal window; `$38` and `$D0` the fetch for it.
-    fn window_rom(lines: u16) -> Vec<u8> {
-        let stop = ((0x2C + lines) << 8) | 0xC1;
+    fn window_rom(first: u16, lines: u16) -> Vec<u8> {
+        let start = (first << 8) | 0x81;
+        let stop = ((first + lines) << 8) | 0xC1;
         let mut words: Vec<u16> = vec![
             0x00C1, 0x0000, 0x00F8, 0x0008, // stack pointer, program counter
             0x41F9, 0x00DF, 0xF000, // LEA $DFF000,A0
@@ -1961,7 +1968,7 @@ mod tests {
         // MOVE.L #$1000,COP1LC(A0)
         words.extend([0x217C, 0x0000, 0x1000, 0x0080]);
         for (register, value) in [
-            (0x08E, 0x2C81),
+            (0x08E, start),
             (0x090, stop),
             (0x092, 0x0038),
             (0x094, 0x00D0),
@@ -2007,7 +2014,7 @@ mod tests {
                 ..MachineChoice::default()
             };
             session
-                .start_with("a500", window_rom(lines), 48_000, 1, choice)
+                .start_with("a500", window_rom(0x2C, lines), 48_000, 1, choice)
                 .expect("the test ROM starts");
             for _ in 0..12 {
                 assert_eq!(session.run_frame(), Some(true));
@@ -2016,6 +2023,7 @@ mod tests {
                 assert_eq!(session.run_frame(), Some(true));
                 let long = session.machine().expect("on").long_frame();
                 let filled = filled[usize::from(long)];
+                assert_eq!(picture_rows(&mut session), (top, top + usize::from(lines)));
                 let frame = session.frame();
                 for row in 0..FRAME_HEIGHT {
                     for column in 0..FRAME_WIDTH {
@@ -2038,6 +2046,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The rows with bit-planes, as the status block gives them.
+    fn picture_rows(session: &mut Session) -> (usize, usize) {
+        let rows = u32_at(session.status(), offset::PICTURE_ROWS);
+        ((rows & 0xFFFF) as usize, (rows >> 16) as usize)
+    }
+
+    #[test]
+    fn the_status_block_says_where_a_program_puts_its_picture() {
+        // The first line and the lines of the window, and the rows.
+        for (first, lines, rows) in [
+            (0x24u16, 240u16, (7, 247)),
+            (0x2C, 200, (15, 215)),
+            (0x38, 250, (27, 277)),
+            // From above the frame buffer to its last row but one, which is
+            // the last line of a short field.
+            (0x1A, 300, (0, 283)),
+        ] {
+            let mut session = Session::new();
+            session
+                .start("a500", window_rom(first, lines), 48_000, 1)
+                .expect("the test ROM starts");
+            for _ in 0..14 {
+                assert_eq!(session.run_frame(), Some(true));
+            }
+            assert_eq!(picture_rows(&mut session), rows, "{first:#X}, {lines}");
+        }
+        // A picture without bit-planes.
+        let mut session = started();
+        for _ in 0..3 {
+            session.run_frame();
+        }
+        assert_eq!(picture_rows(&mut session), (0, 0));
     }
 
     #[test]
@@ -2069,6 +2111,10 @@ mod tests {
     fn the_status_block_has_the_documented_layout() {
         assert_eq!(
             STATUS_LEN,
+            offset::DRIVE_TABLE + DRIVE_SLOTS * offset::DRIVE_ENTRY + 4
+        );
+        assert_eq!(
+            offset::PICTURE_ROWS,
             offset::DRIVE_TABLE + DRIVE_SLOTS * offset::DRIVE_ENTRY
         );
         let mut session = Session::new();
