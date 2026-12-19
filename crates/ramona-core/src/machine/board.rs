@@ -8,6 +8,7 @@ use crate::agnus::{self, Agnus, RegisterBus, Slot, dma};
 use crate::blitter::{self, Blitter, Channel};
 use crate::chip_memory::ChipMemory;
 use crate::cia::{Cia, wiring};
+use crate::clock::Clock;
 use crate::denise::{self, Denise, VerticalState};
 use crate::floppy::{DiskController, DiskDma, DriveKind};
 use crate::keyboard::{Keyboard, ResetStyle};
@@ -240,6 +241,8 @@ pub struct Board {
     pub cia_b: Cia,
     pub disk: DiskController,
     pub keyboard: Keyboard,
+    /// The battery-backed clock, if the model has one.
+    pub battery_clock: Option<Clock>,
     pub video: Video,
     pub audio: AudioOut,
 
@@ -325,10 +328,12 @@ impl Board {
             agnus::VideoStandard::Pal => crate::paula::POT_RESET_LINES_PAL,
             agnus::VideoStandard::Ntsc => crate::paula::POT_RESET_LINES_NTSC,
         });
+        let mut mem = Memory::with_shared_rom(rom, config.chip_memory, config.slow_memory);
+        mem.has_clock = config.model.has_clock();
         let mut board = Self {
             config,
             chip: ChipRam::new(config.chip_memory),
-            mem: Memory::with_shared_rom(rom, config.chip_memory, config.slow_memory),
+            mem,
             line: 0,
             line_length: agnus.line_length(),
             field_long: agnus.long_frame(),
@@ -355,6 +360,7 @@ impl Board {
             // UNDOCUMENTED: the manual's two sections on the reset keys
             // leave out the Amiga 500; see `ResetStyle::A500`.
             keyboard: Keyboard::with_config(cck_hz, ResetStyle::A500),
+            battery_clock: config.model.has_clock().then(|| Clock::new(cck_hz)),
             video: Video::new(standard),
             audio: AudioOut::new(config.audio_rate, cck_hz),
             clock: 0,
@@ -755,7 +761,7 @@ impl Board {
                     };
                 }
             }
-            Area::Rom(_) | Area::Cia | Area::Unmapped => {}
+            Area::Rom(_) | Area::Cia | Area::Clock | Area::Unmapped => {}
         }
     }
 
@@ -1176,6 +1182,7 @@ impl Board {
             cia_b,
             disk,
             keyboard,
+            battery_clock,
             video,
             audio,
             clock,
@@ -1256,6 +1263,9 @@ impl Board {
             }
         }
         w.section(tag::KEYBOARD, |w| keyboard.save_state(w));
+        if let Some(battery_clock) = battery_clock {
+            w.section(tag::BATTERY_CLOCK, |w| battery_clock.save_state(w));
+        }
         w.section(tag::VIDEO, |w| video.save_state(w));
         w.section(tag::AUDIO_OUT, |w| audio.save_state(w));
     }
@@ -1319,6 +1329,7 @@ impl Board {
             cia_b,
             disk,
             keyboard,
+            battery_clock,
             video,
             audio,
             clock,
@@ -1436,6 +1447,18 @@ impl Board {
             }
             Ok(())
         })?;
+        match battery_clock {
+            Some(battery_clock) if sections.find(tag::BATTERY_CLOCK).is_some() => {
+                sections.read(tag::BATTERY_CLOCK, |r| battery_clock.load_state(r, *ccks))?;
+            }
+            // A state from before there was a clock: it starts now, and
+            // the host says what time it is.
+            Some(battery_clock) => battery_clock.start_at(*ccks),
+            None => ensure(
+                sections.find(tag::BATTERY_CLOCK).is_none(),
+                "this model has no battery-backed clock",
+            )?,
+        }
         // As `keyboard_wires` leaves it. While the keyboard waits for an
         // input, no time is kept for it; otherwise it has been told of all
         // time up to its next event.

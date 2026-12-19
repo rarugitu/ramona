@@ -133,6 +133,8 @@
 //! - **CIA-A port B** (the parallel port) and **CIA-B port A** (serial
 //!   port control lines and three parallel port lines) have nothing
 //!   connected: their inputs are high, their outputs go nowhere.
+//! - **The battery-backed clock** (A500 Plus): address lines A5 to A2 and
+//!   data lines D3 to D0; its interrupt output is not connected.
 //! - **Controller ports**: the direction pins go to Denise (JOY0DAT,
 //!   JOY1DAT), the fire button to CIA-A, pins 5 and 9 to Paula's pot inputs
 //!   (pin 5: the middle mouse button; pin 9: the right mouse button and the
@@ -204,9 +206,7 @@
 //!
 //! # What is not there
 //!
-//! The battery-backed clock at `$DC0000` (the A500 Plus has one; the sources
-//! this project works from name its address and do not describe its
-//! registers), expansion boards (autoconfig), devices on the serial and
+//! The battery-backed clock of the A501 memory expansion, expansion boards (autoconfig), devices on the serial and
 //! parallel ports, the light pen, proportional controllers (the pot inputs
 //! carry only the buttons), the audio filters, and bus errors.
 //!
@@ -372,6 +372,11 @@ impl Machine {
                 // The new board has the same drives.
                 let _ = board.disk.insert_disk(unit, disk);
             }
+        }
+        // It runs from its battery.
+        if let Some(mut clock) = self.board.battery_clock.take() {
+            clock.restart_count(self.board.ccks);
+            board.battery_clock = Some(clock);
         }
         self.board = board;
         self.cpu = Cpu::new();
@@ -620,7 +625,7 @@ impl Machine {
             Area::Slow(offset) => Some(self.board.mem.slow[offset]),
             Area::Rom(offset) => Some(self.board.mem.rom[offset]),
             Area::Unmapped => Some(memory::UNMAPPED_READ as u8),
-            Area::Cia | Area::Custom => None,
+            Area::Cia | Area::Custom | Area::Clock => None,
         }
     }
 
@@ -889,6 +894,25 @@ impl Machine {
     /// mark tracks as saved ([`Disk::mark_saved`]).
     pub fn disk_mut(&mut self, drive: usize) -> Option<&mut Disk> {
         self.board.disk.disk_mut(drive)
+    }
+
+    // ----- The battery-backed clock -----
+
+    /// Says what time it is for the host: `seconds` since the beginning of
+    /// 1970, in local time. A host says so when it has built a machine,
+    /// turned it off and on, loaded a state into it or let it go on after a
+    /// pause; in between the clock counts in the time of the machine. A
+    /// clock that a program has set keeps its difference: see
+    /// [`clock`](crate::clock). Returns whether the machine has a clock.
+    pub fn set_host_time(&mut self, seconds: u64) -> bool {
+        let now = self.board.ccks;
+        match &mut self.board.battery_clock {
+            Some(clock) => {
+                clock.host_time(seconds, now);
+                true
+            }
+            None => false,
+        }
     }
 
     // ----- Fast loading -----

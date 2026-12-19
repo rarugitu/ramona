@@ -24,7 +24,7 @@ Written, each with tests derived from the manufacturers' manuals:
 - identification of Kickstart ROM files by checksum;
 - the web shell: ROM setup, offline use, the ROM guide, the machine with picture, sound and input, a game library that keeps imported disks and what a game writes to them in the browser, save states with a resume point per game, and the export and import of saves in one file.
 
-Not done yet: testing with many more games and fixing what they show, and the Amiga 1200. The Amiga 500 Plus can be chosen, without its battery-backed clock. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
+Not done yet: testing with many more games and fixing what they show, and the Amiga 1200. The Amiga 500 Plus can be chosen as well. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
 
 ## Building and running
 

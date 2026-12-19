@@ -49,6 +49,7 @@ interface MachineExports extends CoreExports {
   ramona_machine_audio_clear(): void;
   ramona_machine_status(): bigint;
   ramona_machine_fast_loading(on: number): number;
+  ramona_machine_host_time(seconds: number): number;
   ramona_machine_may_run_unthrottled(): number;
   ramona_machine_reset(): number;
   ramona_machine_power_cycle(): number;
@@ -128,6 +129,7 @@ export const MACHINE_FUNCTIONS = [
   'ramona_machine_audio_clear',
   'ramona_machine_status',
   'ramona_machine_fast_loading',
+  'ramona_machine_host_time',
   'ramona_machine_may_run_unthrottled',
   'ramona_machine_reset',
   'ramona_machine_power_cycle',
@@ -296,6 +298,17 @@ export class MachineCore {
    */
   fastLoading(on: boolean): boolean {
     return this.#run((exports) => exports.ramona_machine_fast_loading(on ? 1 : 0) !== 0);
+  }
+
+  /**
+   * Says what time it is, for a machine with a battery-backed clock. Said
+   * when a machine starts or a state is loaded, and when a pause ends.
+   * `false`: the machine is off or has no such clock.
+   */
+  hostTime(now: Date): boolean {
+    // The clock shows local time, so the offset of the time zone is added.
+    const seconds = Math.floor(now.getTime() / 1000) - now.getTimezoneOffset() * 60;
+    return this.#run((exports) => exports.ramona_machine_host_time(seconds) !== 0);
   }
 
   /** Whether the next field may be run at once instead of at its time: fast loading is on, and the machine is loading. Asked after every field. */

@@ -28,7 +28,7 @@ Ramona has an Amiga 500 and an Amiga 500 Plus. The Amiga 1200 is not available y
 
 - Games start on the Amiga 500. If one does not start or does not look right, "Try it on the Amiga 500 Plus" below the picture starts it on the other machine, and the library remembers that. The offer is there when the Kickstart of the other machine is stored. The machine of a game is in its details too.
 - The Amiga 500 Plus needs Kickstart 2.04. The [ROM guide](#rom-guide) names the file.
-- The battery-backed clock of the Amiga 500 Plus is not there, so the Amiga does not know the date and the time.
+- The Amiga 500 Plus has a battery-backed clock. It has the date and the time of your computer. The Amiga 500 has no clock.
 - The finest pictures of the Amiga 500 Plus (Super High Resolution) are shown with two pixels as one. Pictures for special monitors are cut to the size of a television picture.
 
 ## Importing games

@@ -385,6 +385,8 @@ function loadState(machine: MachineCore, message: Extract<ToWorker, { type: 'loa
   controlsAfterLoad(machine, message.keys);
   // The state carries the setting of its own moment; the game's option counts.
   machine.fastLoading(fastLoading);
+  // The clock went on while the state lay in storage.
+  machine.hostTime(new Date());
 
   const disks: (LoadedDisk | null)[] = [];
   const transfer: Transferable[] = savedTransfers(before);
@@ -444,6 +446,7 @@ function handle(message: ToWorker): void {
       facts = result.facts;
       fastLoading = message.fastLoading;
       machine.fastLoading(fastLoading);
+      machine.hostTime(new Date());
       seam.restart();
       frameLength = frameBufferLength(facts);
       frameBuffers = [];
@@ -471,6 +474,7 @@ function handle(message: ToWorker): void {
       post({ type: 'status', status: statusCopy(machine) });
       return;
     case 'resume':
+      machine.hostTime(new Date());
       go();
       return;
     case 'reset':
@@ -478,6 +482,7 @@ function handle(message: ToWorker): void {
       break;
     case 'power-cycle':
       machine.powerCycle();
+      machine.hostTime(new Date());
       break;
     case 'fast-loading':
       fastLoading = message.on;

@@ -678,7 +678,7 @@ test('Help has its pages, the version and what is new in it, and true notices', 
     await expect(page.locator('#view-help').getByRole('heading', { name, exact: true })).toBeFocused();
   }
   await expect(page.locator('#view-help')).toContainText('Old games can contain flashing images');
-  await expect(page.locator('#view-help')).toContainText('The battery-backed clock of the Amiga 500 Plus is not there');
+  await expect(page.locator('#view-help')).toContainText('The Amiga 500 Plus has a battery-backed clock.');
   await screenshots(page, 'help-machines', page.getByRole('heading', { name: 'Choosing a machine', exact: true }));
   await screenshots(page, 'help-loading', page.getByRole('heading', { name: 'Fast loading', exact: true }));
   // The version in the header leads to what is new in it.

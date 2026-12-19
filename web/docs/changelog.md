@@ -7,7 +7,7 @@ Versions before 1.0 are previews: expect things that do not work, and save state
 The first preview. It is still being put together.
 
 - An Amiga 500 with 256 or 512 KB of chip memory, up to 1.5 MB of slow memory, PAL or NTSC, and up to four disk drives. It starts from a Kickstart ROM that you add.
-- An Amiga 500 Plus with the Enhanced Chip Set and 1 MB of chip memory, for a Kickstart 2.04 that you add. A game can be tried on the other machine with one button. The battery-backed clock is not there yet.
+- An Amiga 500 Plus with the Enhanced Chip Set and 1 MB of chip memory, for a Kickstart 2.04 that you add. A game can be tried on the other machine with one button. Its battery-backed clock shows the date and the time of your computer.
 - Fast loading from disks, switched on for each game by itself.
 - Disks to save on: formatted, with a name of your choice, or blank.
 - A library for your games: import ADF and ADZ files, ZIP archives and whole folders. What a game writes to its disks is stored beside the image you imported.

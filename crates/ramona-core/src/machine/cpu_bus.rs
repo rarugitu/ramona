@@ -152,6 +152,31 @@ impl Board {
                 }
                 value
             }
+            Area::Clock => {
+                // UNDOCUMENTED: how long the cycle is. The chip answers a
+                // read within 120 ns (its data sheet), so nothing holds the
+                // cycle up.
+                self.plain_cycle();
+                let register = (address >> 2) as u8 & 0xF;
+                let clock = self.battery_clock.as_mut();
+                let nibble = match clock {
+                    // As for the 8520s, the data strobes take no part, and a
+                    // byte is on both halves of the bus.
+                    Some(clock) if write => {
+                        clock.write(register, data as u8, self.ccks);
+                        return data;
+                    }
+                    Some(clock) => u16::from(clock.read(register, self.ccks)),
+                    None => 0,
+                };
+                // Nobody drives the other twelve lines.
+                let word = UNMAPPED_READ & 0xFFF0 | nibble;
+                match (byte, address & 1) {
+                    (false, _) => word,
+                    (true, 0) => word >> 8,
+                    (true, _) => word & 0x00FF,
+                }
+            }
             Area::Unmapped => {
                 self.plain_cycle();
                 if self.access_log.is_some() {

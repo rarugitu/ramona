@@ -12,7 +12,9 @@
 //! | `$200000`-`$9FFFFF` | nothing (expansion boards are not modelled) | Appendix D |
 //! | `$A00000`-`$BFFFFF` | the two 8520s | Appendix F |
 //! | `$C00000`-`$D7FFFF` | slow memory as far as fitted, else nothing | Appendix D |
-//! | `$D80000`-`$DFEFFF` | nothing (the clock at `$DC0000` is not modelled) | Appendix D |
+//! | `$D80000`-`$DBFFFF` | nothing | Appendix D |
+//! | `$DC0000`-`$DCFFFF` | the battery-backed clock of the A500 Plus, else nothing | Appendix D |
+//! | `$DD0000`-`$DFEFFF` | nothing | Appendix D |
 //! | `$DFF000`-`$DFFFFF` | custom chip registers, repeated every `$200` | Appendix D; register address bus |
 //! | `$E00000`-`$F7FFFF` | nothing | Appendix D |
 //! | `$F80000`-`$FFFFFF` | ROM: 512 KB, or a 256 KB image twice | Appendix D |
@@ -39,6 +41,10 @@
 //!   RGA8-RGA1 of the register address bus (HRM Appendix J, pin lists of the
 //!   chips), which is `$000`-`$1FE`: the 512 bytes repeat eight times in the
 //!   block.
+//! - **The clock.** The memory map of the A500 Plus (Service Manual A500
+//!   Plus, page 2-1) gives it `$DC0000`-`$DEFFFF`; Appendix D begins another
+//!   row at `$DD0000`. Here it has what both give it. Its address lines are
+//!   the processor's A5 to A2, so its 16 registers repeat every 64 bytes.
 //! - **ROM.** Appendix D has the 256 KB ROM of the A500 at `$FC0000` and the
 //!   512 KB ROM of later machines at `$F80000`. A 256 KB image is also put
 //!   at `$F80000` here. That is the owner's specification for this machine,
@@ -118,6 +124,8 @@ pub enum Area {
     Cia,
     /// The custom chip registers.
     Custom,
+    /// The battery-backed clock.
+    Clock,
     /// Nothing.
     Unmapped,
 }
@@ -139,7 +147,7 @@ impl Area {
     ///   memory or hardware register address with the processor before
     ///   testing the bit" (chapter 6, "Blitter Done Flag"). The registers
     ///   are reached over the same data bus as the DMA data.
-    /// - ROM, the 8520s and unmapped addresses are not.
+    /// - ROM, the 8520s, the clock and unmapped addresses are not.
     pub const fn on_chip_bus(self) -> bool {
         matches!(self, Area::Chip(_) | Area::Slow(_) | Area::Custom)
     }
@@ -249,6 +257,8 @@ pub struct Memory {
     /// The overlay is on: the ROM answers at address 0. The board keeps it
     /// equal to the level of the OVL pin of CIA-A.
     pub overlay: bool,
+    /// There is a battery-backed clock.
+    pub has_clock: bool,
 }
 
 impl Memory {
@@ -267,6 +277,7 @@ impl Memory {
             rom,
             chip_size: chip_size as u32,
             overlay: true,
+            has_clock: false,
         }
     }
 
@@ -279,6 +290,7 @@ impl Memory {
             // The sizes follow from the ROM and the configuration.
             rom_mask: _,
             chip_size: _,
+            has_clock: _,
             overlay,
         } = self;
         w.bool(*overlay);
@@ -293,6 +305,7 @@ impl Memory {
             rom: _,
             rom_mask: _,
             chip_size: _,
+            has_clock: _,
             overlay,
         } = self;
         *overlay = r.bool()?;
@@ -321,6 +334,7 @@ impl Memory {
                     Area::Unmapped
                 }
             }
+            0xDC if self.has_clock => Area::Clock,
             0xDF if address >= CUSTOM_BASE => Area::Custom,
             0xF8..=0xFF => Area::Rom(address as usize & self.rom_mask),
             _ => Area::Unmapped,

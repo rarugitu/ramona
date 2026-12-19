@@ -2,7 +2,7 @@
 
 The emulation core of Ramona: an Amiga 500 or an Amiga 500 Plus built from its chips, in Rust, with no dependencies outside this workspace and no `unsafe` code.
 
-The crate has one module per chip (`cpu`, `agnus`, `denise`, `paula`, `blitter`, `cia`, `floppy`, `keyboard`), the module `machine`, which wires them into a computer, and the module `state`, which turns a machine into bytes and back. `machine::Machine` is what a front end uses: it takes a ROM image, runs field by field, and gives back a frame buffer and audio samples. The documentation of each module says what it models, which manual each behaviour comes from, and what it leaves out. A behaviour that the manuals do not settle is marked `UNDOCUMENTED:` in the source, with the choice that was made.
+The crate has one module per chip (`cpu`, `agnus`, `denise`, `paula`, `blitter`, `cia`, `floppy`, `keyboard`, `clock`), the module `machine`, which wires them into a computer, and the module `state`, which turns a machine into bytes and back. `machine::Machine` is what a front end uses: it takes a ROM image, runs field by field, and gives back a frame buffer and audio samples. The documentation of each module says what it models, which manual each behaviour comes from, and what it leaves out. A behaviour that the manuals do not settle is marked `UNDOCUMENTED:` in the source, with the choice that was made.
 
 Everything here is written from scratch from manuals, data sheets and published hardware documentation. The rules are in [CONTRIBUTING.md](../../CONTRIBUTING.md) and [AGENTS.md](../../AGENTS.md).
 
@@ -47,7 +47,7 @@ cargo test --release -p ramona-core --test machine_disk -- --ignored --nocapture
 
 ## The two machines
 
-`MachineConfig::a500()` is an Amiga 500 with the original chip set. `MachineConfig::a500_plus()` is an Amiga 500 Plus with the Enhanced Chip Set and 1 MB of Chip memory, for Kickstart 2.04. The second one does what Appendix C of the Hardware Reference Manual describes. Its battery-backed clock is missing, because the sources this project works from do not describe the clock's registers.
+`MachineConfig::a500()` is an Amiga 500 with the original chip set. `MachineConfig::a500_plus()` is an Amiga 500 Plus with the Enhanced Chip Set and 1 MB of Chip memory, for Kickstart 2.04. The second one does what Appendix C of the Hardware Reference Manual describes. It has a battery-backed clock, which a host sets to its own time with `Machine::set_host_time`.
 
 ## Fast loading
 

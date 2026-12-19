@@ -678,6 +678,14 @@ impl Session {
         }
     }
 
+    /// Says what time it is for the host (see `Machine::set_host_time`).
+    /// `false` if the machine is off or has no battery-backed clock.
+    pub fn set_host_time(&mut self, seconds: u64) -> bool {
+        self.machine
+            .as_mut()
+            .is_some_and(|machine| machine.set_host_time(seconds))
+    }
+
     /// Switches fast loading on or off (see `Machine::set_fast_loading`).
     /// `false` if the machine is off.
     pub fn set_fast_loading(&mut self, on: bool) -> bool {

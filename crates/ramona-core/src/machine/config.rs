@@ -30,9 +30,8 @@ pub enum Model {
     /// What the chips do of the Enhanced Chip Set is what HRM Appendix C
     /// describes: see the `ECS` notes in `agnus`, `denise` and `blitter`,
     /// which also name what is kept without an effect (the programmable sync
-    /// signals and the genlock bits). The battery-backed clock of this
-    /// computer is missing: see "What is not there" in the documentation of
-    /// [`machine`](super).
+    /// signals and the genlock bits). It has a battery-backed clock
+    /// ([`clock`](crate::clock)).
     A500Plus,
 }
 
@@ -44,6 +43,14 @@ impl Model {
             Model::A500 => ChipSet::Ocs,
             Model::A500Plus => ChipSet::Ecs,
         }
+    }
+
+    /// Whether the board has a battery-backed clock. "The A500 Plus has a
+    /// built-in RTC" (Service Manual A500 Plus, A501 Plus section); on the
+    /// Amiga 500 it is on the A501 memory expansion, and not modelled.
+    #[must_use]
+    pub const fn has_clock(self) -> bool {
+        matches!(self, Model::A500Plus)
     }
 
     /// The most Chip memory the Agnus of the model reaches: 512 KB for the

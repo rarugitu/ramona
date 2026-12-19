@@ -159,6 +159,7 @@
 //! | `DISK` | the disk controller and the mechanism of the four drives |
 //! | `DSK0` to `DSK3` | the disk in a drive; left out if the drive is empty |
 //! | `KEYB` | the keyboard |
+//! | `CLCK` | the battery-backed clock; left out if the machine has none. A state of an A500 Plus from before there was a clock has none either, and its clock begins when the state is loaded |
 //! | `VIDE` | the two frame buffers and what is known of their fields |
 //! | `AUDO` | the audio output: where in a sample it is, and the samples not taken yet |
 //!
@@ -253,7 +254,7 @@ pub const FORMAT_VERSION: u32 = 1;
 /// as a track usually is (16 MB).
 pub const MAX_STATE_BYTES: usize = 32 << 20;
 
-/// The most sections a state can have. Version 1 has at most 22.
+/// The most sections a state can have. Version 1 has at most 23.
 const MAX_SECTIONS: usize = 64;
 
 /// The length of what stands in front of the sections.
@@ -303,11 +304,12 @@ pub(crate) mod tag {
         version_1(b"DSK3"),
     ];
     pub const KEYBOARD: Tag = version_1(b"KEYB");
+    pub const BATTERY_CLOCK: Tag = version_1(b"CLCK");
     pub const VIDEO: Tag = version_1(b"VIDE");
     pub const AUDIO_OUT: Tag = version_1(b"AUDO");
 
     /// Every section this build knows.
-    pub const ALL: [Tag; 22] = [
+    pub const ALL: [Tag; 23] = [
         CONFIG,
         MEDIA,
         MACHINE,
@@ -328,6 +330,7 @@ pub(crate) mod tag {
         DISKS[2],
         DISKS[3],
         KEYBOARD,
+        BATTERY_CLOCK,
         VIDEO,
         AUDIO_OUT,
     ];

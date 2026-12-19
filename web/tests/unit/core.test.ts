@@ -56,6 +56,7 @@ test('the core module imports nothing and exports the documented interface', () 
     'function ramona_machine_audio_clear',
     'function ramona_machine_fast_loading',
     'function ramona_machine_frame',
+    'function ramona_machine_host_time',
     'function ramona_machine_joystick',
     'function ramona_machine_key',
     'function ramona_machine_key_code',

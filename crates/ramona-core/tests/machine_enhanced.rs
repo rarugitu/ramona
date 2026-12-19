@@ -449,3 +449,84 @@ fn the_enhanced_registers_do_nothing_on_an_a500() {
     assert!(with.frame_buffer() == without.frame_buffer());
     assert_eq!(with.agnus(), without.agnus());
 }
+
+// ----- The battery-backed clock -----
+
+/// The address of register `n` of the clock: the low data lines, every
+/// fourth byte (Service Manual A500 Plus, schematic sheet 8).
+const fn clock_register(n: u32) -> u32 {
+    0xDC_0001 + 4 * n
+}
+
+#[test]
+fn a_program_reads_and_sets_the_battery_backed_clock() {
+    // The program copies the digits to $1000 whenever it is run through.
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.put(lea(Ea::AbsL(0x7_F000), 7));
+    for n in 0..13 {
+        asm.put(move_(
+            Sz::B,
+            Ea::AbsL(clock_register(n)),
+            Ea::AbsL(0x1000 + n),
+        ));
+    }
+    // Midnight on 1 January 2000 in the digits of the date, and the minutes.
+    asm.put(move_(
+        Sz::B,
+        Ea::AbsL(0x2000),
+        Ea::AbsL(clock_register(0xB)),
+    ));
+    let end = asm.here();
+    asm.halt();
+    let rom = rom_of(&asm);
+    let digits = |machine: &Machine| {
+        let mut digits = machine.chip_memory()[0x1000..0x100D].to_vec();
+        digits.reverse();
+        digits
+    };
+
+    let mut machine = Machine::new(MachineConfig::a500_plus(), rom.clone()).expect("a machine");
+    // 20 December 2026, 01:02:03, a Sunday.
+    assert!(machine.set_host_time(1_797_728_523));
+    machine.chip_memory_mut()[0x2000] = 9;
+    run_to(&mut machine, end, 100_000);
+    assert_eq!(digits(&machine), [0, 2, 6, 1, 2, 2, 0, 0, 1, 0, 2, 0, 3]);
+
+    // It has written a 9 into the tens of the year. The clock runs on
+    // through a state and through turning the machine off and on.
+    let state = machine.save_state();
+    let mut back = Machine::from_state(&state, rom.clone(), &[]).expect("its own state");
+    assert_eq!(back, machine);
+    machine.run_clocks(u64::from(machine.clock_hz()) * 2);
+    back.run_clocks(u64::from(back.clock_hz()) * 2);
+    assert_eq!(back, machine);
+    machine.power_on();
+    run_to(&mut machine, end, 100_000);
+    assert_eq!(
+        digits(&machine),
+        [0, 9, 6, 1, 2, 2, 0, 0, 1, 0, 2, 0, 5],
+        "two seconds later, in 1996"
+    );
+
+    // The Amiga 500 has no clock: the same program reads zeros.
+    let mut machine = Machine::new(MachineConfig::a500(), rom).expect("a machine");
+    assert!(!machine.set_host_time(1_797_728_523));
+    run_to(&mut machine, end, 100_000);
+    assert_eq!(digits(&machine), [0; 13]);
+}
+
+#[test]
+fn a_word_access_reaches_the_clock_on_the_low_data_lines() {
+    let machine = plus(|asm| {
+        // 5 into the minutes, by a word and by a byte at the even address,
+        // which the processor puts on both halves of the bus.
+        asm.put(move_(Sz::W, Ea::Imm(0xFFF5), Ea::AbsL(0xDC_0008)));
+        asm.put(move_(Sz::W, Ea::AbsL(0xDC_0008), Ea::AbsL(0x1000)));
+        asm.put(move_(Sz::B, Ea::Imm(0x07), Ea::AbsL(0xDC_0008)));
+        // The registers repeat every 64 bytes.
+        asm.put(move_(Sz::W, Ea::AbsL(0xDC_FFC8), Ea::AbsL(0x1002)));
+        asm.put(move_(Sz::B, Ea::AbsL(0xDC_0008), Ea::AbsL(0x1004)));
+    });
+    assert_eq!(machine.chip_memory()[0x1000..0x1005], [0, 5, 0, 7, 0]);
+}

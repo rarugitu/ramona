@@ -314,6 +314,19 @@ pub extern "C" fn ramona_machine_status() -> u64 {
     with_session(|session| lend(session.status().as_slice()))
 }
 
+/// Says what time it is, for the machine's battery-backed clock: `seconds`
+/// since the beginning of 1970 as the host's own clock shows them, in local
+/// time. The host says so after it has built a machine, turned it off and on
+/// or loaded a state, and when a pause ends. Returns 1, or 0 if the machine
+/// is off or has no such clock.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_host_time(seconds: u32) -> u32 {
+    u32::from(with_session(|session| {
+        session.set_host_time(u64::from(seconds))
+    }))
+}
+
 /// Pulls the reset line. Returns 1, or 0 if the machine is off.
 // SAFETY: the symbol name is unique, as for `ramona_init`.
 #[unsafe(no_mangle)]
