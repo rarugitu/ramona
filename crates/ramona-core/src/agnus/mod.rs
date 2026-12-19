@@ -140,16 +140,7 @@ use dma::{
     DMAF_COPEN, DMAF_DMAEN, DMAF_DSKEN, DMAF_SETCLR, DMAF_SPREN, cell_slot,
 };
 
-/// Chip memory, as the DMA channels see it.
-pub trait ChipMemory {
-    /// Reads the word at an even address. The implementor wraps the address
-    /// to the size of the chip memory.
-    fn read_word(&mut self, address: u32) -> u16;
-    /// Writes the word at an even address. Nothing in this module writes to
-    /// memory; the method is part of the trait because the blitter uses the
-    /// same one.
-    fn write_word(&mut self, address: u32, value: u16);
-}
+pub use crate::chip_memory::ChipMemory;
 
 /// The register side of the chip bus: where the words that Agnus fetches,
 /// the Copper's MOVEs and the strobes go.
@@ -725,6 +716,12 @@ impl Agnus {
     /// The LOF bit: the present field is a long one.
     pub fn long_frame(&self) -> bool {
         self.beam.long_frame
+    }
+
+    /// The LACE bit of BPLCON0: the display is interlaced, and LOF toggles
+    /// at the start of every field.
+    pub fn interlace(&self) -> bool {
+        self.bplcon0 & BPLCON0_LACE != 0
     }
 
     /// The present line is a long one (228 colour clocks; NTSC only).

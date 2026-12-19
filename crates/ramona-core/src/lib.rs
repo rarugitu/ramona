@@ -15,10 +15,13 @@
 pub mod agnus;
 pub mod blitter;
 pub mod bus;
+pub mod chip_memory;
 pub mod cia;
 pub mod cpu;
 pub mod denise;
 pub mod floppy;
+pub mod keyboard;
+pub mod machine;
 pub mod paula;
 
 pub use bus::{Bus, BusError, FunctionCode, InterruptAck};

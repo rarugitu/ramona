@@ -269,15 +269,7 @@ pub enum Channel {
     D,
 }
 
-/// Chip memory, as the blitter sees it.
-pub trait ChipMemory {
-    /// Reads the word at `address`. The address is even and lies within the
-    /// pointer mask of the blitter; the implementor wraps it to the size of
-    /// the Chip memory that is fitted.
-    fn read_word(&mut self, address: u32) -> u16;
-    /// Writes the word at `address`; see [`ChipMemory::read_word`].
-    fn write_word(&mut self, address: u32, value: u16);
-}
+pub use crate::chip_memory::ChipMemory;
 
 /// What one call of [`Blitter::step`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
