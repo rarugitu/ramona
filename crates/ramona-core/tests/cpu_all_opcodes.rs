@@ -8,10 +8,12 @@
 //! operation code map of section 8), written without reference to the
 //! processor's decoder. Only what the manual marks for the MC68000 counts:
 //! encodings that belong to the MC68010, MC68020 or CPU32 alone are not
-//! instructions here.
+//! instructions here. What the MC68EC020 has beside them is decided by
+//! [`is_later_instruction`].
 
 mod common;
 
+use common::ec020::Machine20;
 use common::*;
 use ramona_core::cpu::State;
 
@@ -467,6 +469,128 @@ fn every_operation_word_with_random_state_does_not_panic() {
                 assert_eq!(clocks, 4 * cycles + m.bus.idle_clocks(), "{op:04X}");
                 assert!(clocks > 0, "{op:04X}");
                 assert_eq!(m.cpu.sr() & !0xA71F, 0, "{op:04X}");
+            }
+        }
+    }
+}
+
+// ----- the MC68EC020 ------------------------------------------------------------------------
+
+/// Whether `op` is the first word of an instruction that the MC68020 has and
+/// the MC68000 has not, from the same pages of the manual. Lines 1010 and
+/// 1111 are not asked.
+fn is_later_instruction(op: u16) -> bool {
+    let ea = Field::of(op);
+    let size = (op >> 6) & 3;
+    let pc_relative = ea.is_pc_relative();
+    // Bit fields: a data register or a control mode, and only an alterable
+    // one for those that write: BFCHG 2, BFCLR 4, BFSET 6, BFINS 7.
+    if op & 0xF8C0 == 0xE8C0 {
+        return match (op >> 8) & 7 {
+            2 | 4 | 6 | 7 => ea.is_dn() || ea.control_alterable(),
+            _ => ea.is_dn() || ea.control(),
+        };
+    }
+    match op & 0xFFC0 {
+        // CMP2 and CHK2: byte, word, long.
+        0x00C0 | 0x02C0 | 0x04C0 => return ea.control(),
+        // RTM has the two register modes, CALLM the control modes.
+        0x06C0 => return ea.is_dn() || ea.is_an() || ea.control(),
+        // CAS; CAS2 (word, long) in the place of the immediate mode.
+        0x0AC0 => return ea.memory_alterable(),
+        0x0CC0 | 0x0EC0 => return ea.memory_alterable() || ea.is_immediate(),
+        // CMPI with the program counter.
+        0x0C00 | 0x0C40 | 0x0C80 => return pc_relative,
+        // MOVES.
+        0x0E00 | 0x0E40 | 0x0E80 => return ea.memory_alterable(),
+        // MOVE from CCR.
+        0x42C0 => return ea.data_alterable(),
+        // LINK long, BKPT, EXTB.
+        0x4800 | 0x4840 => return ea.is_an(),
+        0x49C0 => return ea.is_dn(),
+        // TST with An (not a byte), the program counter, immediate data.
+        0x4A00 => return pc_relative || ea.is_immediate(),
+        0x4A40 | 0x4A80 => return pc_relative || ea.is_immediate() || ea.is_an(),
+        // MULU, MULS, DIVU, DIVS long.
+        0x4C00 | 0x4C40 => return ea.data(),
+        // RTD, MOVEC.
+        0x4E40 => return matches!(op, 0x4E74 | 0x4E7A | 0x4E7B),
+        _ => {}
+    }
+    // CHK long.
+    if op & 0xF1C0 == 0x4100 {
+        return ea.data();
+    }
+    // TRAPcc: opmodes 2, 3 and 4 in the place of registers of mode 7.
+    if op & 0xF0F8 == 0x50F8 {
+        return (2..=4).contains(&(op & 7));
+    }
+    // PACK, UNPK: register or predecrement form.
+    matches!(op & 0xF1C0, 0x8140 | 0x8180) && size != 0 && ea.mode <= 1
+}
+
+#[test]
+fn every_operation_word_on_the_ec020() {
+    for user in [false, true] {
+        for op in 0..=0xFFFFu16 {
+            let common = !matches!(op >> 12, 0xA | 0xF) && is_instruction(op);
+            let later = !matches!(op >> 12, 0xA | 0xF) && is_later_instruction(op);
+            assert!(!(common && later), "{op:04X} is in both lists");
+            let words = [
+                op, 0x0010, 0x0020, 0x0030, 0x0040, 0x4E71, 0x4E71, 0x4E71, 0x4E71,
+            ];
+            let mut m = if user {
+                Machine20::user(&words)
+            } else {
+                Machine20::new(&words)
+            };
+            for register in 0..7 {
+                m.cpu.set_a(register, OPERAND + 0x40 * register as u32);
+                m.cpu.set_d(register, 0x0000_0102 * (register as u32 + 1));
+            }
+            m.cpu.set_d(7, 3);
+            let sp = m.cpu.a(7) - 8;
+            m.cpu.set_a(7, sp);
+            m.bus.set_word(sp, if op == 0x4E73 { 0x2000 } else { 0 });
+            m.bus.set_long(sp + 2, 0x0000_2000);
+            if op != 0x4E73 {
+                m.bus.set_long(sp + 4, 0x0000_2000);
+            }
+            m.step();
+
+            // BKPT finds nobody who answers; $0010 is no control register.
+            let no_effect = op & 0xFFF8 == 0x4848 || matches!(op, 0x4E7A | 0x4E7B);
+            // MOVE from SR, MOVEC and MOVES are privileged here.
+            let privileged = (op < 0xA000 && is_privileged(op))
+                || ((common || later)
+                    && (matches!(op & 0xFFC0, 0x40C0 | 0x0E00 | 0x0E40 | 0x0E80)
+                        || matches!(op, 0x4E7A | 0x4E7B)));
+            let expected = match op >> 12 {
+                0xA => Some(10),
+                // The coprocessor number 0 with type 0, and cpSAVE and
+                // cpRESTORE, are privilege violations in user state.
+                0xF if user
+                    && ((op >> 6) & 0x3F == 0
+                        || (op & 0x0E00 != 0 && matches!((op >> 6) & 7, 4 | 5))) =>
+                {
+                    Some(8)
+                }
+                0xF => Some(11),
+                _ if !common && !later => Some(4),
+                _ if user && privileged => Some(8),
+                _ if no_effect => Some(4),
+                _ => None,
+            };
+            let took = [4u32, 8, 10, 11]
+                .into_iter()
+                .find(|&vector| m.cpu.pc() == handler(vector));
+            assert_eq!(took, expected, "{op:04X} user {user}");
+            assert_ne!(m.cpu.state(), State::Halted, "{op:04X}");
+            if let Some(vector) = expected {
+                let frame = m.cpu.ssp();
+                assert_eq!(m.bus.long(frame + 2), PROGRAM, "{op:04X}");
+                assert_eq!(m.bus.word(frame + 6), 4 * vector as u16, "{op:04X}");
+                assert_eq!(m.cpu.d(7), 3, "{op:04X}");
             }
         }
     }

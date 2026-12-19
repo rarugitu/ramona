@@ -2,12 +2,16 @@
 //! bus cycle, a small encoder for MC68000 instructions, and a machine that
 //! puts the two together with a processor.
 //!
+//! The submodule `ec020` has the same for the MC68EC020.
+//!
 //! The encoder is written from the instruction format diagrams of the
 //! Programmer's Reference Manual (PRM sections 4, 6 and 8) and shares no code
 //! with the processor's decoder, so that a slip in one shows up against the
 //! other.
 
 #![allow(dead_code)]
+
+pub mod ec020;
 
 use ramona_core::bus::{Bus, BusError, FunctionCode, InterruptAck};
 use ramona_core::cpu::Cpu;
@@ -46,6 +50,7 @@ pub enum Access {
 /// ($FF0000-$FFFFFF) so that sign-extended short addresses can be tested.
 /// Everything between answers with a bus error, and so does any range in
 /// `faulty`.
+#[derive(Clone)]
 pub struct TestBus {
     pub ram: Vec<u8>,
     pub log: Vec<Access>,

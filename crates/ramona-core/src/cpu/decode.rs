@@ -22,7 +22,7 @@ pub enum Size {
 
 impl Size {
     /// The standard size field: 00 byte, 01 word, 10 long (PRM 8.1.8).
-    const fn from_field(bits: u16) -> Option<Self> {
+    pub(super) const fn from_field(bits: u16) -> Option<Self> {
         match bits & 3 {
             0 => Some(Self::Byte),
             1 => Some(Self::Word),
@@ -100,7 +100,7 @@ pub enum Mode {
 impl Mode {
     /// The mode and register fields of an effective address (PRM Table 2-4,
     /// "Effective Addressing Modes and Categories").
-    const fn from_fields(mode: u16, reg: u16) -> Option<Self> {
+    pub(super) const fn from_fields(mode: u16, reg: u16) -> Option<Self> {
         let r = (reg & 7) as u8;
         match mode & 7 {
             0 => Some(Self::DataReg(r)),
@@ -130,17 +130,17 @@ impl Mode {
     // The four categories of PRM 2.3 (Table 2-4).
 
     /// Data: every mode but `An`.
-    const fn is_data(self) -> bool {
+    pub(super) const fn is_data(self) -> bool {
         !matches!(self, Self::AddrReg(_))
     }
 
     /// Memory: every mode but `Dn` and `An`.
-    const fn is_memory(self) -> bool {
+    pub(super) const fn is_memory(self) -> bool {
         !self.is_register()
     }
 
     /// Control: the memory modes without `(An)+`, `-(An)` and `#<data>`.
-    const fn is_control(self) -> bool {
+    pub(super) const fn is_control(self) -> bool {
         matches!(
             self,
             Self::Indirect(_)
@@ -155,19 +155,19 @@ impl Mode {
 
     /// Alterable: every mode but the program counter relative ones and
     /// `#<data>`.
-    const fn is_alterable(self) -> bool {
+    pub(super) const fn is_alterable(self) -> bool {
         !matches!(self, Self::PcDisp | Self::PcIndex | Self::Immediate)
     }
 
-    const fn is_data_alterable(self) -> bool {
+    pub(super) const fn is_data_alterable(self) -> bool {
         self.is_data() && self.is_alterable()
     }
 
-    const fn is_memory_alterable(self) -> bool {
+    pub(super) const fn is_memory_alterable(self) -> bool {
         self.is_memory() && self.is_alterable()
     }
 
-    const fn is_control_alterable(self) -> bool {
+    pub(super) const fn is_control_alterable(self) -> bool {
         self.is_control() && self.is_alterable()
     }
 }
@@ -495,7 +495,7 @@ impl Fields {
 }
 
 /// The effective address if it is defined and in the allowed category.
-fn ea_if(ea: Option<Mode>, allowed: impl Fn(Mode) -> bool) -> Option<Mode> {
+pub(super) fn ea_if(ea: Option<Mode>, allowed: impl Fn(Mode) -> bool) -> Option<Mode> {
     ea.filter(|&mode| allowed(mode))
 }
 

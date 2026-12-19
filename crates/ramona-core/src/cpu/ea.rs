@@ -33,7 +33,7 @@ impl Cpu {
     /// and the operand size is byte, the address is incremented by two to
     /// keep the stack pointer aligned to a word boundary", and decremented
     /// by two likewise.
-    const fn stride(reg: u8, size: Size) -> u32 {
+    pub(super) const fn stride(reg: u8, size: Size) -> u32 {
         match size {
             Size::Byte if reg == 7 => 2,
             _ => size.bytes(),

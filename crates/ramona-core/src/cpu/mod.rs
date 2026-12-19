@@ -1,4 +1,11 @@
-//! The Motorola MC68000.
+//! The Motorola MC68000, and the MC68EC020 beside it.
+//!
+//! Which of the two a [`Cpu`] is, its [`Model`] says. They share the
+//! registers, the helpers for arithmetic and condition codes and the decoder
+//! of the instructions they have in common; how they fetch, address, time and
+//! take exceptions is different in each, so each has its own execution unit.
+//! Everything below is about the MC68000. The MC68EC020 is in the module
+//! `ec020`, with its own documentation.
 //!
 //! Sources, and the short names used for them in comments:
 //!
@@ -24,6 +31,18 @@
 //! - `execute`: what each instruction does.
 //! - `exception`: exception processing.
 //! - `timing`: the idle clock periods of each instruction, from the tables.
+//! - `ec020`: the MC68EC020.
+//!
+//! # Why the model is a value and the execution units are separate
+//!
+//! The processor model is looked at once per step. A type parameter would
+//! save that one comparison, but would make every machine, debugger and saved
+//! state generic over the processor; and one execution unit with the model
+//! asked in every bus access and every addressing mode would slow the MC68000
+//! down and would mix the timing of the two. The check in [`Cpu::step`] costs
+//! less than can be measured: in `tests/machine_speed.rs`, twelve runs each in
+//! turn, the A500 made 431 fields per second (median) before there was a second
+//! model and 429 after, while the runs of either differed by up to 30.
 //!
 //! # Bus cycles and time
 //!
@@ -60,6 +79,7 @@
 
 mod decode;
 mod ea;
+mod ec020;
 mod exception;
 mod execute;
 pub mod timing;
@@ -92,11 +112,28 @@ pub mod sr {
     pub const INTERRUPT_MASK: u16 = 0x0700;
     /// Supervisor state.
     pub const S: u16 = 0x2000;
-    /// Trace enable.
+    /// Trace enable. On the MC68EC020 this is T1.
     pub const T: u16 = 0x8000;
+    /// MC68EC020 only: T0, trace on change of flow.
+    pub const T0: u16 = 0x4000;
+    /// MC68EC020 only: the master bit, which chooses between the master and
+    /// the interrupt stack in supervisor state.
+    pub const M: u16 = 0x1000;
     /// The bits the MC68000 implements. The others read as zero (PRM "MOVE
     /// from SR": "Unimplemented bits are read as zeros").
     pub const IMPLEMENTED: u16 = T | S | INTERRUPT_MASK | CCR;
+    /// The bits the MC68EC020 implements (PRM Figure 1-8).
+    pub const IMPLEMENTED_EC020: u16 = IMPLEMENTED | T0 | M;
+}
+
+/// Which processor a [`Cpu`] is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Model {
+    /// The MC68000 of the Amiga 500.
+    #[default]
+    Mc68000,
+    /// The MC68EC020 of the Amiga 1200: an MC68020 with 24 address lines.
+    Mc68ec020,
 }
 
 /// The processing state (UM section 6, introduction).
@@ -174,6 +211,9 @@ pub struct Cpu {
     /// not use them.
     exceptions: u32,
     last_vector: u8,
+    model: Model,
+    /// What only the MC68EC020 has. In an MC68000 it stays as it was made.
+    ec: ec020::Unit,
 }
 
 impl Default for Cpu {
@@ -183,10 +223,16 @@ impl Default for Cpu {
 }
 
 impl Cpu {
-    /// A processor that has not been reset yet: halted, with all registers
+    /// An MC68000 that has not been reset yet: halted, with all registers
     /// zero. Call [`Cpu::reset`] to start it.
     #[must_use]
     pub const fn new() -> Self {
+        Self::with_model(Model::Mc68000)
+    }
+
+    /// A processor of this model, otherwise as [`Cpu::new`] makes it.
+    #[must_use]
+    pub const fn with_model(model: Model) -> Self {
         Self {
             d: [0; 8],
             a: [0; 8],
@@ -200,7 +246,15 @@ impl Cpu {
             clocks: 0,
             exceptions: 0,
             last_vector: 0,
+            model,
+            ec: ec020::Unit::new(),
         }
+    }
+
+    /// Which processor this is.
+    #[must_use]
+    pub const fn model(&self) -> Model {
+        self.model
     }
 
     // ----- registers ---------------------------------------------------
@@ -246,7 +300,8 @@ impl Cpu {
         }
     }
 
-    /// The supervisor stack pointer.
+    /// The supervisor stack pointer. The MC68EC020 has two: this is the one
+    /// that the M bit selects.
     #[must_use]
     pub const fn ssp(&self) -> u32 {
         if self.is_supervisor() {
@@ -278,10 +333,19 @@ impl Cpu {
         self.sr
     }
 
-    /// Sets the status register. Bits the MC68000 does not implement are
-    /// dropped. A change of the S bit changes which stack pointer A7 is.
+    /// Sets the status register. Bits the processor does not implement are
+    /// dropped. A change of the S bit, or of the M bit of the MC68EC020,
+    /// changes which stack pointer A7 is.
     pub const fn set_sr(&mut self, value: u16) {
-        let value = value & sr::IMPLEMENTED;
+        let value = match self.model {
+            Model::Mc68000 => value & sr::IMPLEMENTED,
+            Model::Mc68ec020 => {
+                if (value ^ self.sr) & sr::M != 0 {
+                    self.switch_supervisor_stack();
+                }
+                value & sr::IMPLEMENTED_EC020
+            }
+        };
         if (value ^ self.sr) & sr::S != 0 {
             core::mem::swap(&mut self.inactive_sp, &mut self.a[7]);
         }
@@ -354,6 +418,9 @@ impl Cpu {
     /// for a stopped or halted processor, [`WAITING_STEP_CLOCKS`] of waiting.
     /// The result is never zero.
     pub fn step<B: Bus + ?Sized>(&mut self, bus: &mut B) -> u32 {
+        if matches!(self.model, Model::Mc68ec020) {
+            return self.step_ec020(bus);
+        }
         self.clocks = 0;
         if self.state == State::Halted {
             self.idle(bus, WAITING_STEP_CLOCKS);
@@ -671,6 +738,8 @@ impl Cpu {
             clocks,
             exceptions,
             last_vector,
+            model,
+            ec,
         } = self;
         w.u32s(d);
         w.u32s(a);
@@ -688,6 +757,15 @@ impl Cpu {
         w.u32(*clocks);
         w.u32(*exceptions);
         w.u8(*last_vector);
+        // New in version 2 of the section: the model, and after it what only
+        // the MC68EC020 has.
+        match model {
+            Model::Mc68000 => w.u8(0),
+            Model::Mc68ec020 => {
+                w.u8(1);
+                ec.save_state(w);
+            }
+        }
     }
 
     /// Reads the processor from a saved state.
@@ -705,16 +783,14 @@ impl Cpu {
             clocks,
             exceptions,
             last_vector,
+            model,
+            ec,
         } = self;
         r.u32s(d)?;
         r.u32s(a)?;
         *inactive_sp = r.u32()?;
         *pc = r.u32()?;
         *sr = r.u16()?;
-        ensure(
-            *sr & !sr::IMPLEMENTED == 0,
-            "the status register has bits the processor does not have",
-        )?;
         *ir = r.u16()?;
         *irc = r.u16()?;
         *state = match r.u8()? {
@@ -731,7 +807,24 @@ impl Cpu {
         *clocks = r.u32()?;
         *exceptions = r.u32()?;
         *last_vector = r.u8()?;
-        Ok(())
+        // Version 1 had the MC68000 only.
+        *model = match if r.version() >= 2 { r.u8()? } else { 0 } {
+            0 => Model::Mc68000,
+            1 => Model::Mc68ec020,
+            _ => return Err(StateError::Damaged("the processor is of no known model")),
+        };
+        *ec = ec020::Unit::new();
+        let implemented = match model {
+            Model::Mc68000 => sr::IMPLEMENTED,
+            Model::Mc68ec020 => {
+                ec.load_state(r)?;
+                sr::IMPLEMENTED_EC020
+            }
+        };
+        ensure(
+            *sr & !implemented == 0,
+            "the status register has bits the processor does not have",
+        )
     }
 }
 

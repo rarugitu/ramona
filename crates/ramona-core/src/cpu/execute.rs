@@ -22,16 +22,16 @@ use crate::bus::Bus;
 /// The result of an addition or subtraction, with what the condition codes
 /// need.
 #[derive(Clone, Copy)]
-struct Sum {
-    value: u32,
+pub(super) struct Sum {
+    pub(super) value: u32,
     /// A carry out of, or a borrow into, the most significant bit.
-    carry: bool,
+    pub(super) carry: bool,
     /// The result does not fit the operand size as a signed number.
-    overflow: bool,
+    pub(super) overflow: bool,
 }
 
 /// `a + b + carry` in `size`.
-fn add(size: Size, a: u32, b: u32, carry: bool) -> Sum {
+pub(super) fn add(size: Size, a: u32, b: u32, carry: bool) -> Sum {
     let mask = size.mask();
     let (a, b) = (a & mask, b & mask);
     let wide = u64::from(a) + u64::from(b) + u64::from(carry);
@@ -45,7 +45,7 @@ fn add(size: Size, a: u32, b: u32, carry: bool) -> Sum {
 }
 
 /// `a - b - borrow` in `size`.
-fn sub(size: Size, a: u32, b: u32, borrow: bool) -> Sum {
+pub(super) fn sub(size: Size, a: u32, b: u32, borrow: bool) -> Sum {
     let mask = size.mask();
     let (a, b) = (a & mask, b & mask);
     let take = u64::from(b) + u64::from(borrow);
@@ -59,7 +59,7 @@ fn sub(size: Size, a: u32, b: u32, borrow: bool) -> Sum {
 }
 
 /// An operand of `size` as a signed number.
-fn signed_value(size: Size, value: u32) -> i64 {
+pub(super) fn signed_value(size: Size, value: u32) -> i64 {
     i64::from(sign_extend(size, value) as i32)
 }
 
@@ -70,7 +70,7 @@ fn signed_value(size: Size, value: u32) -> i64 {
 /// The result is defined for valid decimal digits only. For other digits
 /// this routine gives whatever the same correction steps produce; the
 /// manuals say nothing about them.
-fn bcd_add(a: u8, b: u8, carry: bool) -> (u8, bool) {
+pub(super) fn bcd_add(a: u8, b: u8, carry: bool) -> (u8, bool) {
     let mut sum = u32::from(a) + u32::from(b) + u32::from(carry);
     // A low digit above nine carries into the high digit.
     if u32::from(a & 0x0F) + u32::from(b & 0x0F) + u32::from(carry) > 9 {
@@ -87,7 +87,7 @@ fn bcd_add(a: u8, b: u8, carry: bool) -> (u8, bool) {
 /// Subtracts a packed decimal byte and a borrow from another: the result
 /// byte and the decimal borrow (PRM "SBCD"). The remark on [`bcd_add`]
 /// about invalid digits applies.
-fn bcd_sub(a: u8, b: u8, borrow: bool) -> (u8, bool) {
+pub(super) fn bcd_sub(a: u8, b: u8, borrow: bool) -> (u8, bool) {
     let mut difference = i32::from(a) - i32::from(b) - i32::from(borrow);
     // For valid digits the decimal result is negative exactly when the
     // binary one is.
@@ -103,18 +103,25 @@ fn bcd_sub(a: u8, b: u8, borrow: bool) -> (u8, bool) {
 }
 
 /// The result of a shift or rotate.
-struct Shifted {
-    value: u32,
-    carry: bool,
-    overflow: bool,
+pub(super) struct Shifted {
+    pub(super) value: u32,
+    pub(super) carry: bool,
+    pub(super) overflow: bool,
     /// The new X bit, or `None` where X is not affected.
-    extend: Option<bool>,
+    pub(super) extend: Option<bool>,
 }
 
 /// Shifts or rotates `value` by `count` bits (0 to 63).
 ///
 /// PRM "ASL, ASR", "LSL, LSR", "ROL, ROR", "ROXL, ROXR".
-fn shift(kind: ShiftKind, left: bool, size: Size, value: u32, count: u32, x: bool) -> Shifted {
+pub(super) fn shift(
+    kind: ShiftKind,
+    left: bool,
+    size: Size,
+    value: u32,
+    count: u32,
+    x: bool,
+) -> Shifted {
     let bits = size.bits();
     let top = bits - 1;
     let mask = u64::from(size.mask());
@@ -241,11 +248,11 @@ fn shift(kind: ShiftKind, left: bool, size: Size, value: u32, count: u32, x: boo
 impl Cpu {
     // ----- condition codes ----------------------------------------------
 
-    const fn flag(&self, flag: u16) -> bool {
+    pub(super) const fn flag(&self, flag: u16) -> bool {
         self.sr & flag != 0
     }
 
-    const fn set_flag(&mut self, flag: u16, on: bool) {
+    pub(super) const fn set_flag(&mut self, flag: u16, on: bool) {
         if on {
             self.sr |= flag;
         } else {
@@ -254,26 +261,26 @@ impl Cpu {
     }
 
     /// N and Z from a result.
-    const fn set_nz(&mut self, size: Size, value: u32) {
+    pub(super) const fn set_nz(&mut self, size: Size, value: u32) {
         self.set_flag(sr::N, value & size.msb() != 0);
         self.set_flag(sr::Z, value & size.mask() == 0);
     }
 
     /// The codes of MOVE, AND, OR, EOR, NOT, TST and the like (PRM Table
     /// 3-18): N and Z from the result, V and C cleared, X not affected.
-    const fn set_logic_flags(&mut self, size: Size, value: u32) {
+    pub(super) const fn set_logic_flags(&mut self, size: Size, value: u32) {
         self.set_nz(size, value);
         self.set_flag(sr::V | sr::C, false);
     }
 
     /// The codes of ADD, SUB and NEG: all five, X the same as C.
-    const fn set_arithmetic_flags(&mut self, size: Size, sum: Sum) {
+    pub(super) const fn set_arithmetic_flags(&mut self, size: Size, sum: Sum) {
         self.set_compare_flags(size, sum);
         self.set_flag(sr::X, sum.carry);
     }
 
     /// The codes of CMP: as for SUB, X not affected.
-    const fn set_compare_flags(&mut self, size: Size, sum: Sum) {
+    pub(super) const fn set_compare_flags(&mut self, size: Size, sum: Sum) {
         self.set_nz(size, sum.value);
         self.set_flag(sr::V, sum.overflow);
         self.set_flag(sr::C, sum.carry);
@@ -281,7 +288,7 @@ impl Cpu {
 
     /// The codes of ADDX, SUBX and NEGX: as for ADD and SUB, but "Z —
     /// Cleared if the result is nonzero; unchanged otherwise".
-    const fn set_extended_flags(&mut self, size: Size, sum: Sum) {
+    pub(super) const fn set_extended_flags(&mut self, size: Size, sum: Sum) {
         self.set_flag(sr::N, sum.value & size.msb() != 0);
         if sum.value != 0 {
             self.set_flag(sr::Z, false);
@@ -293,7 +300,7 @@ impl Cpu {
     /// The codes of ABCD, SBCD and NBCD: C and X from the decimal carry,
     /// "Z — Cleared if the result is nonzero; unchanged otherwise", N and V
     /// undefined (left unchanged).
-    const fn set_decimal_flags(&mut self, result: u8, carry: bool) {
+    pub(super) const fn set_decimal_flags(&mut self, result: u8, carry: bool) {
         if result != 0 {
             self.set_flag(sr::Z, false);
         }
@@ -328,7 +335,7 @@ impl Cpu {
     // ----- registers ----------------------------------------------------
 
     /// Register 0-7 is D0-D7, 8-15 is A0-A7 (the order of MOVEM).
-    const fn register(&self, index: u32) -> u32 {
+    pub(super) const fn register(&self, index: u32) -> u32 {
         if index < 8 {
             self.d[index as usize]
         } else {
@@ -336,7 +343,7 @@ impl Cpu {
         }
     }
 
-    const fn set_register(&mut self, index: u32, value: u32) {
+    pub(super) const fn set_register(&mut self, index: u32, value: u32) {
         if index < 8 {
             self.d[index as usize] = value;
         } else {
@@ -581,7 +588,7 @@ impl Cpu {
         }
     }
 
-    const fn set_shift_flags(&mut self, size: Size, shifted: &Shifted) {
+    pub(super) const fn set_shift_flags(&mut self, size: Size, shifted: &Shifted) {
         self.set_nz(size, shifted.value);
         self.set_flag(sr::V, shifted.overflow);
         self.set_flag(sr::C, shifted.carry);
@@ -1235,7 +1242,13 @@ impl Cpu {
     }
 
     /// `destination op source`, with the condition codes.
-    fn binary_result(&mut self, op: BinaryOp, size: Size, source: u32, destination: u32) -> u32 {
+    pub(super) fn binary_result(
+        &mut self,
+        op: BinaryOp,
+        size: Size,
+        source: u32,
+        destination: u32,
+    ) -> u32 {
         match op {
             BinaryOp::Or | BinaryOp::And | BinaryOp::Eor => {
                 let result = match op {

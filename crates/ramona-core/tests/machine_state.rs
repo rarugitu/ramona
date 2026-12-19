@@ -645,7 +645,7 @@ fn a_state_is_laid_out_as_described() {
         .map(|section| {
             // The table in the documentation of `state`, "Versions".
             let version = match &section.name {
-                b"BORD" | b"AGNS" | b"DENI" => 2,
+                b"CPU " | b"BORD" | b"AGNS" | b"DENI" => 2,
                 _ => 1,
             };
             assert_eq!(section.version, version);

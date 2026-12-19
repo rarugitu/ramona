@@ -7,7 +7,7 @@
 //! supervisor stack; (4) the new program counter is fetched from the vector
 //! and "the instruction at the address in the exception vector is fetched".
 
-use super::{Cpu, Fault, State, Step, WAITING_STEP_CLOCKS, sr, timing};
+use super::{Cpu, Fault, Model, State, Step, WAITING_STEP_CLOCKS, sr, timing};
 use crate::bus::{Bus, FunctionCode, InterruptAck};
 
 /// Vector numbers (UM Table 6-2, PRM Table B-1). The vector is at four times
@@ -23,6 +23,8 @@ pub(crate) mod vector {
     pub const TRACE: u8 = 9;
     pub const LINE_1010: u8 = 10;
     pub const LINE_1111: u8 = 11;
+    /// MC68EC020 only (UM20 Table 6-1).
+    pub const FORMAT_ERROR: u8 = 14;
     pub const SPURIOUS_INTERRUPT: u8 = 24;
     /// Level n uses autovector 24 + n: "the vector number used is $18 plus
     /// the interrupt level" (UM 5.1.4).
@@ -202,7 +204,12 @@ impl Cpu {
     ///
     /// A bus error or address error in this sequence halts the processor
     /// (UM 5.4.4).
+    ///
+    /// For the MC68EC020, see `ec020::exception`.
     pub fn reset<B: Bus + ?Sized>(&mut self, bus: &mut B) -> u32 {
+        if matches!(self.model, Model::Mc68ec020) {
+            return self.reset_ec020(bus);
+        }
         self.clocks = 0;
         self.enter_exception();
         self.sr |= sr::INTERRUPT_MASK;

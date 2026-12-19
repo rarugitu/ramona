@@ -180,6 +180,7 @@
 //!
 //! | Section | Version | What is new in it | What a machine from an older state gets |
 //! |---------|--------:|-------------------|------------------------------------------|
+//! | `CPU ` | 2 | the model of the processor, and the registers, the pipe and the instruction cache of the MC68EC020 if it is one | an MC68000 |
 //! | `BORD` | 2 | the right mouse button and the second fire button of each port, the setting of fast loading, the time until which the machine counts as loading | the right button as Paula's pin 9 shows it, the second button released, fast loading off, not loading until the next word from a disk |
 //! | `AGNS` | 2 | the registers of the programmable blanking and sync signals of the Enhanced Chip Set | 0 in them, the value before a program writes them |
 //! | `DENI` | 2 | for each sprite, the pixel that a sprite half a pixel late still has to show | none left over: version 1 had no such sprites |
@@ -283,7 +284,7 @@ pub(crate) mod tag {
     pub const CONFIG: Tag = version_1(b"CONF");
     pub const MEDIA: Tag = version_1(b"MDIA");
     pub const MACHINE: Tag = version_1(b"MACH");
-    pub const CPU: Tag = version_1(b"CPU ");
+    pub const CPU: Tag = version_2(b"CPU ");
     pub const BOARD: Tag = version_2(b"BORD");
     pub const CHIP_MEMORY: Tag = version_1(b"CHIP");
     pub const SLOW_MEMORY: Tag = version_1(b"SLOW");
