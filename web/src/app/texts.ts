@@ -134,6 +134,22 @@ export const texts = {
     inDrive: (drive: number): string => `In DF${drive} now`,
     play: 'Play',
     playNamed: (title: string): string => `Play ${title}`,
+    continue: 'Continue',
+    continueNamed: (title: string): string => `Continue ${title} where you left it`,
+    fromStart: 'Start from the beginning',
+    fromStartNamed: (title: string): string => `Start ${title} from the beginning`,
+    resumeFrom: (date: string): string => `Left on ${date}`,
+    states: (count: number): string => (count === 1 ? '1 save state' : `${count} save states`),
+    savesHeading: 'Saves',
+    savesFacts: (states: number, disks: number): string => {
+      const first = states === 0 ? 'No save state' : states === 1 ? '1 save state' : `${states} save states`;
+      const second = disks === 0 ? 'no disk the machine has written to' : disks === 1 ? '1 disk the machine has written to' : `${disks} disks the machine has written to`;
+      return `${first}, ${second}.`;
+    },
+    exportSaves: 'Export this game’s saves',
+    exportSavesNamed: (title: string): string => `Export the saves of ${title}`,
+    exportSavesHint:
+      'One file with this game’s save states and with what the machine wrote to its disks, to keep outside the browser. It holds no Kickstart and no disk image that you imported. "Import saves" on the Storage view reads it.',
     details: 'Details',
     detailsNamed: (title: string): string => `Details of ${title}`,
     playFailed: 'The game could not be started: its first disk did not go into the drive.',
@@ -193,10 +209,14 @@ export const texts = {
     removeNamed: (title: string): string => `Remove ${title}…`,
     removeConfirm: (title: string): string =>
       `Remove ${title} from the library? Its disk images are deleted from this browser, unless another game uses them. Your own files are not touched.`,
-    removeSaves: (disks: number): string =>
-      `Also delete what the machine wrote to ${disks === 1 ? 'its disk' : `its disks (${disks} have changes)`}`,
+    removeSaves: (disks: number, states: number): string => {
+      const parts = [];
+      if (states > 0) parts.push(states === 1 ? 'its save state' : `its ${states} save states`);
+      if (disks > 0) parts.push(`what the machine wrote to ${disks === 1 ? 'its disk' : `its disks (${disks} have changes)`}`);
+      return `Also delete ${parts.join(' and ')}`;
+    },
     removeSavesHint:
-      'If you leave this off, the changes stay in this browser and return to the disk when you import the same disk image again.',
+      'If you leave this off, they stay in this browser and return to the game when you import the same disk image again.',
     removeYes: 'Remove it',
     removeNo: 'Keep it',
     removed: (title: string): string => `${title} was removed.`,
@@ -226,7 +246,7 @@ export const texts = {
     keyboardHint:
       'Click the picture, or move to it with the Tab key: the keyboard then belongs to the machine, Tab included. Control+Alt+K gives it back to the page, and so does a click anywhere else. A click on the picture also hands the mouse to the machine; Esc takes it back.',
     shortcutsHint:
-      'More shortcuts while the machine has the keyboard: Control+Alt+P pauses and resumes, Control+Alt+D puts the next disk of the game into DF0, Control+Alt+F enters and leaves full screen (Esc leaves it as well), Control+Alt+J switches the joystick keys, Control+Alt+M mutes. On a Mac, Alt is the Option key.',
+      'More shortcuts while the machine has the keyboard: Control+Alt+S saves the machine as it is now (quick save), Control+Alt+R restores the quick save (quick load), Control+Alt+U undoes the last load, Control+Alt+P pauses and resumes, Control+Alt+D puts the next disk of the game into DF0, Control+Alt+F enters and leaves full screen (Esc leaves it as well), Control+Alt+J switches the joystick keys, Control+Alt+M mutes. On a Mac, Alt is the Option key.',
     keyboardCaptured: 'The machine has the keyboard. Control+Alt+K gives it back to the page.',
     mouseCaptured: 'The machine has the keyboard and the mouse. Esc releases the mouse.',
     keyboardReleased: 'The page has the keyboard again.',
@@ -241,6 +261,7 @@ export const texts = {
       refused: (message: string): string => `The machine did not start. ${message}`,
       failed: (reason: string): string => `The machine could not be started: ${reason}`,
     },
+    continueAfterCrash: (title: string): string => `Continue ${title} from its resume point`,
     crashed: (reason: string): string =>
       `The emulation stopped because of an error in Ramona, and the machine is off. The drives are empty now. What the machine had written to its disks is stored, except for what it wrote in the last second before it stopped. You can start the machine again. If you report this, include the following: ${reason}`,
 
@@ -512,17 +533,74 @@ export const texts = {
     deleteRomsConfirm: 'Delete every stored ROM from this browser? Machines cannot start until you add a Kickstart again. Your own files are not touched.',
     deleteGames: 'Delete all games…',
     deleteGamesConfirm:
-      'Delete every game and every disk image from this browser? What games wrote to their disks is kept, and returns when the same disk images are imported again. Your own files are not touched.',
+      'Delete every game and every disk image from this browser? Save states and what games wrote to their disks are kept, and return when the same disk images are imported again. Your own files are not touched.',
     deleteChanges: 'Delete everything games wrote…',
     deleteChangesConfirm:
-      'Delete everything that machines wrote to disks? Every disk is the image you imported again, and saved positions on those disks are gone. Disks are taken out of the drives. This cannot be undone.',
+      'Delete everything that machines wrote to disks? Every disk is the image you imported again, and saved positions on those disks are gone. Disks are taken out of the drives. Save states are kept; one that was saved while a game was writing to its disk may not match the disk any more. This cannot be undone.',
     deleteYes: 'Delete',
     deleteNo: 'Keep',
     deletedRoms: 'All ROMs were deleted.',
     deletedGames: 'All games were deleted.',
     deletedChanges: 'Everything machines wrote to disks was deleted.',
-    exportNote:
-      'A file with everything games wrote, to keep outside the browser, is planned for a later version. Until then, a disk can be downloaded as an ADF file, one at a time, from the Library and the Machine view.',
+    statesHeading: 'Save states',
+    states: (slots: number, quick: number, resume: number, bytes: number, waiting: number, undoBytes: number): string => {
+      const count = slots + quick + resume;
+      if (count === 0 && undoBytes === 0) return 'No save state is stored.';
+      const kinds = [
+        slots === 1 ? '1 slot' : `${formatCount(slots)} slots`,
+        quick === 1 ? '1 quick save' : `${formatCount(quick)} quick saves`,
+        resume === 1 ? '1 resume point' : `${formatCount(resume)} resume points`,
+      ].join(', ');
+      const main = `${count === 1 ? '1 save state' : `${formatCount(count)} save states`} (${kinds}), ${formatBytes(bytes)} in all.`;
+      const waits = waiting === 0 ? '' : ` ${waiting === 1 ? '1 of them waits' : `${formatCount(waiting)} of them wait`} for a game that is not in the library.`;
+      const undo = undoBytes === 0 ? '' : ` The machine as it was before the last load is kept for "Undo load": ${formatBytes(undoBytes)}.`;
+      return `${main}${waits}${undo}`;
+    },
+    statesHint:
+      'A save state is the whole machine at one moment. Single states are deleted where they are listed: on the Machine view, while their game is on.',
+    deleteStates: 'Delete all save states…',
+    deleteStatesConfirm:
+      'Delete every save state from this browser: all slots, quick saves and resume points, of every game? What games wrote to their own disks is kept. This cannot be undone.',
+    deletedStates: 'All save states were deleted.',
+
+    savesHeading: 'Export and import of saves',
+    savesIntro:
+      'One file holds what cannot be had again from your own files: save states with their pictures and names, resume points, and what games wrote to their disks, save disks included. It holds no Kickstart and no disk image that you imported. Keep it outside the browser, or carry it to another device and import it there. Nothing leaves this device unless you export.',
+    exportSaves: 'Export saves',
+    exporting: 'Putting the file together…',
+    exported: (name: string, states: number, disks: number): string =>
+      `${name} was handed to the browser as a download: ${states === 1 ? '1 save state' : `${formatCount(states)} save states`} and what was written to ${disks === 1 ? '1 disk' : `${formatCount(disks)} disks`}.`,
+    exportNothing: 'There is nothing to export: no save state is stored, and no machine has written to a disk.',
+    exportFailed: (reason: string): string => `The file could not be made: ${reason}`,
+    importSaves: 'Import saves…',
+    importing: 'Reading the file…',
+    importFailed: (reason: string): string => `Nothing was imported. ${reason}`,
+    importReportHeading: 'Last import of saves',
+    importStates: (added: number, beside: number, identical: number, waiting: number, refused: number): string => {
+      const parts = [`${added === 1 ? '1 save state' : `${formatCount(added)} save states`} added`];
+      if (beside > 0) parts.push(`${formatCount(beside)} kept beside ${beside === 1 ? 'a state' : 'states'} that ${beside === 1 ? 'was' : 'were'} there, marked as imported`);
+      if (identical > 0) parts.push(`${formatCount(identical)} already here`);
+      if (waiting > 0) parts.push(`${formatCount(waiting)} waiting for ${waiting === 1 ? 'its' : 'their'} game`);
+      if (refused > 0) parts.push(`${formatCount(refused)} left out because ${refused === 1 ? 'it is' : 'they are'} damaged`);
+      return `${parts.join(', ')}.`;
+    },
+    importDisks: (added: number, beside: number, identical: number, waiting: number): string => {
+      const parts = [`What was written to ${added === 1 ? '1 disk' : `${formatCount(added)} disks`} added`];
+      if (beside > 0) parts.push(`${formatCount(beside)} kept as ${beside === 1 ? 'a disk' : 'disks'} of ${beside === 1 ? 'its' : 'their'} own beside what was there, marked as imported`);
+      if (identical > 0) parts.push(`${formatCount(identical)} already here`);
+      if (waiting > 0) parts.push(`${formatCount(waiting)} waiting for ${waiting === 1 ? 'its' : 'their'} game`);
+      return `${parts.join(', ')}.`;
+    },
+    importMissing: 'Games of the file that are not in the library. Their saves are kept and go to the game by themselves when you import its disk images:',
+    untitledGame: 'A game without a title',
+    waitingHeading: 'Saves that wait for their game',
+    waiting: (states: number, disks: number): string =>
+      `${states === 1 ? '1 save state' : `${formatCount(states)} save states`} and what was written to ${disks === 1 ? '1 disk' : `${formatCount(disks)} disks`} came from a file of saves and belong to games that are not in the library. They go to their game by themselves when you import its disk images on the Library view.`,
+    waitingGame: (title: string, items: number): string => `${title}: ${items === 1 ? '1 item' : `${formatCount(items)} items`}`,
+    deleteWaiting: 'Delete the waiting saves…',
+    deleteWaitingConfirm: 'Delete the saves that wait for their game? If you still have the file they came from, you can import it again later.',
+    deletedWaiting: 'The waiting saves were deleted.',
+    formatLink: 'How the file of saves is built',
   },
 
   help: {
@@ -547,8 +625,126 @@ export const texts = {
     diagnosticsLabel: 'Diagnostics text',
     copied: 'Copied to the clipboard.',
     copyFailed: 'The browser did not allow copying. Select the text below and copy it by hand.',
+    savesHeading: 'Saves: two kinds',
+    saves: [
+      'A game can save in two ways, and they are not the same thing.',
+      'Saves made inside the game are what the game itself writes to its disk: a saved position, a high score table, a save disk it asked for. On a real machine they would be on the floppy. Ramona stores what the machine writes beside the disk image you imported, and it comes back with the disk. These saves are the long-lived form of your progress: they do not depend on the version of Ramona, and a disk can be downloaded as an ADF file at any time.',
+      'A save state is a picture of the whole machine at one moment, made by Ramona and not by the game: memory, processor, chips and the disks in the drives. It works at any moment, also in games that cannot save, and brings you back to exactly that moment. Each game has a quick save, a resume point that Ramona writes when you leave the game, and slots that you name.',
+      'A save state is tied to the version of Ramona that made it. During the previews, before version 1.0, a save state may stop loading after an update of Ramona. Ramona then says so and does not load it; it never loads a state wrongly. So for progress that matters, save inside the game as well.',
+      'Loading a save state also puts the disks in the drives back to how they were at that moment. If the game has saved on its disk since then, Ramona tells you which disk would go back and asks first. "Undo load" brings back the machine and the disks as they were just before the last load.',
+      '"Export saves" on the Storage view writes both kinds into one file that you can keep outside the browser.',
+    ],
+    formatIntro: 'This is the description of the file that "Export saves" writes, for those who want to read such a file with other tools.',
     guideHeading: 'ROM guide',
     contents: 'On this page',
+  },
+
+  saves: {
+    heading: 'Save states',
+    quickLabel: 'Save states',
+    quickSave: 'Quick save',
+    quickLoad: 'Quick load',
+    undoLoad: 'Undo load',
+    ownerGame: (title: string): string => `Save states of ${title}.`,
+    ownerMachine:
+      'Save states of the machine without a game: no disk of a game from the library is in a drive. They are listed here whenever that is so.',
+    intro:
+      'A save state is the whole machine at this moment. Loading one brings that moment back, with the disks as they were then. A state names its Kickstart and its disks and does not hold them.',
+    saveNew: 'Save to a new slot',
+    none: 'Nothing is saved here yet.',
+    load: 'Load',
+    loadNamed: (name: string): string => `Load ${name}`,
+    overwrite: 'Save over it',
+    overwriteNamed: (name: string): string => `Save the machine as it is now over ${name}`,
+    overwriteConfirm: (name: string, time: string): string =>
+      `Save the machine as it is now over ${name}, saved ${time}? The state that is in the slot is replaced.`,
+    overwriteYes: 'Save over it',
+    overwriteNo: 'Keep it',
+    delete: 'Delete',
+    deleteNamed: (name: string): string => `Delete ${name}`,
+    deleteConfirm: (name: string, time: string): string => `Delete ${name}, saved ${time}? This cannot be undone.`,
+    deleteYes: 'Delete it',
+    deleteNo: 'Keep it',
+    deleted: (name: string): string => `${name} was deleted.`,
+    nameLabel: (name: string): string => `Name of ${name}`,
+    rename: 'Rename',
+    renamed: 'The name was changed.',
+    renameEmpty: 'A name cannot be empty.',
+    savedAt: (time: string): string => `Saved ${time}`,
+    imported: 'Imported from a file of saves.',
+    pictureOf: (name: string): string => `The picture of the machine when ${name} was saved`,
+    noPicture: 'No picture',
+    machineOffHint: 'Saving needs a machine that is on. A state of this list can be loaded while the machine is off: Ramona starts the machine it was saved on.',
+
+    kind: { quick: 'Quick save', resume: 'Resume point', slot: 'Unnamed slot' },
+    slotName: (number: number): string => `Slot ${number}`,
+    beforeLoad: 'The machine before the last load',
+    earlierQuick: 'Earlier quick save',
+    earlierResume: 'Earlier resume point',
+    importedMark: 'imported',
+    someKickstart: 'a Kickstart that is not stored any more',
+    unnamedDisk: (number: number): string => `Disk ${number}`,
+    fileName: (title: string | null, day: string): string => {
+      const name = title === null ? '' : `-${title.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`;
+      return `ramona-saves${name === '-' ? '' : name}-${day}.zip`;
+    },
+
+    noStorage: 'The browser’s storage is not open.',
+    lost: 'The emulation stopped before it answered.',
+    busy: 'Another save or load is under way. Try again in a moment.',
+    unknownDisk: (drive: number): string => `The disk in DF${drive} is not a disk of the library, so a state cannot name it.`,
+    fileTooLarge: 'The file is larger than a file of saves can be. It was not read.',
+    coreNotReady: 'The emulation core, which examines save states, is not loaded.',
+
+    notice: {
+      saving: 'Saving…',
+      loading: 'Loading…',
+      saved: (what: 'slot' | 'quick' | 'resume', name: string): string =>
+        what === 'quick' ? 'Quick save made.' : what === 'resume' ? 'Resume point written.' : `Saved to ${name}.`,
+      saveFailed: (reason: string): string => `The state was not saved: ${reason}`,
+      machineOff: 'The machine is off: there is nothing to save.',
+      noQuickSave: 'There is no quick save here yet. Control+Alt+S makes one.',
+      noUndo: 'There is no load to undo.',
+      full: (limit: number): string => `There are ${limit} slots already, and that is the most. Save over one, or delete one.`,
+      confirm: (name: string, disks: readonly string[]): string => {
+        const which = disks.length === 1 ? `the disk ${disks[0]}` : `the disks ${disks.join(', ')}`;
+        return `Loading ${name} rewinds ${which}: since this state was saved, the machine has written to ${disks.length === 1 ? 'it' : 'them'}, and what it wrote, saves made inside the game included, would be replaced by the disk as it was then. "Undo load" brings it back once. Load the state?`;
+      },
+      confirmShortcut: 'Control+Alt+R once more loads it.',
+      confirmYes: 'Load it',
+      confirmNo: 'Do not load',
+      loaded: (name: string): string => `${name} is loaded.`,
+      undone: 'The load was undone: the machine and its disks are as they were just before it.',
+      rewound: (name: string, tracks: number): string =>
+        `${name} is as it was at that moment: ${tracks === 1 ? '1 track' : `${tracks} tracks`} of what was stored for it changed.`,
+      canUndo: '"Undo load" (Control+Alt+U) brings back the machine and the disks as they were before.',
+      loadedNotStored: (name: string, reason: string): string =>
+        `${name} is loaded, but this browser could not store how its disks are now: ${reason} That is kept in memory and tried again when the machine writes to a disk. "Undo load" is not available for this load.`,
+      undoneOff: (disks: number): string =>
+        disks === 0
+          ? 'The load was undone: the machine is off again.'
+          : `The load was undone: the machine is off again, and ${disks === 1 ? 'its disk is' : 'its disks are'} as before the load.`,
+      notLoaded: 'Nothing was loaded: the machine and its disks are as they were.',
+      problem: {
+        romMissing: (name: string, rom: string): string =>
+          `${name} cannot be loaded: it was saved on ${rom}, and that Kickstart is not stored in this browser. Add the file again on the ROMs view, then load the state.`,
+        diskMissing: (name: string, disk: string, drive: number, game: string | null): string =>
+          `${name} cannot be loaded: it needs the disk ${disk} in DF${drive}${game === null ? '' : `, a disk of ${game}`}, and that disk image is not in the library. Import the same disk image again on the Library view, then load the state.`,
+        saveDiskMissing: (name: string, disk: string, drive: number): string =>
+          `${name} cannot be loaded: it needs the save disk ${disk} in DF${drive}, and that disk is not in the library any more. If you have a file of saves that holds it, import it on the Storage view, then load the state.`,
+        newer: (name: string): string =>
+          `${name} cannot be loaded: it was saved by a newer version of Ramona than this one. Update Ramona, then load it again.`,
+        older: (name: string): string =>
+          `${name} cannot be loaded: it was saved by another version of Ramona, in a form that this version does not read. During the previews this can happen after an update. Saves made inside the game, on its disk, are not affected.`,
+        damaged: (name: string): string =>
+          `${name} cannot be loaded: its data is damaged. Ramona checks a state completely before it loads any of it.`,
+        gone: (name: string): string => `${name} cannot be loaded: it is no longer in this browser’s storage.`,
+        failed: (name: string, reason: string): string => `${name} could not be loaded: ${reason}`,
+      },
+      goToRoms: 'Open the ROMs view',
+      goToLibrary: 'Open the Library view',
+      goToStorage: 'Open the Storage view',
+    },
   },
 
   errors: {

@@ -40,6 +40,16 @@
 //! The session never stores anything itself: where the changes are kept,
 //! and "restore original disk", are the shell's business.
 //!
+//! A disk that comes with stored changes is built as the core asks for it:
+//! the imported image first, then each stored track in its place
+//! (`Disk::from_adf_bytes` and `Disk::with_track`). The disk then knows
+//! which image it came from and which tracks differ from it, so a saved
+//! state holds those tracks only and names the image.
+//!
+//! # Saved states
+//!
+//! The state of the running machine as bytes, and back: see [`saved`].
+//!
 //! # The status block
 //!
 //! The shell wants the state of the lights after every field. A text would
@@ -74,12 +84,14 @@ use ramona_core::keyboard::{KEY_TABLE, raw_key_from_code};
 use ramona_core::machine::{
     BYTES_PER_PIXEL, FRAME_HEIGHT, FRAME_WIDTH, Joystick, Machine, MachineConfig, MachineError,
 };
-use ramona_disk::adf::{ADF_SIZE, Adf, TRACK_SIZE, TRACKS};
-use ramona_disk::mfm::MfmTrack;
+use ramona_disk::adf::{ADF_SIZE, TRACK_SIZE};
+use ramona_disk::mfm::{MfmTrack, encode_track};
 use ramona_disk::{FoundImage, Packing, SkipReason, UnsupportedFormat};
 
 use crate::changes::{self, TrackChange};
 use crate::json::JsonWriter;
+
+pub mod saved;
 
 /// How many drives a session has room for: DF0 to DF3.
 pub const DRIVE_SLOTS: usize = ramona_core::floppy::DRIVES;
@@ -324,6 +336,12 @@ pub struct Session {
     inspected: Vec<FoundImage>,
     /// Whether the last `run_frame` ended with a complete field.
     field_ended: bool,
+    /// The state of the last [`Session::save_state`], until the shell has
+    /// taken it.
+    saved: Vec<u8>,
+    /// The disk images the shell has offered for the next
+    /// [`Session::restore_state`], by drive.
+    offered: [Option<saved::OfferedDisk>; DRIVE_SLOTS],
 }
 
 impl Default for Session {
@@ -344,6 +362,8 @@ impl Session {
             changes: Vec::new(),
             inspected: Vec::new(),
             field_ended: false,
+            saved: Vec::new(),
+            offered: [const { None }; DRIVE_SLOTS],
         }
     }
 
@@ -738,12 +758,41 @@ impl Session {
     /// given. A standard track also goes into the image that the next
     /// export starts from.
     pub fn collect_changes(&mut self, drive: usize) -> usize {
+        self.gather(drive, false)
+    }
+
+    /// Like [`collect_changes`](Self::collect_changes), for every track of
+    /// the disk that differs from the image it was made from, whether it
+    /// was written lately or not: everything the shell has to have stored
+    /// for the disk to be this disk again. Nothing counts as written
+    /// afterwards.
+    ///
+    /// This is what the shell asks for after a state was loaded
+    /// ([`Session::restore_state`]): the tracks a state carries are the
+    /// truth for the disk from then on, and the shell brings what it has
+    /// stored in line with them.
+    pub fn collect_all_changes(&mut self, drive: usize) -> usize {
+        self.gather(drive, true)
+    }
+
+    /// Gathers tracks of the disk in drive `drive` as a block: those that
+    /// differ from its image if `all` is set, those written since the last
+    /// time otherwise.
+    fn gather(&mut self, drive: usize, all: bool) -> usize {
         self.changes = Vec::new();
         let Some(disk) = self.disk(drive) else {
             return 0;
         };
         let mut found = Vec::new();
-        for track in disk.dirty_tracks() {
+        for track in 0..ramona_disk::adf::TRACKS {
+            let wanted = if all {
+                disk.is_changed(track)
+            } else {
+                disk.is_dirty(track)
+            };
+            if !wanted {
+                continue;
+            }
             found.push(match disk.track_content(track) {
                 Some(TrackContent::Standard(data)) => TrackChange::Sectors {
                     track,
@@ -761,13 +810,17 @@ impl Session {
                 }
             });
         }
+        if let Some(disk) = self.disk_mut(drive) {
+            if all {
+                disk.mark_all_saved();
+            } else {
+                for change in &found {
+                    disk.mark_saved(change.track());
+                }
+            }
+        }
         if found.is_empty() {
             return 0;
-        }
-        if let Some(disk) = self.disk_mut(drive) {
-            for change in &found {
-                disk.mark_saved(change.track());
-            }
         }
         if let Some(Some(slot)) = self.slots.get_mut(drive) {
             slot.modified = true;
@@ -1099,37 +1152,39 @@ pub fn insert_json(outcome: &InsertOutcome) -> String {
 /// cells, and whether there were any changes. `None` if the image does not
 /// have the size of a standard image, if the block is malformed, or if the
 /// tracks do not make a disk.
+///
+/// The disk is made from the image as it was imported, and each stored
+/// track is then put in its place. So the disk knows its image
+/// (`Disk::image_id`) and which tracks differ from it
+/// (`Disk::changed_tracks`): a saved state holds those tracks and names the
+/// image, where a disk made of 160 loose tracks would be in the state as a
+/// whole.
 fn changed_disk(image: &[u8], stored: &[u8]) -> Option<(Vec<u8>, Disk, BTreeSet<usize>, bool)> {
     let stored = changes::decode(stored)?;
+    let mut disk = Disk::from_adf_bytes(image)?;
     let mut image = image.to_vec();
-    let mut bit_cells: Vec<Option<MfmTrack>> = vec![None; TRACKS];
+    let mut kept = BTreeSet::new();
     // Later records win, as they would if they had been written in turn.
     for change in &stored {
         match change {
             TrackChange::Sectors { track, data } => {
+                let sectors: &[u8; TRACK_SIZE] = data.as_slice().try_into().ok()?;
                 let at = track * TRACK_SIZE;
                 image.get_mut(at..at + TRACK_SIZE)?.copy_from_slice(data);
-                *bit_cells.get_mut(*track)? = None;
+                let number = u8::try_from(*track).ok()?;
+                disk = disk
+                    .with_track(*track, encode_track(sectors, number))
+                    .ok()?;
+                kept.remove(track);
             }
             TrackChange::BitCells { track, bits, bytes } => {
-                *bit_cells.get_mut(*track)? = Some(MfmTrack::new(bytes.clone(), *bits)?);
+                disk = disk
+                    .with_track(*track, MfmTrack::new(bytes.clone(), *bits)?)
+                    .ok()?;
+                kept.insert(*track);
             }
         }
     }
-    let adf = Adf::new(&image)?;
-    let mut kept = BTreeSet::new();
-    let tracks = bit_cells
-        .into_iter()
-        .enumerate()
-        .map(|(track, cells)| match cells {
-            Some(cells) => {
-                kept.insert(track);
-                Some(cells)
-            }
-            None => adf.mfm_track(track),
-        })
-        .collect::<Option<Vec<MfmTrack>>>()?;
-    let disk = Disk::from_tracks(tracks).ok()?;
     Some((image, disk, kept, !stored.is_empty()))
 }
 

@@ -1,8 +1,9 @@
 // The one database in which Ramona keeps what belongs to the user: ROMs,
-// games with their disks, what machines wrote to those disks, and small
-// settings (IndexedDB; constraint A6 in PRD section 9).
+// games with their disks, what machines wrote to those disks, saved states
+// of machines, and small settings (IndexedDB; constraint A6 in PRD
+// section 9).
 //
-// Layout of the database `ramona`, version 2:
+// Layout of the database `ramona`, version 3:
 //
 // | Store | Key | Holds | Since |
 // |---|---|---|---|
@@ -14,8 +15,14 @@
 // | `games` | `id` | one record per library entry, with its list of disks | 2 |
 // | `disk-changes` | `[disk id, track]` | one changed track of one disk of one game | 2 |
 // | `disk-changes-meta` | `diskId` | how much is stored for that disk | 2 |
+// | `states` | `id` | one record per saved state: slot, quick save or resume point | 3 |
+// | `state-data` | the state's `id` | the bytes of each saved state | 3 |
+// | `state-pictures` | the state's `id` | the small picture of each saved state, a PNG file | 3 |
+// | `load-undo` | `last` | the machine and the disks as they were before the last load of a state | 3 |
+// | `waiting-saves` | `id` | imported saves whose game is not in the library | 3 |
 //
-// `rom-store.ts` and `library-store.ts` describe the records. Bytes are
+// `rom-store.ts`, `library-store.ts` and `saves-store.ts` describe the
+// records. Bytes are
 // kept apart from what describes them, so that listing never loads them.
 //
 // A newer version of Ramona adds its step to `upgrade` and leaves existing
@@ -24,7 +31,7 @@
 // version it had.
 
 export const DATABASE_NAME = 'ramona';
-export const DATABASE_VERSION = 2;
+export const DATABASE_VERSION = 3;
 
 export const STORES = {
   romMeta: 'rom-meta',
@@ -35,6 +42,11 @@ export const STORES = {
   games: 'games',
   changes: 'disk-changes',
   changesMeta: 'disk-changes-meta',
+  states: 'states',
+  stateData: 'state-data',
+  statePictures: 'state-pictures',
+  loadUndo: 'load-undo',
+  waitingSaves: 'waiting-saves',
 } as const;
 
 /** Brings a database from `oldVersion` to {@link DATABASE_VERSION}. Each step only adds. */
@@ -51,6 +63,13 @@ export function upgrade(database: IDBDatabase, oldVersion: number): void {
     if (!has(STORES.games)) database.createObjectStore(STORES.games, { keyPath: 'id' });
     if (!has(STORES.changes)) database.createObjectStore(STORES.changes);
     if (!has(STORES.changesMeta)) database.createObjectStore(STORES.changesMeta, { keyPath: 'diskId' });
+  }
+  if (oldVersion < 3) {
+    if (!has(STORES.states)) database.createObjectStore(STORES.states, { keyPath: 'id' });
+    if (!has(STORES.stateData)) database.createObjectStore(STORES.stateData);
+    if (!has(STORES.statePictures)) database.createObjectStore(STORES.statePictures);
+    if (!has(STORES.loadUndo)) database.createObjectStore(STORES.loadUndo);
+    if (!has(STORES.waitingSaves)) database.createObjectStore(STORES.waitingSaves, { keyPath: 'id' });
   }
 }
 

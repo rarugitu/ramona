@@ -914,8 +914,22 @@ test('storage made by the version before the library is kept: its ROMs are there
       }),
   );
   expect(kept).toEqual({
-    version: 2,
-    stores: ['disk-changes', 'disk-changes-meta', 'disk-data', 'disk-meta', 'games', 'rom-data', 'rom-meta', 'settings'],
+    version: 3,
+    stores: [
+      'disk-changes',
+      'disk-changes-meta',
+      'disk-data',
+      'disk-meta',
+      'games',
+      'load-undo',
+      'rom-data',
+      'rom-meta',
+      'settings',
+      'state-data',
+      'state-pictures',
+      'states',
+      'waiting-saves',
+    ],
     setting: 'kept',
   });
   expect(errors).toEqual([]);

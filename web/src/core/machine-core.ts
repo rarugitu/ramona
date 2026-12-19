@@ -27,6 +27,7 @@ import {
   type InsertReport,
   type StartResult,
 } from './machine-json.ts';
+import { parseRestore, parseSave, type RestoreAnswer, type SaveAnswer } from './state-json.ts';
 
 interface MachineExports extends CoreExports {
   ramona_machine_start(
@@ -75,6 +76,30 @@ interface MachineExports extends CoreExports {
   ): bigint;
   ramona_disk_changes(drive: number): bigint;
   ramona_disk_changes_release(): void;
+  ramona_disk_all_changes(drive: number): bigint;
+  ramona_state_save(): bigint;
+  ramona_state_data(): bigint;
+  ramona_state_release(): void;
+  ramona_state_offer_disk(
+    drive: number,
+    namePtr: number,
+    nameLen: number,
+    imagePtr: number,
+    imageLen: number,
+    writeProtected: number,
+  ): number;
+  ramona_state_load(statePtr: number, stateLen: number, romPtr: number, romLen: number, audioRate: number): bigint;
+}
+
+/** The original image of a disk that a saved state names, for a load. */
+export interface OfferedDisk {
+  drive: number;
+  /** The name the drive shows afterwards. */
+  name: string;
+  /** The plain image as it was imported. */
+  image: Uint8Array;
+  /** Where the write-protect tab is to be after the load. */
+  writeProtected: boolean;
 }
 
 export const MACHINE_FUNCTIONS = [
@@ -102,6 +127,12 @@ export const MACHINE_FUNCTIONS = [
   'ramona_disk_insert_image',
   'ramona_disk_changes',
   'ramona_disk_changes_release',
+  'ramona_disk_all_changes',
+  'ramona_state_save',
+  'ramona_state_data',
+  'ramona_state_release',
+  'ramona_state_offer_disk',
+  'ramona_state_load',
 ] as const;
 
 /** A buffer in the core's memory that this side filled and has to give back. */
@@ -339,6 +370,85 @@ export class MachineCore {
       const block = new Uint8Array(exports.memory.buffer, ptr, len).slice();
       exports.ramona_disk_changes_release();
       return block;
+    });
+  }
+
+  /**
+   * Every track of the disk in a drive that differs from the image the disk
+   * was made from, written lately or not, as a block for `decodeChanges`;
+   * `null` if there are none or the drive is empty. This is what a disk
+   * holds after a state was loaded: whoever calls this brings what is
+   * stored for the disk in line with it. Nothing counts as written
+   * afterwards. The bytes are a copy that belongs to the caller.
+   */
+  collectAllChanges(drive: number): Uint8Array<ArrayBuffer> | null {
+    return this.#run((exports) => {
+      const { ptr, len } = unpack(exports.ramona_disk_all_changes(drive));
+      if (len === 0) return null;
+      const block = new Uint8Array(exports.memory.buffer, ptr, len).slice();
+      exports.ramona_disk_changes_release();
+      return block;
+    });
+  }
+
+  /**
+   * The complete state of the running machine (requirement SAVE-1), with
+   * what it is of and which files it needs: the ROM and the disk images are
+   * named in it, not contained. The bytes are a copy that belongs to the
+   * caller. Fails with `no-machine` while the machine is off.
+   */
+  saveState(): { answer: SaveAnswer; data: Uint8Array<ArrayBuffer> | null } {
+    return this.#run((exports) => {
+      const answer = parseSave(takeText(exports, exports.ramona_state_save()));
+      if (!answer.ok) return { answer, data: null };
+      const { ptr, len } = unpack(exports.ramona_state_data());
+      const data = new Uint8Array(exports.memory.buffer, ptr, len).slice();
+      exports.ramona_state_release();
+      return { answer, data };
+    });
+  }
+
+  /**
+   * Loads a saved state. `disks` holds, for every disk the state names, the
+   * image it was made from, as it was imported.
+   *
+   * Without a ROM the state goes into the machine that is on, which has to
+   * be the state's machine on the state's ROM. With a ROM, a machine of the
+   * state's configuration is built on it, with `audioRate` samples per
+   * second, and takes the place of the one that is on.
+   *
+   * All or nothing: after a failure the machine and its disks are as they
+   * were, and the answer says what was wrong.
+   */
+  loadState(state: Uint8Array, rom: Uint8Array | null, audioRate: number, disks: readonly OfferedDisk[]): RestoreAnswer {
+    return this.#run((exports) => {
+      const lent: Lent[] = [];
+      const lend = (bytes: Uint8Array): Lent => {
+        const buffer = this.#lend(exports, bytes);
+        lent.push(buffer);
+        return buffer;
+      };
+      try {
+        for (const disk of disks) {
+          const before = lent.length;
+          const name = lend(new TextEncoder().encode(disk.name));
+          const image = lend(disk.image);
+          exports.ramona_state_offer_disk(disk.drive, name.ptr, name.len, image.ptr, image.len, disk.writeProtected ? 1 : 0);
+          for (const buffer of lent.splice(before)) exports.ramona_free(buffer.ptr, buffer.len);
+        }
+        const bytes = lend(state);
+        const image = rom === null || rom.length === 0 ? { ptr: 0, len: 0 } : lend(rom);
+        return parseRestore(takeText(exports, exports.ramona_state_load(bytes.ptr, bytes.len, image.ptr, image.len, audioRate)));
+      } finally {
+        // Not after the core has stopped: its memory is of no more use then.
+        for (const buffer of lent) {
+          try {
+            exports.ramona_free(buffer.ptr, buffer.len);
+          } catch {
+            break;
+          }
+        }
+      }
     });
   }
 

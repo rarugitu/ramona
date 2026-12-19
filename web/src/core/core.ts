@@ -19,6 +19,7 @@ export interface CoreExports {
   ramona_disk_inspect(namePtr: number, nameLen: number, dataPtr: number, dataLen: number): bigint;
   ramona_disk_inspect_image(index: number): bigint;
   ramona_disk_inspect_release(): void;
+  ramona_state_inspect(ptr: number, len: number): bigint;
 }
 
 export const CORE_FUNCTIONS = [
@@ -34,6 +35,7 @@ export const CORE_FUNCTIONS = [
   'ramona_disk_inspect',
   'ramona_disk_inspect_image',
   'ramona_disk_inspect_release',
+  'ramona_state_inspect',
 ] as const;
 
 /** What went wrong: the module is not a core, or it stopped while working. */
@@ -219,6 +221,24 @@ export class Core {
       }
       exports.ramona_disk_inspect_release();
       return { json, images };
+    });
+  }
+
+  /**
+   * Says what a saved state is of and which ROM and disk images it needs,
+   * without loading it and without a machine. The answer is a JSON document
+   * for `parseStateInfo`.
+   */
+  inspectState(state: Uint8Array): Promise<string> {
+    return this.#run((exports) => {
+      const ptr = exports.ramona_alloc(state.length);
+      if (ptr === 0) {
+        throw new CoreError('out-of-memory', 'The core has no memory left for this state.');
+      }
+      new Uint8Array(exports.memory.buffer, ptr, state.length).set(state);
+      const packed = exports.ramona_state_inspect(ptr, state.length);
+      exports.ramona_free(ptr, state.length);
+      return takeText(exports, packed);
     });
   }
 

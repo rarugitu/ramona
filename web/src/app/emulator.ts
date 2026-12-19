@@ -6,6 +6,9 @@
 // core stops, the worker is of no more use; it is ended, the views say what
 // happened, and the next start makes a new one. The drives are empty then.
 //
+// Saved states pass through here as bytes as well: `saves.ts` decides what
+// is saved and loaded, and stores it.
+//
 // Disks come from the game library (`library.ts`), which also stores what
 // the machine writes to them: this file only carries the bytes. The worker
 // hands written tracks over early and often (see `../emu/protocol.ts`), so
@@ -24,7 +27,8 @@ import {
   type MachineStatus,
 } from '../core/machine-json.ts';
 import type { SpeedSample } from '../emu/pacing.ts';
-import type { FromWorker, ToWorker } from '../emu/protocol.ts';
+import type { StateFailure } from '../core/state-json.ts';
+import type { FromWorker, LoadDisk, LoadedState, SavedState, ToWorker } from '../emu/protocol.ts';
 import { CORE_FILE, WORKER_FILE } from './build-info.ts';
 import { Observable } from './dom.ts';
 import { JOYSTICK_PORT, MOUSE_PORT } from './input-map.ts';
@@ -109,7 +113,12 @@ let nextRequest = 1;
 const insertWaiters = new Map<number, (report: InsertReport | null) => void>();
 const exportWaiters = new Map<number, (result: ExportedDisk | null) => void>();
 const flushWaiters = new Map<number, () => void>();
+const saveWaiters = new Map<number, (answer: SaveOutcome | null) => void>();
+const loadWaiters = new Map<number, { request: LoadRequest; resolve: (answer: LoadOutcome | null) => void }>();
 let stopWaiters: (() => void)[] = [];
+let beforeStop: (() => Promise<void>) | null = null;
+/** The checksum under which the ROM of the machine that is on is stored, or `null`. */
+let runningRom: string | null = null;
 let changeSink: ((token: number, block: Uint8Array<ArrayBuffer>) => void) | null = null;
 let unstoredCheck: (() => boolean) | null = null;
 let nextToken = 1;
@@ -117,6 +126,43 @@ let nextToken = 1;
 export interface ExportedDisk {
   report: ExportReport;
   data: ArrayBuffer;
+}
+
+/** The answer to a save: the state, or why there is none. */
+export type SaveOutcome = { ok: true; saved: SavedState } | { ok: false; failure: StateFailure };
+
+/** The answer to a load: what it did, or why nothing was loaded. */
+export type LoadOutcome = { ok: true; loaded: LoadedState } | { ok: false; failure: StateFailure };
+
+/** A disk of the library for a load: its image as it was imported. */
+export interface LoadRequestDisk {
+  drive: number;
+  disk: SlotDisk;
+  name: string;
+  image: Uint8Array<ArrayBuffer>;
+  writeProtected: boolean;
+}
+
+/** What a load needs. */
+export interface LoadRequest {
+  /** The state. The buffer is handed to the worker and is of no use to the caller afterwards. */
+  state: Uint8Array<ArrayBuffer>;
+  /** The ROM the state was saved on, if it is stored: a machine is built on it if the one that is on is another one, or none is. */
+  rom: Uint8Array | null;
+  /** The checksum under which that ROM is stored. */
+  romSha1: string;
+  /** The image of every disk the state names. */
+  disks: LoadRequestDisk[];
+  /** Keep the machine as it was just before the load, for "Undo load". */
+  keep: boolean;
+  /** The keys that were down in the machine when the state was saved. */
+  keys: readonly number[];
+  /**
+   * Called the moment the answer of a successful load arrives, before any
+   * later message of the worker is looked at: what it queues up comes
+   * before what the machine writes after the load.
+   */
+  onLoaded: (loaded: LoadedState) => void;
 }
 
 function patch(change: Partial<MachineState>): void {
@@ -154,11 +200,16 @@ function lost(reason: string): void {
   for (const waiter of insertWaiters.values()) waiter(null);
   for (const waiter of exportWaiters.values()) waiter(null);
   for (const waiter of flushWaiters.values()) waiter();
+  for (const waiter of saveWaiters.values()) waiter(null);
+  for (const waiter of loadWaiters.values()) waiter.resolve(null);
   for (const waiter of stopWaiters) waiter();
   insertWaiters.clear();
   exportWaiters.clear();
   flushWaiters.clear();
+  saveWaiters.clear();
+  loadWaiters.clear();
   stopWaiters = [];
+  runningRom = null;
   lastStatus.fill(0);
   machineStatus.set(null);
   speedState.set(null);
@@ -199,6 +250,7 @@ function receive(message: FromWorker): void {
     case 'stopped':
       takeStatus(message.status, 0, true);
       speedState.set(null);
+      runningRom = null;
       patch({ phase: 'off', pausedBy: null, facts: null });
       for (const waiter of stopWaiters) waiter();
       stopWaiters = [];
@@ -223,6 +275,50 @@ function receive(message: FromWorker): void {
       );
       exportWaiters.delete(message.id);
       return;
+    case 'state-saved':
+      takeStatus(message.status, 0, true);
+      saveWaiters.get(message.id)?.(
+        message.saved !== null
+          ? { ok: true, saved: message.saved }
+          : message.failure !== null
+            ? { ok: false, failure: message.failure }
+            : null,
+      );
+      saveWaiters.delete(message.id);
+      return;
+    case 'state-loaded': {
+      const waiter = loadWaiters.get(message.id);
+      loadWaiters.delete(message.id);
+      takeStatus(message.status, 0, true);
+      if (message.loaded === null) {
+        // Nothing was loaded: a machine that was on goes on, and one that was to be built is not there.
+        if (machineState.get().phase === 'starting') patch({ phase: 'off', pausedBy: null, facts: null });
+        waiter?.resolve(message.failure === null ? null : { ok: false, failure: message.failure });
+        return;
+      }
+      const loaded = message.loaded;
+      const given = waiter?.request.disks ?? [];
+      // The drives hold what the state says, all of them.
+      driveSlots.set(
+        driveSlots.get().map((_, drive) => {
+          const disk = loaded.disks[drive] ?? null;
+          const from = given.find((candidate) => candidate.drive === drive);
+          return disk === null || from === undefined ? EMPTY_SLOT : { ...EMPTY_SLOT, name: disk.name, disk: from.disk };
+        }),
+      );
+      const before = machineState.get();
+      if (loaded.built) {
+        runningRom = waiter?.request.romSha1 ?? null;
+        speedState.set(null);
+        log('info', `Machine ${loaded.facts.preset} built for a saved state: sound at ${loaded.facts.audioRate} Hz, ${loaded.facts.drives} drives.`);
+        patch({ phase: 'running', pausedBy: null, facts: loaded.facts, problem: null, crash: null });
+      } else {
+        patch({ phase: before.phase === 'paused' ? 'paused' : 'running', facts: loaded.facts, problem: null });
+      }
+      waiter?.request.onLoaded(loaded);
+      waiter?.resolve({ ok: true, loaded });
+      return;
+    }
     case 'crashed':
       lost(message.reason);
       return;
@@ -306,6 +402,7 @@ export async function startMachine(preset: string, romSha1: string, drives: numb
     const audio = await connectSound();
     const image = rom.slice().buffer;
     const message: ToWorker = { type: 'start', preset, rom: image, audioRate: soundSampleRate(), drives, audio };
+    runningRom = romSha1;
     ready.postMessage(message, audio === null ? [image] : [image, audio]);
   } catch (error) {
     const reason = describeError(error);
@@ -346,19 +443,100 @@ export function powerCycleMachine(): void {
 
 /** Turns the machine off. Disks stay in their drives. */
 export function powerOffMachine(): void {
-  if (isOn()) send({ type: 'stop' });
+  void stopMachine();
+}
+
+/**
+ * What is done with the machine before it is switched off, while it still
+ * is what the user left: the resume point is written then (requirement
+ * SAVE-3). The hook must not fail and must not take long.
+ */
+export function setBeforeStop(hook: (() => Promise<void>) | null): void {
+  beforeStop = hook;
 }
 
 /**
  * Turns the machine off and waits until it is: what it wrote to its disks
  * has been handed over by then. Resolves at once if it is off already.
  */
-export function stopMachine(): Promise<void> {
-  if (!isOn()) return Promise.resolve();
-  return new Promise((resolve) => {
+export async function stopMachine(): Promise<void> {
+  if (!isOn()) return;
+  if (beforeStop !== null) {
+    try {
+      await beforeStop();
+    } catch (error) {
+      log('error', `What was to be done before the machine goes off failed: ${describeError(error)}`);
+    }
+    // Lost or switched off meanwhile.
+    if (!isOn()) return;
+  }
+  await new Promise<void>((resolve) => {
     stopWaiters.push(resolve);
-    send({ type: 'stop' });
+    if (!send({ type: 'stop' })) resolve();
   });
+}
+
+/** The checksum under which the ROM of the machine that is on is stored, or `null`. */
+export function machineRom(): string | null {
+  return isOn() ? runningRom : null;
+}
+
+/**
+ * The complete state of the machine as it is now (requirement SAVE-1), with
+ * the picture of this moment if asked. What the machine wrote to its disks
+ * is handed over first, so the library holds it when the answer arrives.
+ * `null`: there is no worker, or it was lost.
+ */
+export function saveMachineState(picture: boolean): Promise<SaveOutcome | null> {
+  if (worker === null) return Promise.resolve(null);
+  const id = nextRequest++;
+  return new Promise((resolve) => {
+    saveWaiters.set(id, resolve);
+    send({ type: 'save-state', id, picture });
+  });
+}
+
+/**
+ * Loads a saved state: into the machine that is on if it is the state's
+ * machine, into a machine built for it otherwise. All or nothing: after a
+ * failure the machine and the drives are as they were. Call this from a
+ * click or a key press when the machine is off, so that sound may start.
+ * `null`: the worker was lost.
+ */
+export async function loadMachineState(request: LoadRequest): Promise<LoadOutcome | null> {
+  const wasOff = machineState.get().phase === 'off';
+  if (machineState.get().phase === 'starting') return null;
+  if (wasOff) {
+    machineState.set({ ...OFF, phase: 'starting' });
+    prepareSound();
+  }
+  try {
+    const ready = await ensureWorker();
+    const audio = wasOff ? await connectSound() : null;
+    const id = nextRequest++;
+    const answer = new Promise<LoadOutcome | null>((resolve) => loadWaiters.set(id, { request, resolve }));
+    const rom = request.rom === null ? null : request.rom.slice().buffer;
+    const disks: LoadDisk[] = request.disks.map((disk) => ({
+      drive: disk.drive,
+      token: disk.disk.token,
+      name: disk.name,
+      image: disk.image.buffer,
+      writeProtected: disk.writeProtected,
+    }));
+    const message: ToWorker = { type: 'load-state', id, state: request.state.buffer, rom, audioRate: soundSampleRate(), audio, disks, keep: request.keep, keys: [...request.keys] };
+    const transfer: Transferable[] = [request.state.buffer, ...disks.map((disk) => disk.image)];
+    if (rom !== null) transfer.push(rom);
+    if (audio !== null) transfer.push(audio);
+    ready.postMessage(message, transfer);
+    const outcome = await answer;
+    if (outcome === null && machineState.get().phase === 'starting') patch({ phase: 'off' });
+    return outcome;
+  } catch (error) {
+    const reason = describeError(error);
+    log('error', `A state could not be loaded: ${reason}`);
+    if (machineState.get().phase === 'starting') patch({ phase: 'off', problem: { kind: 'failed', reason } });
+    return null;
+  }
 }
 
 export function sendKey(raw: number, down: boolean): void {

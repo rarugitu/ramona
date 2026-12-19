@@ -29,6 +29,7 @@ test('the core module imports nothing and exports the documented interface', () 
     .sort();
   assert.deepEqual(exports, [
     'function ramona_alloc',
+    'function ramona_disk_all_changes',
     'function ramona_disk_changes',
     'function ramona_disk_changes_release',
     'function ramona_disk_eject',
@@ -62,6 +63,12 @@ test('the core module imports nothing and exports the documented interface', () 
     'function ramona_machine_status',
     'function ramona_machine_stop',
     'function ramona_machines',
+    'function ramona_state_data',
+    'function ramona_state_inspect',
+    'function ramona_state_load',
+    'function ramona_state_offer_disk',
+    'function ramona_state_release',
+    'function ramona_state_save',
     'function ramona_version',
     'memory memory',
   ]);

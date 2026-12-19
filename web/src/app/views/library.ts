@@ -48,6 +48,7 @@ import {
 } from '../library-model.ts';
 import type { ChangeSummary } from '../library-store.ts';
 import { MAX_IMPORT_FILES } from '../rom-import.ts';
+import { continueGame, exportSaves, stateRecords } from '../saves.ts';
 import { coreState, startCore, storeProblem } from '../state.ts';
 import { texts } from '../texts.ts';
 import { checkbox, currentStatuses, download, machineSummaryList, section, viewFrame, viewLink, watchMachines, type View } from './common.ts';
@@ -206,6 +207,8 @@ interface Surroundings {
   drives: ReadonlyMap<string, number>;
   /** By the checksum of an image: the volume name on it, if it has one. */
   volumes: ReadonlyMap<string, string>;
+  /** By the identity of a game: how many save states it has, and when its resume point was written, if it has one. */
+  states: ReadonlyMap<string, { count: number; resume: string | null }>;
   /** The titles of the other games, for merging. */
   others: { id: string; title: string }[];
   machines: { id: string; name: string; available: boolean }[];
@@ -473,7 +476,9 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
 
   // Removing (requirement LIB-10).
   const withChanges = game.disks.filter((disk) => around.changes.has(disk.id)).length;
-  const savesToo = checkbox(t.removeSaves(withChanges), () => undefined);
+  const withStates = around.states.get(game.id)?.count ?? 0;
+  const anySaves = withChanges > 0 || withStates > 0;
+  const savesToo = checkbox(t.removeSaves(withChanges, withStates), () => undefined);
   keyed(savesToo.input, `${key}:remove-saves`);
   const remove = keyed(
     button(
@@ -494,8 +499,8 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
           'div',
           { class: 'problem', role: 'alert' },
           h('p', {}, t.removeConfirm(game.title)),
-          withChanges > 0 ? savesToo.row : null,
-          withChanges > 0 ? h('p', { class: 'hint' }, t.removeSavesHint) : null,
+          anySaves ? savesToo.row : null,
+          anySaves ? h('p', { class: 'hint' }, t.removeSavesHint) : null,
           h(
             'p',
             { class: 'buttons' },
@@ -531,6 +536,24 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
 
   const blank = keyed(button(t.addBlank, () => void addBlankDisk(game.id), { class: 'secondary' }), `${key}:blank`);
 
+  // The file of this game's saves (requirement DATA-4).
+  const exportButton = keyed(
+    button(
+      t.exportSaves,
+      () => {
+        void exportSaves(game.id).then((file) => {
+          if (file.ok) {
+            download(file.name, file.data);
+            say(texts.storage.exported(file.name, file.states, file.disks));
+          } else say(file.reason === 'nothing' ? texts.storage.exportNothing : texts.storage.exportFailed(file.message));
+        });
+      },
+      { class: 'secondary', 'aria-label': t.exportSavesNamed(game.title) },
+    ),
+    `${key}:export`,
+  );
+  exportButton.disabled = !anySaves && !game.disks.some((disk) => disk.blank === true);
+
   return h(
     'div',
     { class: 'game-details' },
@@ -550,6 +573,10 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
     h('ol', { class: 'game-disks' }, ...game.disks.map((disk, index) => diskItem(game, disk, index, around))),
     h('p', { class: 'buttons' }, blank),
     h('p', { class: 'hint' }, t.addBlankHint),
+    h('h4', {}, t.savesHeading),
+    h('p', { class: 'game-saves' }, t.savesFacts(withStates, withChanges)),
+    h('p', { class: 'buttons' }, exportButton),
+    h('p', { class: 'hint' }, t.exportSavesHint),
     around.others.length === 0 ? null : h('p', { class: 'field' }, h('label', { for: mergeId }, t.mergeLabel), target, merge),
     h('p', { class: 'buttons' }, remove),
     removeConfirm,
@@ -563,18 +590,20 @@ function card(game: StoredGame, around: Surroundings): HTMLElement {
   const machine = around.machines.find((entry) => entry.id === game.machine);
   const inDrive = game.disks.map((disk) => around.drives.get(disk.id)).find((drive) => drive !== undefined);
 
-  const play = keyed(
-    button(
-      t.play,
-      () => {
-        void playGame(game.id).then((outcome) => {
-          if (outcome === 'failed') say(t.playFailed);
-        });
-      },
-      { 'aria-label': t.playNamed(game.title) },
-    ),
-    `${game.id}:play`,
-  );
+  const saved = around.states.get(game.id);
+  const resume = saved?.resume ?? null;
+  const fromStart = (): void => {
+    void playGame(game.id).then((outcome) => {
+      if (outcome === 'failed') say(t.playFailed);
+    });
+  };
+  // Requirement SAVE-3: a game that was left offers both ways back in.
+  const play =
+    resume === null
+      ? keyed(button(t.play, fromStart, { 'aria-label': t.playNamed(game.title) }), `${game.id}:play`)
+      : keyed(button(t.continue, () => void continueGame(game.id), { 'aria-label': t.continueNamed(game.title) }), `${game.id}:play`);
+  const start =
+    resume === null ? null : keyed(button(t.fromStart, fromStart, { class: 'secondary', 'aria-label': t.fromStartNamed(game.title) }), `${game.id}:start`);
   const toggle = keyed(
     button(
       t.details,
@@ -603,15 +632,18 @@ function card(game: StoredGame, around: Surroundings): HTMLElement {
         machine?.name ?? game.machine,
         game.lastPlayedAt === null ? t.neverPlayed : t.lastPlayed(date(game.lastPlayedAt)),
         inDrive === undefined ? null : t.inDrive(inDrive),
+        saved === undefined ? null : t.states(saved.count),
+        resume === null ? null : t.resumeFrom(date(resume)),
       ]
         .filter((fact) => fact !== null)
         .join(' · '),
     ),
-    h('p', { class: 'buttons' }, play, toggle),
+    h('p', { class: 'buttons' }, play, start, toggle),
     open ? details(game, around) : null,
   );
   element.dataset['game'] = game.title;
   element.dataset['open'] = String(open);
+  element.dataset['states'] = String(saved?.count ?? 0);
   return element;
 }
 
@@ -666,6 +698,14 @@ function gamesPanel(): HTMLElement {
 
     const volumes = new Map(storedDisks.get().flatMap((disk) => (disk.volume === null ? [] : [[disk.sha256, t.volume(disk.volume)] as const])));
 
+    const states = new Map<string, { count: number; resume: string | null }>();
+    for (const record of stateRecords.get()) {
+      const entry = states.get(record.owner) ?? { count: 0, resume: null };
+      entry.count += 1;
+      if (record.kind === 'resume') entry.resume = record.createdAt;
+      states.set(record.owner, entry);
+    }
+
     const active = document.activeElement;
     const before = active instanceof HTMLElement && panel.contains(active) ? active : null;
     const beforeKey = before?.dataset['key'] ?? null;
@@ -673,12 +713,13 @@ function gamesPanel(): HTMLElement {
 
     const elements = shown.map((game) => {
       const open = view.open === game.id;
-      const around: Surroundings = { changes, drives, volumes, machines, others: open ? titles.filter((other) => other.id !== game.id) : [] };
+      const around: Surroundings = { changes, drives, volumes, machines, states, others: open ? titles.filter((other) => other.id !== game.id) : [] };
       const signature = JSON.stringify([
         game,
         open,
         machines,
         game.disks.map((disk) => [changes.get(disk.id) ?? null, drives.get(disk.id) ?? null, volumes.get(disk.sha256) ?? null]),
+        states.get(game.id) ?? null,
         open ? [view.asking, view.note, around.others] : null,
       ]);
       const before = drawn.get(game.id);
@@ -735,6 +776,7 @@ function gamesPanel(): HTMLElement {
   games.watch(() => redraw());
   libraryReady.watch(() => redraw());
   changeSets.watch(() => redraw());
+  stateRecords.watch(() => redraw());
   driveSlots.watch(() => redraw());
   storedDisks.watch(() => redraw());
   watchMachines(() => redraw());

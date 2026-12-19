@@ -10,6 +10,7 @@ import { formatLogEntry, recentLog } from './log.ts';
 import { describeOfflineState, offlineState, serviceWorkerSummary } from './offline.ts';
 import { describeLibrary } from './library.ts';
 import { playSettings, settingsAreKept, storedSettingsStatus } from './play-settings.ts';
+import { describeSaves } from './saves.ts';
 import { describeSound } from './sound.ts';
 import { allSettings, coreState, storedRoms } from './state.ts';
 import { storageState } from './storage-status.ts';
@@ -63,6 +64,7 @@ export async function diagnosticsText(): Promise<string> {
     `Settings: ${JSON.stringify(settings)}`,
     `Play settings kept: ${settingsAreKept() ? 'yes' : 'no'} (found at the start: ${storedSettingsStatus})`,
     `Library: ${describeLibrary()}`,
+    `Save states: ${describeSaves()}`,
     '',
     'Log, oldest first:',
     ...recentLog().map(formatLogEntry),

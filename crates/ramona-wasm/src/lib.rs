@@ -57,6 +57,13 @@
 //! | `ramona_disk_insert_image(drive, name_ptr, name_len, image_ptr, image_len, changes_ptr, changes_len, write_protected) -> packed` | Puts a plain image into a drive with the changes stored for it (a block of [`changes`]); the JSON document of `ramona_disk_insert`. |
 //! | `ramona_disk_changes(drive) -> lent` | The tracks written since the last call, as a block of [`changes`]; they count as saved from then on. |
 //! | `ramona_disk_changes_release()` | Frees that block. |
+//! | `ramona_disk_all_changes(drive) -> lent` | Every track that differs from the disk's image, as a block of [`changes`]: what the host asks for after a state was loaded. Nothing counts as written afterwards. |
+//! | `ramona_state_save() -> packed` | Writes the state of the running machine; a JSON document with its size and what it needs. |
+//! | `ramona_state_data() -> lent` | The state of the last save. |
+//! | `ramona_state_release()` | Frees that state. |
+//! | `ramona_state_inspect(ptr, len) -> packed` | Says what a state is of and which ROM and disk images it needs, without loading it; a JSON document. Needs no machine. |
+//! | `ramona_state_offer_disk(drive, name_ptr, name_len, image_ptr, image_len, write_protected) -> u32` | Offers the imported disk image of one drive for the next load. |
+//! | `ramona_state_load(state_ptr, state_len, rom_ptr, rom_len, audio_rate) -> packed` | Loads a state: into the machine that is on (`rom_len` 0), or into a machine built for it on the ROM; a JSON document with the machine and its disks, or with the reason why nothing was loaded. |
 //!
 //! A *lent* result is packed like a text, but the memory stays with the
 //! module: the caller copies what it needs before its next call and frees
@@ -75,10 +82,11 @@
 //!
 //! All logic is in safe functions that are tested natively: [`json`] writes
 //! JSON, [`report`] describes ROMs, [`session`] holds the machine and its
-//! disks, [`changes`] is the form in which changed tracks cross the
-//! boundary, [`buffer`] hands out memory. The exported
-//! functions themselves are in the private module `abi`, which only exists
-//! in WebAssembly builds and contains nothing but the boundary.
+//! disks, [`session::saved`] saves and loads its state, [`changes`] is the
+//! form in which changed tracks cross the boundary, [`buffer`] hands out
+//! memory. The exported functions themselves are in the private module
+//! `abi`, which only exists in WebAssembly builds and contains nothing but
+//! the boundary.
 
 pub mod buffer;
 pub mod changes;

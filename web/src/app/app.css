@@ -456,7 +456,8 @@ tbody th {
   margin-top: 0;
 }
 
-.guide h3 {
+.guide h3,
+.help-page h3 {
   margin-top: 2rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
@@ -847,6 +848,98 @@ input[type="search"] {
 .unsaved:empty,
 .drive-report:empty {
   display: none;
+}
+
+/* Save states */
+
+/* What a save or a load said, inside the frame of the picture: full screen shows it too. */
+.screen-toast {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: rgb(0 0 0 / 80%);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+
+.screen-toast[data-tone="question"],
+.screen-toast[data-tone="problem"] {
+  border-top: 3px solid #ffb000;
+}
+
+.machine-screen > .problem {
+  margin-bottom: 0.75rem;
+}
+
+.saves-owner {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.states {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+/* The picture keeps the shape of the machine's picture: fields are half as tall as they are shown. */
+.state-picture {
+  flex: none;
+  width: 11.5rem;
+  max-width: 100%;
+  aspect-ratio: 736 / 568;
+  border-radius: 0.375rem;
+  background: #000;
+}
+
+.state-picture-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--code-bg);
+}
+
+.state-body {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.state-name {
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.state-facts {
+  margin-bottom: 0.5rem;
+}
+
+.state .problem {
+  margin-top: 0.75rem;
+}
+
+.saves-report,
+.saves-waiting {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.saves-report h3,
+.saves-waiting h3 {
+  margin-top: 0;
 }
 
 .fatal {

@@ -41,7 +41,7 @@ export const JOYSTICK_PORT = 1;
 /** The controller port of the mouse: port 1, which the core counts as 0. */
 export const MOUSE_PORT = 0;
 
-export type Shortcut = 'release' | 'pause' | 'fullscreen' | 'joystick' | 'mute' | 'disk';
+export type Shortcut = 'release' | 'pause' | 'fullscreen' | 'joystick' | 'mute' | 'disk' | 'quick-save' | 'quick-load' | 'undo-load';
 
 /** Ramona's shortcuts: Control and Alt with one of these keys. */
 export const SHORTCUT_KEYS: Readonly<Record<string, Shortcut>> = {
@@ -51,6 +51,11 @@ export const SHORTCUT_KEYS: Readonly<Record<string, Shortcut>> = {
   KeyJ: 'joystick',
   KeyM: 'mute',
   KeyD: 'disk',
+  // S for "save", R for "restore", U for "undo". L is left alone: with
+  // Control and Alt it locks the screen on some desktops.
+  KeyS: 'quick-save',
+  KeyR: 'quick-load',
+  KeyU: 'undo-load',
 };
 
 /** The part of a keyboard event that matters here. */

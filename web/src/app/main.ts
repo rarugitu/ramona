@@ -9,6 +9,7 @@ import { importGames, startLibrary } from './library.ts';
 import { log } from './log.ts';
 import { offlineState, startOffline } from './offline.ts';
 import { parseRoute, routeHash, VIEWS, type Route, type ViewName } from './router.ts';
+import { startSaves } from './saves.ts';
 import { importFiles, startCore, startStore } from './state.ts';
 import { refreshStorageState } from './storage-status.ts';
 import { texts } from './texts.ts';
@@ -185,7 +186,8 @@ function start(): void {
   // These run side by side; each reports its own result on the screen.
   void startCore();
   void startStore()
-    .then((database) => (database === null ? undefined : startLibrary(database)))
+    // The saved states after the library: they are kept with its games.
+    .then((database) => (database === null ? undefined : startLibrary(database).then(() => startSaves(database))))
     .then(refreshStorageState);
   void startOffline();
 }

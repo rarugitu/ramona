@@ -6,8 +6,9 @@
 // worklet. See `protocol.ts` for the messages.
 
 import { describeError } from '../core/core.ts';
-import { MachineCore } from '../core/machine-core.ts';
+import { MachineCore, type OfferedDisk } from '../core/machine-core.ts';
 import { DRIVE_SLOTS, STATUS_LEN, statusClock, statusDriveWork, statusFrames, type MachineFacts } from '../core/machine-json.ts';
+import type { RestoreAnswer, StateFailure } from '../core/state-json.ts';
 import { EARLY_MS, MAX_FRAMES_PER_TICK, Pacer, SpeedMeter } from '../emu/pacing.ts';
 import {
   AUDIO_CHUNK_VALUES,
@@ -16,6 +17,8 @@ import {
   MAX_FRAME_BUFFERS,
   type FromWorker,
   type FromWorklet,
+  type LoadedDisk,
+  type SavedState,
   type ToWorker,
   type ToWorklet,
 } from '../emu/protocol.ts';
@@ -44,6 +47,31 @@ let frameLength = 0;
 
 let audioPort: MessagePort | null = null;
 let audioBuffers: ArrayBuffer[] = [];
+
+/**
+ * The controls as the user holds them now: the keys that are down, by raw
+ * code, and the switches and buttons of the two controller ports. A saved
+ * state holds the controls of its own moment; after a load the machine is
+ * given these again, so that nothing stays held that nobody holds.
+ */
+const keysDown = new Set<number>();
+const joystickNow = [0, 0];
+const mouseButtonsNow = [0, 0];
+
+function forgetControls(): void {
+  keysDown.clear();
+  joystickNow.fill(0);
+  mouseButtonsNow.fill(0);
+}
+
+/** After a load: lets go of the keys the state had down and the user does not hold, and sets the ports to what the user holds. */
+function controlsAfterLoad(machine: MachineCore, stateKeys: readonly number[]): void {
+  for (const raw of stateKeys) {
+    if (!keysDown.has(raw)) machine.key(raw, false);
+  }
+  joystickNow.forEach((bits, port) => machine.joystick(port, bits));
+  mouseButtonsNow.forEach((bits, port) => machine.mouseButtons(port, bits));
+}
 
 /** Mouse movement that has not reached the machine yet, per controller port. */
 const mouse = [
@@ -252,6 +280,94 @@ function setAudioPort(port: MessagePort | null): void {
   };
 }
 
+/** The state of the machine as it is now, with the picture of this moment if asked. */
+function snapshot(machine: MachineCore, withPicture: boolean): { saved: SavedState | null; failure: StateFailure | null } {
+  const { answer, data } = machine.saveState();
+  if (!answer.ok) return { saved: null, failure: answer };
+  if (data === null || facts === null) {
+    return { saved: null, failure: { error: 'no-machine', message: 'no machine is on', drive: null, needed: null, given: null, found: null } };
+  }
+  // The last complete field, which is also what the state itself holds.
+  const picture = withPicture ? machine.frame().slice().buffer : null;
+  return { saved: { info: answer.info, data: data.buffer, picture, width: facts.frameWidth, height: facts.frameHeight, keys: [...keysDown] }, failure: null };
+}
+
+function savedTransfers(saved: SavedState | null): Transferable[] {
+  if (saved === null) return [];
+  return saved.picture === null ? [saved.data] : [saved.data, saved.picture];
+}
+
+/** Loads a state, all or nothing; see `protocol.ts`. */
+function loadState(machine: MachineCore, message: Extract<ToWorker, { type: 'load-state' }>): void {
+  // What was written until now belongs to the disks as the page has them.
+  handOverAll(machine);
+  const wasOn = facts !== null;
+  const before = message.keep && wasOn ? snapshot(machine, true).saved : null;
+  const offered: OfferedDisk[] = message.disks.map((disk) => ({
+    drive: disk.drive,
+    name: disk.name,
+    image: new Uint8Array(disk.image),
+    writeProtected: disk.writeProtected,
+  }));
+  const state = new Uint8Array(message.state);
+  // Into the machine that is on, if it is the state's machine. Otherwise a
+  // machine is built for the state, if the page gave the ROM for it.
+  let answer: RestoreAnswer | null = wasOn || message.rom === null ? machine.loadState(state, null, message.audioRate, offered) : null;
+  const otherMachine = answer !== null && !answer.ok && (answer.error === 'wrong-configuration' || answer.error === 'wrong-rom');
+  if (message.rom !== null && (answer === null || otherMachine)) {
+    answer = machine.loadState(state, new Uint8Array(message.rom), message.audioRate, offered);
+  }
+  if (answer === null || !answer.ok) {
+    message.audio?.close();
+    const failure: StateFailure = answer ?? { error: 'no-machine', message: 'no machine is on', drive: null, needed: null, given: null, found: null };
+    post({ type: 'state-loaded', id: message.id, loaded: null, failure, status: statusCopy(machine) });
+    return;
+  }
+
+  if (answer.built) {
+    halt();
+    // A machine that was on keeps the place its sound goes to.
+    if (!wasOn) setAudioPort(message.audio);
+    else message.audio?.close();
+  } else {
+    message.audio?.close();
+  }
+  facts = answer.facts;
+  const length = frameBufferLength(facts);
+  if (answer.built || length !== frameLength) {
+    frameLength = length;
+    frameBuffers = [];
+    frameBufferCount = 0;
+  }
+  for (const pending of mouse) pending.dx = pending.dy = 0;
+  controlsAfterLoad(machine, message.keys);
+
+  const disks: (LoadedDisk | null)[] = [];
+  const transfer: Transferable[] = savedTransfers(before);
+  for (let drive = 0; drive < DRIVE_SLOTS; drive += 1) {
+    const restored = answer.disks[drive] ?? null;
+    const given = message.disks.find((disk) => disk.drive === drive);
+    writtenSince[drive] = null;
+    if (restored === null || given === undefined) {
+      diskTokens[drive] = null;
+      disks.push(null);
+      continue;
+    }
+    diskTokens[drive] = given.token;
+    // Everything the state carries for this disk: the page stores exactly this.
+    const block = machine.collectAllChanges(drive)?.buffer ?? null;
+    if (block !== null) transfer.push(block);
+    disks.push({ token: given.token, name: restored.name, writeProtected: restored.writeProtected, block });
+  }
+  post(
+    { type: 'state-loaded', id: message.id, loaded: { built: answer.built, facts, disks, before }, failure: null, status: statusCopy(machine) },
+    transfer,
+  );
+  if (answer.built) go();
+  // A paused machine shows the picture of the state it holds now.
+  else if (!running) sendPicture(machine);
+}
+
 async function load(coreUrl: string): Promise<void> {
   try {
     const response = await fetch(coreUrl, { credentials: 'omit' });
@@ -287,6 +403,7 @@ function handle(message: ToWorker): void {
       frameBufferCount = 0;
       picturesSkipped = 0;
       for (const pending of mouse) pending.dx = pending.dy = 0;
+      forgetControls();
       post({ type: 'started', facts, status: statusCopy(machine) });
       go();
       return;
@@ -296,6 +413,7 @@ function handle(message: ToWorker): void {
       handOverAll(machine);
       machine.stop();
       facts = null;
+      forgetControls();
       setAudioPort(null);
       post({ type: 'stopped', status: statusCopy(machine) });
       return;
@@ -314,10 +432,13 @@ function handle(message: ToWorker): void {
       machine.powerCycle();
       break;
     case 'key':
-      machine.key(message.raw, message.down);
+      if (machine.key(message.raw, message.down)) {
+        if (message.down) keysDown.add(message.raw);
+        else keysDown.delete(message.raw);
+      }
       return;
     case 'joystick':
-      machine.joystick(message.port, message.bits);
+      if (machine.joystick(message.port, message.bits) && message.port in joystickNow) joystickNow[message.port] = message.bits;
       return;
     case 'mouse-move': {
       const pending = mouse[message.port];
@@ -328,7 +449,7 @@ function handle(message: ToWorker): void {
       return;
     }
     case 'mouse-buttons':
-      machine.mouseButtons(message.port, message.bits);
+      if (machine.mouseButtons(message.port, message.bits) && message.port in mouseButtonsNow) mouseButtonsNow[message.port] = message.bits;
       return;
     case 'insert-image': {
       // The disk that is in the drive goes: what was written to it first.
@@ -367,6 +488,16 @@ function handle(message: ToWorker): void {
       );
       return;
     }
+    case 'save-state': {
+      // First to the page what was written: the state is saved on top of it.
+      handOverAll(machine);
+      const { saved, failure } = snapshot(machine, message.picture);
+      post({ type: 'state-saved', id: message.id, saved, failure, status: statusCopy(machine) }, savedTransfers(saved));
+      return;
+    }
+    case 'load-state':
+      loadState(machine, message);
+      return;
     case 'recycle':
       // A buffer from before the last start has another size, or belongs to nobody.
       if (message.buffer.byteLength === frameLength && frameBuffers.length < MAX_FRAME_BUFFERS) {

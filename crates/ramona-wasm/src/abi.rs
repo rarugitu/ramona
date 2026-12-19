@@ -6,7 +6,7 @@
 
 use std::sync::Mutex;
 
-use crate::session::{self, Session};
+use crate::session::{self, Session, saved};
 use crate::{buffer, report};
 
 // The packed results below put an address and a length into 32 bits each.
@@ -549,4 +549,141 @@ pub extern "C" fn ramona_disk_changes(drive: u32) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ramona_disk_changes_release() {
     with_session(Session::release_changes);
+}
+
+/// Like `ramona_disk_changes`, for every track of the disk in drive `drive`
+/// that differs from the image it was made from, written lately or not: the
+/// block the host asks for after a state was loaded. Nothing counts as
+/// written afterwards. Valid until the next call of this function or of
+/// `ramona_disk_changes`, or `ramona_disk_changes_release`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_all_changes(drive: u32) -> u64 {
+    with_session(|session| {
+        session.collect_all_changes(drive as usize);
+        lend(session.changes())
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Saved states
+//
+// A state is saved into memory that stays with the module and is lent to
+// the host, like an exported disk image. A state to load, the ROM and the
+// disk images it needs come in buffers that stay with the host.
+// ---------------------------------------------------------------------------
+
+/// Writes the state of the running machine and returns a packed JSON
+/// document: its size and what it needs, or the error `no-machine` (see
+/// `session::saved::save_json`). The state itself is fetched with
+/// `ramona_state_data`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_state_save() -> u64 {
+    give(with_session(|session| {
+        let info = session.save_state();
+        saved::save_json(info.as_ref(), session.saved_state().len())
+    }))
+}
+
+/// The state of the last `ramona_state_save`, lent as a packed address and
+/// length in bytes. Valid until the next save or `ramona_state_release`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_state_data() -> u64 {
+    with_session(|session| lend(session.saved_state()))
+}
+
+/// Frees the state of the last save, after the host has copied it.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_state_release() {
+    with_session(Session::release_saved_state);
+}
+
+/// Says what the state of `len` bytes at `ptr` is of and what it needs,
+/// without loading it: a packed JSON document (see
+/// `session::saved::state_info_json`). The buffer stays with the host. No
+/// machine is needed and none is touched.
+///
+/// # Safety
+///
+/// Unless `len` is zero, `ptr` must be the address of `len` readable bytes
+/// that stay unchanged for the duration of the call.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_state_inspect(ptr: *const u8, len: usize) -> u64 {
+    // SAFETY: the caller's contract is the contract of `host_bytes`; the
+    // slice is not used after this function returns.
+    let state = unsafe { host_bytes(ptr, len, "ramona_state_inspect") };
+    give(saved::state_info_json(state))
+}
+
+/// Offers the disk image for drive `drive` of the next `ramona_state_load`:
+/// the plain image of `image_len` bytes at `image_ptr`, as it was imported,
+/// named by the UTF-8 text at `name_ptr`, with the write-protect tab the
+/// disk is to have after the load. Both buffers stay with the host; the
+/// image is copied. Returns 1, or 0 if there is no such drive or the image
+/// does not have the size of a standard image.
+///
+/// # Safety
+///
+/// Each pair of address and length must describe readable bytes that stay
+/// unchanged for the duration of the call, or have a length of zero.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_state_offer_disk(
+    drive: u32,
+    name_ptr: *const u8,
+    name_len: usize,
+    image_ptr: *const u8,
+    image_len: usize,
+    write_protected: u32,
+) -> u32 {
+    // SAFETY: the caller's contract is the contract of `host_text`.
+    let name = unsafe { host_text(name_ptr, name_len, "ramona_state_offer_disk: name") };
+    // SAFETY: the caller's contract is the contract of `host_bytes`; the
+    // slice is not used after this function returns.
+    let image = unsafe { host_bytes(image_ptr, image_len, "ramona_state_offer_disk: image") };
+    u32::from(with_session(|session| {
+        session.offer_disk(drive as usize, &name, image, write_protected != 0)
+    }))
+}
+
+/// Loads the state of `state_len` bytes at `state_ptr`, with the disk
+/// images offered by `ramona_state_offer_disk`, which are forgotten
+/// afterwards whatever the outcome.
+///
+/// With a `rom_len` of zero the state goes into the machine that is on.
+/// Otherwise a machine of the state's configuration is built on the ROM
+/// image of `rom_len` bytes at `rom_ptr`, with `audio_rate` samples per
+/// second, and takes the place of the machine that is on, if any. Both
+/// buffers stay with the host.
+///
+/// Returns a packed JSON document: the machine and its disks, or why
+/// nothing was loaded (see `session::saved::restore_json`). After an error
+/// the machine and its disks are as they were.
+///
+/// # Safety
+///
+/// Each pair of address and length must describe readable bytes that stay
+/// unchanged for the duration of the call, or have a length of zero.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_state_load(
+    state_ptr: *const u8,
+    state_len: usize,
+    rom_ptr: *const u8,
+    rom_len: usize,
+    audio_rate: u32,
+) -> u64 {
+    // SAFETY: the caller's contract is the contract of `host_bytes`; the
+    // slice is not used after this function returns.
+    let state = unsafe { host_bytes(state_ptr, state_len, "ramona_state_load: state") };
+    // SAFETY: as above. The bytes are copied here, before anything else
+    // happens.
+    let rom = unsafe { host_bytes(rom_ptr, rom_len, "ramona_state_load: ROM") };
+    let rom = (!rom.is_empty()).then(|| rom.to_vec());
+    let result = with_session(|session| session.restore_state(state, rom, audio_rate));
+    give(saved::restore_json(&result))
 }

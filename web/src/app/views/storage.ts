@@ -1,16 +1,19 @@
 // The Storage view: whether the app is stored for offline use, whether the
 // browser protects Ramona's data, and how much space is used by what: ROMs,
-// games, and what games wrote to their disks. Each kind can be deleted as a
-// whole from here, after a question; single items are deleted where they
-// are listed, on the ROMs view and in the library.
+// games, what games wrote to their disks, and save states. Each kind can
+// be deleted as a whole from here, after a question; single items are
+// deleted where they are listed, on the ROMs view, in the library and on
+// the Machine view. The file of saves is exported and imported here.
 
 import { button, h, setChildren } from '../dom.ts';
 import { applyUpdate, offlineState, type OfflineState } from '../offline.ts';
 import { changeSets, deleteAllChanges, deleteAllGames, games, storedDisks } from '../library.ts';
+import { deleteAllStates, deleteWaitingSaves, exportSaves, importSaves, loadUndo, saveActivity, stateRecords, waitingSaves, type SavesImportReport } from '../saves.ts';
+import { WAITING_OWNER } from '../saves-model.ts';
 import { deleteAllRoms, storedRoms } from '../state.ts';
 import { requestProtection, storageState, type StorageState } from '../storage-status.ts';
 import { texts } from '../texts.ts';
-import { section, viewFrame, viewLink, type View } from './common.ts';
+import { download, section, viewFrame, viewLink, type View } from './common.ts';
 
 /** The offline status in plain words, for this view and for the footer. */
 export function offlineMessage(state: OfflineState): string {
@@ -207,7 +210,160 @@ function spacePanel(): HTMLElement {
   changeSets.watch(showChanges);
   games.watch(showChanges);
 
-  return section(t.spaceHeading, usage, roms.element, library.element, written.element, h('p', { class: 'hint' }, t.exportNote));
+  const states = kind('states', t.statesHeading, t.deleteStates, t.deleteStatesConfirm, t.deletedStates, deleteAllStates, h('p', { class: 'hint' }, t.statesHint));
+  const showStates = (): void => {
+    const records = stateRecords.get();
+    const count = (name: string): number => records.filter((record) => record.kind === name).length;
+    const undo = loadUndo.get();
+    states.show(
+      t.states(
+        count('slot'),
+        count('quick'),
+        count('resume'),
+        records.reduce((sum, record) => sum + record.size, 0),
+        records.filter((record) => record.owner.startsWith(WAITING_OWNER)).length,
+        undo?.bytes ?? 0,
+      ),
+      records.length > 0 || undo !== null,
+    );
+    states.element.dataset['count'] = String(records.length);
+  };
+  stateRecords.watch(showStates);
+  loadUndo.watch(showStates);
+
+  return section(t.spaceHeading, usage, roms.element, library.element, written.element, states.element);
+}
+
+/** The file of saves: export, import, and what waits for its game (requirements DATA-4 and DATA-5). */
+function savesPanel(): HTMLElement {
+  const t = texts.storage;
+  const progress = h('p', { class: 'progress', role: 'status' });
+  const result = h('p', { class: 'hint saves-result', role: 'status' });
+  const problem = h('div', { class: 'problem', role: 'alert' });
+  problem.hidden = true;
+  const report = h('div', { class: 'saves-report' });
+  report.hidden = true;
+
+  const fail = (text: string): void => {
+    setChildren(problem, h('p', {}, text));
+    problem.hidden = false;
+  };
+  const clear = (): void => {
+    setChildren(problem);
+    problem.hidden = true;
+    result.textContent = '';
+  };
+
+  const exportButton = button(t.exportSaves, () => {
+    clear();
+    void exportSaves(null).then((file) => {
+      if (file.ok) {
+        // The user asked for it with this click: the only way user data leaves the device (DATA-3).
+        download(file.name, file.data);
+        result.textContent = t.exported(file.name, file.states, file.disks);
+      } else if (file.reason === 'nothing') result.textContent = t.exportNothing;
+      else fail(t.exportFailed(file.message));
+    });
+  });
+  exportButton.id = 'export-saves';
+
+  const input = h('input', { type: 'file', class: 'visually-hidden', 'aria-label': t.importSaves, 'aria-hidden': 'true', tabindex: '-1' });
+  input.accept = '.zip';
+  input.dataset['picker'] = 'saves-file';
+  const showReport = (found: SavesImportReport): void => {
+    const missing = found.missingGames.map((title) => title ?? t.untitledGame);
+    setChildren(
+      report,
+      h('h3', {}, t.importReportHeading),
+      h('p', { class: 'saves-report-states' }, t.importStates(found.states.added, found.states.beside, found.states.identical, found.states.waiting, found.states.refused)),
+      h('p', { class: 'saves-report-disks' }, t.importDisks(found.disks.added, found.disks.beside, found.disks.identical, found.disks.waiting)),
+      missing.length === 0 ? null : h('p', {}, t.importMissing),
+      missing.length === 0 ? null : h('ul', { class: 'saves-report-missing' }, ...missing.map((title) => h('li', {}, title))),
+    );
+    report.hidden = false;
+  };
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    // Emptied so that picking the same file again is noticed as a change.
+    input.value = '';
+    if (file === undefined) return;
+    clear();
+    report.hidden = true;
+    importSaves(file).then(showReport, (error: unknown) => fail(t.importFailed(error instanceof Error ? error.message : String(error))));
+  });
+  const importButton = button(t.importSaves, () => input.click(), { class: 'secondary' });
+
+  // What waits for its game, and the way to let it go.
+  const waitingLine = h('p', {});
+  const waitingList = h('ul', { class: 'saves-waiting-games' });
+  const confirm = h('div', { class: 'problem', role: 'alert' });
+  confirm.hidden = true;
+  const close = (): void => {
+    setChildren(confirm);
+    confirm.hidden = true;
+  };
+  const deleteWaiting = button(
+    t.deleteWaiting,
+    () => {
+      const no = button(
+        t.deleteNo,
+        () => {
+          close();
+          deleteWaiting.focus();
+        },
+        { class: 'secondary' },
+      );
+      const yes = button(
+        t.deleteYes,
+        () => {
+          close();
+          exportButton.focus();
+          void deleteWaitingSaves().then(() => {
+            result.textContent = t.deletedWaiting;
+          });
+        },
+        { class: 'danger' },
+      );
+      setChildren(confirm, h('p', {}, t.deleteWaitingConfirm), h('p', { class: 'buttons' }, no, yes));
+      confirm.hidden = false;
+      no.focus();
+    },
+    { class: 'danger' },
+  );
+  const waiting = h('div', { class: 'saves-waiting' }, h('h3', {}, t.waitingHeading), waitingLine, waitingList, h('p', { class: 'buttons' }, deleteWaiting), confirm);
+  waitingSaves.watch((entries) => {
+    waiting.hidden = entries.length === 0;
+    waiting.dataset['count'] = String(entries.length);
+    if (entries.length === 0) close();
+    waitingLine.textContent = t.waiting(entries.filter((entry) => entry.kind === 'state').length, entries.filter((entry) => entry.kind !== 'state').length);
+    const byTitle = new Map<string, number>();
+    for (const entry of entries) {
+      const title = entry.title ?? t.untitledGame;
+      byTitle.set(title, (byTitle.get(title) ?? 0) + 1);
+    }
+    setChildren(waitingList, ...[...byTitle.entries()].map(([title, items]) => h('li', {}, t.waitingGame(title, items))));
+  });
+
+  saveActivity.watch((activity) => {
+    const busy = activity === 'exporting' || activity === 'importing';
+    exportButton.disabled = busy;
+    importButton.disabled = busy;
+    progress.textContent = activity === 'exporting' ? t.exporting : activity === 'importing' ? t.importing : '';
+  });
+
+  const panel = section(
+    t.savesHeading,
+    h('p', {}, t.savesIntro),
+    h('p', { class: 'buttons' }, exportButton, importButton, input),
+    h('p', {}, viewLink('help', t.formatLink, 'saves-format', 'plain')),
+    progress,
+    result,
+    problem,
+    report,
+    waiting,
+  );
+  panel.id = 'storage-saves';
+  return panel;
 }
 
 export function storageView(): View {
@@ -218,5 +374,6 @@ export function storageView(): View {
     offlinePanel(),
     protectionPanel(),
     spacePanel(),
+    savesPanel(),
   );
 }

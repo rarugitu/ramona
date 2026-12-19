@@ -16,11 +16,15 @@
 // Changes belong to a disk of a game, not to an image: the same image in
 // two entries has two sets of changes. "Restore original disk" forgets the
 // changes of one disk.
+//
+// Saved states are the business of `saves.ts`, which uses the last part of
+// this file to get at the disks: a state names the images of its disks, and
+// after a load the stored changes follow the tracks the state carries.
 
 import { describeError } from '../core/core.ts';
 import { parseInspection } from '../core/disk-json.ts';
 import type { InsertReport } from '../core/machine-json.ts';
-import { applyChanges, decodeChanges, DISK_BYTES, encodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
+import { applyChanges, decodeChanges, DISK_BYTES, DISK_TRACKS, encodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
 import { adfFileName } from '../shared/format.ts';
 import { Observable } from './dom.ts';
 import {
@@ -132,7 +136,8 @@ function need(): LibraryStore {
   return store;
 }
 
-function newId(): string {
+/** An identity that nothing else has. */
+export function newId(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   // Before `randomUUID`, and on pages that are not served securely.
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -174,6 +179,13 @@ async function act<T>(what: string, work: () => Promise<T>): Promise<T | null> {
     libraryProblem.set(reason);
     return null;
   }
+}
+
+/** What `saves.ts` does when a game goes: `withSaves` says whether its saved states go with it. */
+let gameRemoved: ((gameId: string, withSaves: boolean) => Promise<void>) | null = null;
+
+export function setGameRemovedHook(hook: ((gameId: string, withSaves: boolean) => Promise<void>) | null): void {
+  gameRemoved = hook;
 }
 
 /** Reads the library from the open database. Called once at the start. */
@@ -714,6 +726,7 @@ export async function removeGame(id: string, withSaves: boolean): Promise<boolea
     await settleChanges();
     if (withSaves) retire(diskIds);
     await need().changeGames({ remove: [id], forget: withSaves ? diskIds : [] });
+    await gameRemoved?.(id, withSaves);
     await reload();
     if (playingGame.get() === id) playingGame.set(null);
     log('info', `A game was removed, ${withSaves ? 'with' : 'without'} what was written to its disks.`);
@@ -823,6 +836,114 @@ machineState.watch((state) => {
   // A machine that is off again: the session of the game is over.
   if (state.phase === 'off' && before !== 'starting') playingGame.set(null);
 });
+
+// ---------------------------------------------------------------------------
+// For saved states (`saves.ts`)
+
+/** The checksum of the image that all blank disks share: a disk of zeroes. */
+export async function blankImage(): Promise<{ disk: StoredDisk; data: Uint8Array<ArrayBuffer> }> {
+  const data = new Uint8Array(DISK_BYTES);
+  const sha256 = await sha256Hex(data);
+  return { disk: { sha256, size: data.length, volume: null, bootable: false, addedAt: new Date().toISOString() }, data };
+}
+
+/** The SHA-256 of some bytes, in hexadecimal. */
+export function checksum(data: Uint8Array<ArrayBuffer>): Promise<string> {
+  return sha256Hex(data);
+}
+
+/** Runs something that changes the games after everything else that does, and reads the library anew afterwards. */
+export function changeLibrary<T>(work: () => Promise<T>): Promise<T> {
+  return serial(async () => {
+    try {
+      return await work();
+    } finally {
+      await reload();
+    }
+  });
+}
+
+/**
+ * Runs something after every batch of written tracks that has arrived so
+ * far is in storage, and before any that arrives later: a load uses this
+ * to bring the stored changes in line with the loaded state.
+ */
+export function afterStoredChanges<T>(work: () => Promise<T>): Promise<T> {
+  const run = changeQueue.then(work, work);
+  changeQueue = run.catch(() => undefined);
+  return run;
+}
+
+/** What is stored for a disk now, once everything on its way has arrived. Without tracks that could not be stored. */
+export async function storedChanges(diskId: string): Promise<TrackChange[]> {
+  await changeQueue;
+  return need().changesOf(diskId);
+}
+
+/** A disk of the library made ready for a load: its image as it was imported, and a new insertion for it. */
+export interface DiskForLoad {
+  disk: SlotDisk;
+  name: string;
+  image: Uint8Array<ArrayBuffer>;
+  writeProtected: boolean;
+}
+
+/**
+ * Makes a disk ready to be the disk of a loaded state. The insertion is
+ * known from here on, so that what the machine writes after the load
+ * finds its disk; if the load does not happen, {@link dropInsertions}
+ * forgets it.
+ */
+export async function diskForLoad(diskId: string): Promise<DiskForLoad | null> {
+  const found = diskById(diskId);
+  if (found === null) return null;
+  const image = await need().diskBytes(found.disk.sha256);
+  if (image === null) return null;
+  const disk: SlotDisk = { gameId: found.game.id, diskId, sha256: found.disk.sha256, token: newDiskToken() };
+  insertions.set(disk.token, { diskId, sha256: disk.sha256, original: image.slice(), dead: false });
+  return { disk, name: found.disk.name, image, writeProtected: found.disk.writeProtected };
+}
+
+/** The image a disk was inserted with, while it is still at hand. */
+export function insertedOriginal(token: number): Uint8Array | null {
+  return insertions.get(token)?.original ?? null;
+}
+
+/** Forgets insertions that never happened. */
+export function dropInsertions(tokens: readonly number[]): void {
+  for (const token of tokens) insertions.delete(token);
+}
+
+/**
+ * After the stored changes of disks were replaced as a whole: the screens
+ * show what is stored now, and tracks that had failed to be stored before
+ * are of no interest any more.
+ */
+export function changesReplaced(disks: readonly { diskId: string; summary: ChangeSummary | null }[]): void {
+  for (const { diskId, summary } of disks) {
+    unstored.delete(diskId);
+    setSummary(diskId, summary);
+    setStoring(diskId, (state) => ({ pending: state.pending, problem: null }));
+  }
+}
+
+/**
+ * After the stored changes of a disk could not be replaced as a whole: the
+ * replacement is kept in memory and goes into storage with the next batch
+ * of tracks of that disk, like any track that could not be stored.
+ */
+export function replaceLater(diskId: string, tracks: readonly TrackChange[], reason: string): void {
+  const waiting = new Map<number, TrackChange | null>();
+  for (let track = 0; track < DISK_TRACKS; track += 1) waiting.set(track, null);
+  for (const change of tracks) waiting.set(change.track, change);
+  unstored.set(diskId, waiting);
+  setStoring(diskId, (state) => ({ pending: state.pending, problem: reason }));
+}
+
+/** Reads what is stored of the machines' writing anew, after something else wrote it. */
+export async function refreshChanges(): Promise<void> {
+  changeSets.set(await need().listChanges());
+}
 
 /** Counts for the diagnostics text: no titles, no file names. */
 export function describeLibrary(): string {

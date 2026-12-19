@@ -15,7 +15,8 @@
 // What it does:
 //   1. compiles the core (`crates/ramona-wasm`) to WebAssembly, in release mode
 //   2. optimises it with `wasm-opt -O2`, if that tool is installed
-//   3. converts docs/rom-guide.md to HTML with the project's own converter
+//   3. converts docs/rom-guide.md and web/docs/saves-file.md to HTML with the
+//      project's own converter: both are shown in the app's Help
 //   4. bundles the TypeScript with esbuild: the app, the worker that runs
 //      the emulated machine, the audio worklet and the service worker
 //   5. names the app's files after their content and writes the build
@@ -162,19 +163,59 @@ async function buildGuide(): Promise<Guide> {
   return { title, pageHtml: page.html, appHtml: app.html, sections };
 }
 
-/** Hands the converted guide to the app's bundle as the module `virtual:rom-guide`. */
-function guidePlugin(guide: Guide): esbuild.Plugin {
+/** A document of the repository as the app's Help shows it. */
+interface HelpPage {
+  title: string;
+  /** The document without its title, one heading level down, with app routes as links. */
+  html: string;
+}
+
+/** The address of `web/docs/saves-file.md` on the web. */
+const SAVES_FORMAT_SOURCE_URL = 'https://github.com/rarugitu/ramona/blob/main/web/docs/saves-file.md';
+
+/**
+ * Converts `web/docs/saves-file.md`, the description of the file of saves
+ * (requirement DATA-8), for the app's Help. Its headings get ids that
+ * start with `guide-saves-`, so the route `#/help/saves-<section>` leads
+ * to them and none can collide with a section of the ROM guide.
+ */
+async function buildSavesFormat(): Promise<HelpPage> {
+  step('Converting web/docs/saves-file.md');
+  const source = (await fs.readFile(path.join(webDir, 'docs', 'saves-file.md'), 'utf8')).replace(/\r\n?/g, '\n');
+  const titleLine = /^# (.+)\n/.exec(source);
+  if (titleLine === null) fail('web/docs/saves-file.md does not start with a title.');
+  const link = (href: string): LinkTarget => {
+    if (href.startsWith('#')) return { href: `#/help/saves-${href.slice(1)}`, external: false };
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return { href, external: true };
+    return { href: new URL(href, SAVES_FORMAT_SOURCE_URL).href, external: true };
+  };
+  const whole = renderMarkdown(source, { resolveLink: (href) => (href.startsWith('#') ? { href, external: false } : link(href)) });
+  const broken = brokenInternalLinks(whole);
+  if (broken.length > 0) fail(`web/docs/saves-file.md links to sections that do not exist: ${broken.join(', ')}`);
+  // The heading of the panel in Help has the id `guide-saves-format`.
+  if (whole.headings.some((heading) => heading.slug === 'format')) fail('web/docs/saves-file.md has a section called "Format", whose address the app uses for the whole page.');
+  const app = renderMarkdown(source.slice(titleLine[0].length), { headingOffset: 1, idPrefix: 'guide-saves-', resolveLink: link });
+  console.log(`"${titleLine[1] as string}": ${whole.headings.length} headings.`);
+  return { title: titleLine[1] as string, html: app.html };
+}
+
+/** Hands the converted documents to the app's bundle as the modules `virtual:rom-guide` and `virtual:saves-format`. */
+function guidePlugin(guide: Guide, savesFormat: HelpPage): esbuild.Plugin {
   return {
-    name: 'ramona-rom-guide',
+    name: 'ramona-help-pages',
     setup(build) {
-      build.onResolve({ filter: /^virtual:rom-guide$/ }, () => ({ path: 'rom-guide', namespace: 'ramona-virtual' }));
-      build.onLoad({ filter: /.*/, namespace: 'ramona-virtual' }, () => ({
+      build.onResolve({ filter: /^virtual:(rom-guide|saves-format)$/ }, (args) => ({ path: args.path.slice('virtual:'.length), namespace: 'ramona-virtual' }));
+      build.onLoad({ filter: /^rom-guide$/, namespace: 'ramona-virtual' }, () => ({
         loader: 'js',
         contents: [
           `export const title = ${JSON.stringify(guide.title)};`,
           `export const html = ${JSON.stringify(guide.appHtml)};`,
           `export const sections = ${JSON.stringify(guide.sections)};`,
         ].join('\n'),
+      }));
+      build.onLoad({ filter: /^saves-format$/, namespace: 'ramona-virtual' }, () => ({
+        loader: 'js',
+        contents: [`export const title = ${JSON.stringify(savesFormat.title)};`, `export const html = ${JSON.stringify(savesFormat.html)};`].join('\n'),
       }));
     },
   };
@@ -235,7 +276,7 @@ function hashedName(stem: string, extension: string, content: Uint8Array): strin
 
 type Files = Map<string, Uint8Array>;
 
-async function buildApp(version: string, core: Uint8Array, guide: Guide, icon: Uint8Array): Promise<Files> {
+async function buildApp(version: string, core: Uint8Array, guide: Guide, savesFormat: HelpPage, icon: Uint8Array): Promise<Files> {
   step('Building the app');
   // Files are named after their content. `index.html` names the script and
   // the style sheet, and the script names the core, the emulation worker
@@ -257,7 +298,7 @@ async function buildApp(version: string, core: Uint8Array, guide: Guide, icon: U
       __WORKER_FILE__: JSON.stringify(workerFile),
       __WORKLET_FILE__: JSON.stringify(workletFile),
     },
-    plugins: [guidePlugin(guide)],
+    plugins: [guidePlugin(guide, savesFormat)],
   });
   const scriptFile = hashedName('app', 'js', script);
   const css = await minifyCss('app/app.css');
@@ -356,9 +397,10 @@ const started = Date.now();
 const version = await readVersion();
 const core = await buildCore();
 const guide = await buildGuide();
+const savesFormat = await buildSavesFormat();
 const icon = await fs.readFile(path.join(srcDir, 'site', 'icon.svg'));
 
-const app = await buildApp(version, core, guide, icon);
+const app = await buildApp(version, core, guide, savesFormat, icon);
 const storageTest = await buildStorageTest(icon);
 const site = await buildSite(version, guide, icon);
 

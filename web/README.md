@@ -2,7 +2,7 @@
 
 Everything that runs in the browser around the emulation core: the app shell, the public project page, the ROM guide page and the Safari storage test. The output is a plain folder of static files, `web/dist`, that works on any static host and in any sub-folder.
 
-It identifies and stores Kickstart ROMs, works offline, and runs the emulated machine: picture, sound, keyboard, mouse, joystick and disk drives, on the Machine view. Games are kept in a library in the browser, with what they write to their disks: see [The game library](#the-game-library). How the machine is connected to the browser is described under [The emulated machine](#the-emulated-machine).
+It identifies and stores Kickstart ROMs, works offline, and runs the emulated machine: picture, sound, keyboard, mouse, joystick and disk drives, on the Machine view. Games are kept in a library in the browser, with what they write to their disks: see [The game library](#the-game-library). The machine can be saved as a whole and brought back, and all saves can be exported to one file: see [Save states and the file of saves](#save-states-and-the-file-of-saves). How the machine is connected to the browser is described under [The emulated machine](#the-emulated-machine).
 
 ## What you need
 
@@ -65,9 +65,10 @@ src/core/           loading the WebAssembly core and reading its answers
 src/emu/            what the page, the machine's worker and the audio worklet share: messages, pacing, the sound buffer
 src/worker/         the worker that runs the emulated machine, and the audio worklet
 src/sw/             the service worker and the logic of the offline copy
-src/shared/         code used by the app, the worker and the build: the Markdown converter, the build manifest
+src/shared/         code used by the app, the worker and the build: the Markdown converter, the build manifest, CRC-32, the writer and reader of stored ZIP archives
 src/site/           the project page and the frame of the ROM guide page
 src/storage-test/   the Safari storage test page, with a script and a worker of its own
+docs/               documents that the build puts into the app's Help view: the format of the file of saves
 scripts/            the build and the static server
 tests/unit/         unit tests, run by Node
 tests/test-rom.ts   the test ROM: a small 68000 program, written out word by word
@@ -104,7 +105,7 @@ Each of these files begins with a description of what it does and why; the short
 
 **Sound.** The machine produces samples at the rate of the browser's sound output. The worker sends them straight to an audio worklet, which keeps about 60 ms in a ring buffer. If the mean fill level leaves the band from 30 to 90 ms, one sample in 128 is left out or played twice, where the signal changes least. Running empty fades out; far too much sound is cut back to 60 ms. Sound starts with the Start button, because browsers allow it only after the user has done something. Without audio worklets the machine runs in silence, and the view says so.
 
-**Keyboard and mouse.** The machine has the keyboard while its picture has the focus: every key the Amiga has goes to it, by key position, with the table of keys coming from the core. Control+Alt with a letter is a shortcut of Ramona and is not sent on; Control+Alt+K gives the keyboard back to the page, and so does a click elsewhere. The arrow keys and the space bar are the joystick in port 2 unless that is switched off. A click on the picture captures the mouse for port 1; Esc releases it.
+**Keyboard and mouse.** The machine has the keyboard while its picture has the focus: every key the Amiga has goes to it, by key position, with the table of keys coming from the core. Control+Alt with a letter is a shortcut of Ramona and is not sent on; Control+Alt+K gives the keyboard back to the page, and so does a click elsewhere. Control+Alt+S, R and U are quick save, quick load and "Undo load"; the letter L is left alone, because Control+Alt+L locks the screen on some desktops. The arrow keys and the space bar are the joystick in port 2 unless that is switched off. A click on the picture captures the mouse for port 1; Esc releases it.
 
 **Disks.** Every disk in a drive is a disk of the library. A file chosen with "Insert disk…" or dropped on the Machine view is imported like any other, and the first disk image in it goes into the drive. The drive also offers the other disks of the game by name, and any disk of the library. What the machine writes is stored in the browser, as described below; "Download disk as ADF" saves the disk as it is now.
 
@@ -124,7 +125,7 @@ Games and their disks are kept in the browser's IndexedDB, in the database `ramo
 | `src/app/play-settings.ts` | The settings that are kept across visits. |
 | `src/app/views/library.ts`, `storage.ts` | The Library view and the Storage view. |
 
-The database is at version 2. Version 1 had the first three stores; the step to version 2 adds the others and changes nothing that was there.
+The database is at version 3. Version 1 had the first three stores, version 2 added the five of the library, and version 3 adds the five of the save states. Each step only adds stores and changes nothing that was there; the browser tests build a database of version 1 and one of version 2 by hand and check that everything in them is still there.
 
 | Store | Key | Holds |
 |---|---|---|
@@ -136,12 +137,44 @@ The database is at version 2. Version 1 had the first three stores; the step to 
 | `games` | `id` | one record per library entry: title, machine, settings, and its disks in order, each with an identity of its own and the SHA-256 of its image |
 | `disk-changes` | `[disk id, track]` | one track that a machine wrote to one disk of one game |
 | `disk-changes-meta` | `diskId` | how many tracks and bytes are stored for that disk |
+| `states` | `id` | one record per save state: its game, its kind (slot, quick save, resume point), name, time, the versions of the state format and of the app, its size and SHA-256, the machine, the Kickstart and the disks it needs, the keys that were down |
+| `state-data` | state id | the bytes of each save state, as the core wrote them |
+| `state-pictures` | state id | the small picture of each save state, a PNG file |
+| `load-undo` | `last` | what "Undo load" needs: the machine as it was before the last load, and the tracks that the load replaced |
+| `waiting-saves` | `id` | one record per save state, set of changed tracks or save disk from an imported file of saves whose game is not in the library: the checksums of the disk images that the game must have, and where the item itself is stored |
 
 **Import.** The core reads each file (ADF, ADZ, ZIP) and hands back the plain disk images and, for everything else, the reason it was left out. An image is stored under its SHA-256, so identical images are stored once. The images of one archive are one game; loose files and files from a folder are one game when their names differ only in a disk number ("Disk 1 of 3", "Disk B"). A numbered disk that arrives later joins its game. Entries can be merged, split and reordered by hand.
 
 **What a game writes.** The imported image is never changed. The worker hands the page every track the machine wrote: when the drive's motor stops, about once a second while it keeps running, and before a disk leaves its drive, the machine pauses or is switched off, or the page is hidden. The page stores each batch in one transaction, per disk of a game, so a closed tab or a stopped core costs at most the last second of writing. A standard track is stored as its eleven sectors; a track in any other format (a game's own, or copy protection) is stored as its bit cells, exactly as it lies on the disk, and no ADF file can hold it. When the disk goes into a drive again, the machine gets the image together with the stored tracks. "Restore original disk" deletes them.
 
 **Settings.** Volume, mute, picture scaling, joystick keys, pausing while hidden, the second drive and the machine are kept in `localStorage`, as one small JSON text with a version number: it is read before the first screen is drawn, and a change is stored at once. A text that cannot be read gives the defaults; a text from a newer version of Ramona is left as it is. What a game remembers for itself (machine, drives, joystick keys) is part of its record in the database.
+
+## Save states and the file of saves
+
+A save state is made by the core (`crates/ramona-wasm`, exports `ramona_state_*`) and is kept in the browser with a record that says what it needs. A state never holds a ROM or a disk image: it names them, and holds only the tracks that the machine had written.
+
+| File | What it does |
+|---|---|
+| `src/core/state-json.ts` | Reads the core's answers about states, and its refusals, each with a name of its own. |
+| `src/app/saves-model.ts` | The decisions that need no browser: names and order of slots, the rule for the disks after a load, matching the games of an imported file. The rule is written out at the top of the file. |
+| `src/app/saves-store.ts` | Reading and writing the stores, each operation in one transaction. |
+| `src/app/saves.ts` | Save states while the app runs: saving, loading, the resume point, "Undo load", export and import. |
+| `src/app/saves-file.ts` | The writer and the strict reader of the file of saves. |
+| `src/shared/stored-zip.ts`, `crc32.ts` | The container of that file: a ZIP archive of stored entries, written and read by our own code. |
+| `src/app/state-picture.ts` | The small picture of a state. |
+| `src/app/views/saves-panel.ts` | The quick controls and the list of states on the Machine view. |
+
+**Whose states.** States belong to the game that is on: the game that was started from the library, or else the game of the disk in the first drive that has one. A machine with no disk of the library in a drive has states of its own, "the machine without a game", with a quick save and slots but no resume point. Each owner has at most one quick save, one resume point and 99 slots.
+
+**The resume point** is written when the machine is switched off, when another game is started, when the page goes out of sight (`visibilitychange`) and when it is put away (`pagehide`). The record, the bytes and the picture go into the stores in one transaction.
+
+**Loading.** Ramona finds the Kickstart and the disk images that the state names, by their checksums, and hands them to the core with the state. The core checks all of it before it changes anything; a state that is damaged, of another version, or missing a ROM or a disk is refused with a sentence that says which, and the machine goes on as it was.
+
+**The disks after a load.** A state carries the tracks that the machine had written to the disks in its drives. After a load they are the truth for those disks: for each disk in a drive, what the library has stored is replaced by the state's tracks. What was replaced goes into `load-undo` in the same transaction, together with the machine as it was, so that "Undo load" brings both back; undoing is itself a load and can be undone. Disks that are not in a drive of the state are not touched. Before a load that would change what is stored for a disk, Ramona names the disk and asks; it knows this beforehand from a stamp of the stored tracks that each state records.
+
+**The file of saves.** "Export saves" on the Storage view, and "Export this game's saves" in the details of a game, write one file; "Import saves" reads it. The format is Ramona's own and is described in [docs/saves-file.md](docs/saves-file.md), which the build also puts into the Help view (`#/help/saves-format`). The download uses a `blob:` address with a link that has the `download` attribute, as the download of a disk does; the Content-Security-Policy is unchanged, and the pictures of states are drawn on canvases, so `img-src` did not have to allow `blob:` either.
+
+**Times.** Each save and each load is timed as the user experiences it: from the request to the moment the state is stored, or the machine runs again. The diagnostics on the Help view list the count, the last, the median and the slowest, against the guides of 0.3 s for a save and 0.5 s for a load.
 
 ## Browsers for the tests
 
@@ -167,4 +200,4 @@ No Kickstart ROM is in this repository, and none is used by any test. The files 
 
 To test the list of stored ROMs and their deletion, a test puts a made-up record straight into the app's storage. The code for that is in `tests/browser/hooks/` and is bundled by the test itself; it is not part of the build.
 
-The machine is tested with a ROM of its own, `tests/test-rom.ts`: two reset vectors and a 68000 program of about forty instructions, written out word by word with a comment for each. It shows one colour, made of what it reads from the keyboard and the joystick, and a second variant also plays a square wave. Two more variants write to the disk in DF0 first: one a track in no standard format, the other a standard track, whose words `tests/mfm.ts` encodes from the manuals. The browser tests store the ROM in the app's storage under the identity of a Kickstart, by the same hook, and then start the machine with the Start button, or with "Play" in the library, like a user. Disks in the tests are made-up bytes of the size of a disk image (`tests/disks.ts`), plain, gzip-compressed and in a ZIP archive; where a volume name is needed, the few fields of AmigaDOS that the library reads are filled in. No game and no Workbench disk is used, and the titles in the tests are invented.
+The machine is tested with a ROM of its own, `tests/test-rom.ts`: two reset vectors and a 68000 program of about forty instructions, written out word by word with a comment for each. It shows one colour, made of what it reads from the keyboard and the joystick, and a second variant also plays a square wave. A key press changes the colour, which is how the tests of save states tell one moment of the machine from another. Two more variants write to the disk in DF0 first: one a track in no standard format, the other a standard track, whose words `tests/mfm.ts` encodes from the manuals. The browser tests store the ROM in the app's storage under the identity of a Kickstart, by the same hook, and then start the machine with the Start button, or with "Play" in the library, like a user. Disks in the tests are made-up bytes of the size of a disk image (`tests/disks.ts`), plain, gzip-compressed and in a ZIP archive; where a volume name is needed, the few fields of AmigaDOS that the library reads are filled in. No game and no Workbench disk is used, and the titles in the tests are invented.

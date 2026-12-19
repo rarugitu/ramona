@@ -1,10 +1,14 @@
-// The Help view: about this version, "Copy diagnostics", and the ROM guide.
+// The Help view: about this version, the two kinds of saves, "Copy
+// diagnostics", the ROM guide and the description of the file of saves.
 //
 // The guide is the text of `docs/rom-guide.md`, converted when the app is
 // built and shipped inside it, so it is readable offline and cannot drift
-// from the repository's copy (requirement ROM-9).
+// from the repository's copy (requirement ROM-9). The description of the
+// file of saves is `web/docs/saves-file.md`, brought in the same way
+// (requirement DATA-8).
 
 import { html as guideHtml, sections as guideSections, title as guideTitle } from 'virtual:rom-guide';
+import { html as savesFormatHtml, title as savesFormatTitle } from 'virtual:saves-format';
 
 import { APP_VERSION, buildId, REPOSITORY_URL } from '../build-info.ts';
 import { diagnosticsText } from '../diagnostics.ts';
@@ -31,6 +35,27 @@ function aboutPanel(): HTMLElement {
     h('p', {}, t.privacy),
     h('p', {}, texts.app.footer),
   );
+}
+
+/** Requirement SAVE-6: saves made inside a game, and save states. */
+function savesHelpPanel(): HTMLElement {
+  const t = texts.help;
+  const panel = section(
+    t.savesHeading,
+    ...t.saves.map((paragraph) => h('p', {}, paragraph)),
+    h('p', {}, viewLink('storage', texts.nav.storage, undefined, 'plain'), ' · ', viewLink('help', savesFormatTitle, 'saves-format', 'plain')),
+  );
+  panel.id = 'help-saves';
+  return panel;
+}
+
+function savesFormatPanel(): HTMLElement {
+  const page = h('div', { class: 'help-page' });
+  // Our own document, converted by our own build: safe to insert as HTML.
+  page.innerHTML = savesFormatHtml;
+  // The route `#/help/saves-format` leads to this heading.
+  const heading = h('h2', { id: 'guide-saves-format', tabindex: '-1' }, savesFormatTitle);
+  return h('section', { class: 'panel guide-panel' }, heading, h('p', { class: 'hint' }, texts.help.formatIntro), page);
 }
 
 function diagnosticsPanel(): { panel: HTMLElement; refresh: () => void } {
@@ -93,7 +118,7 @@ function guidePanel(): HTMLElement {
 
 export function helpView(): View {
   const diagnostics = diagnosticsPanel();
-  const view = viewFrame('help', texts.help.heading, aboutPanel(), diagnostics.panel, guidePanel());
+  const view = viewFrame('help', texts.help.heading, aboutPanel(), savesHelpPanel(), diagnostics.panel, guidePanel(), savesFormatPanel());
   // The text describes the moment it is made, so it is made anew whenever
   // the view is opened.
   view.onShow = diagnostics.refresh;

@@ -48,9 +48,12 @@ import type { MachineStatus as RomStatus } from '../machines.ts';
 import { changePlaySettings, playSettings, SCALINGS, type Scaling } from '../play-settings.ts';
 import { fullScreenSupported, isFullScreen, Screen, toggleFullScreen } from '../screen.ts';
 import { setSoundVolume, soundReport, soundState } from '../sound.ts';
+import { continueGame, quickLoad, quickSave, stateRecords, undoLoad } from '../saves.ts';
+import { singleState } from '../saves-model.ts';
 import { coreState, storedRomSha1 } from '../state.ts';
 import { texts } from '../texts.ts';
 import { checkbox, currentStatuses, download, missingHint, section, statusLine, viewFrame, viewLink, watchMachines, type View } from './common.ts';
+import { quickControls, savesPanel } from './saves-panel.ts';
 
 const t = texts.machine;
 
@@ -68,11 +71,13 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   const hintId = uniqueId('machine-hint');
   const canvas = h('canvas', { class: 'screen-picture', width: '736', height: '568' });
   const note = h('p', { class: 'screen-note' });
+  const saves = quickControls();
   const screenElement = h(
     'div',
     { class: 'screen', tabindex: '0', role: 'application', 'aria-label': t.screenLabel, 'aria-describedby': hintId },
     canvas,
     note,
+    saves.toast,
   );
   const frame = h('div', { class: 'screen-frame' }, screenElement);
 
@@ -231,9 +236,15 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     needs.hidden = needs.childElementCount === 0;
 
     const failure = state.problem;
+    // PRD section 7.4: after an error the user is offered the last resume point.
+    const crashedGame = state.crash === null ? null : gameById(lastOwner);
+    const resume = crashedGame === null ? null : singleState(stateRecords.get(), crashedGame.id, 'resume');
     setChildren(
       problem,
       state.crash !== null ? h('p', {}, t.crashed(state.crash)) : null,
+      crashedGame === null || resume === null
+        ? null
+        : h('p', {}, button(t.continueAfterCrash(crashedGame.title), () => void continueGame(crashedGame.id), { id: 'machine-continue' })),
       failure === null
         ? null
         : h(
@@ -250,8 +261,20 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     refreshSpeed();
   };
 
+  // The game that was on, for the offer after an error: by then the session is over.
+  let lastOwner: string | null = null;
+  const noteOwner = (): void => {
+    const phase = machineState.get().phase;
+    if (phase !== 'running' && phase !== 'paused') return;
+    lastOwner = playingGame.get() ?? driveSlots.get().find((slot) => slot.disk !== null)?.disk?.gameId ?? null;
+  };
+  playingGame.watch(noteOwner);
+  driveSlots.watch(noteOwner);
+  stateRecords.watch(() => refresh());
+
   let size = '';
   machineState.watch((state) => {
+    noteOwner();
     // A machine that starts says how large its picture is.
     const next = state.facts === null ? '' : `${state.facts.frameWidth}x${state.facts.frameHeight}`;
     if (state.facts !== null && next !== size) picture?.setFrameSize(state.facts.frameWidth, state.facts.frameHeight);
@@ -310,6 +333,16 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
           if (name !== null) swapNote.textContent = t.swapped(name, 0);
         });
         break;
+      // Requirement SAVE-1: quick save and quick load by shortcut.
+      case 'quick-save':
+        void quickSave();
+        break;
+      case 'quick-load':
+        void quickLoad();
+        break;
+      case 'undo-load':
+        void undoLoad();
+        break;
     }
   };
   attachInput({ screen: screenElement, canvas, onShortcut });
@@ -329,8 +362,11 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     problem,
     needs,
     controls,
+    saves.group,
+    saves.problem,
     frame,
     statusRow,
+    saves.status,
     captured,
     swapNote,
     h('p', { class: 'hint', id: hintId }, t.keyboardHint),
@@ -808,7 +844,7 @@ function settingsPanel(): HTMLElement {
 
 export function machineView(): View {
   const screen = screenPanel();
-  const view = viewFrame('machine', t.heading, screen.panel, modelPanel(), drivesPanel(), settingsPanel());
+  const view = viewFrame('machine', t.heading, screen.panel, savesPanel(), modelPanel(), drivesPanel(), settingsPanel());
   // A view that was hidden had no size: the picture is fitted when it comes into sight.
   view.onShow = screen.onShow;
   return view;

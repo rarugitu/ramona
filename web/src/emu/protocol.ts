@@ -37,11 +37,26 @@
 // closed at any moment and a worker cannot store anything by itself: as
 // soon as the drive's motor stops after a write, about once a second while
 // it keeps running, and before a disk leaves its drive, before the machine
-// pauses or is switched off, before an export, and whenever the page asks
-// with `flush`.
+// pauses or is switched off, before an export, before a state is saved or
+// loaded, and whenever the page asks with `flush`.
+//
+// # Saved states
+//
+// A state is everything that makes the machine go on as it does, without
+// the ROM and without the images its disks were made from: those it names,
+// and the page, which keeps them, gives them again for a load. The worker
+// answers a save with the state and with the picture of that moment.
+//
+// A load is all or nothing. Before it, the worker hands over what was
+// written, and, if asked, saves the machine as it is, so that the load can
+// be undone. After it, the tracks the state carries are the truth for the
+// disks in the drives: the answer brings every track that differs from the
+// disk's image, for the page to bring its stored changes in line
+// (`../app/saves.ts` says how).
 
 import { STATUS_LEN } from '../core/machine-json.ts';
 import type { ExportReport, InsertReport, MachineFacts } from '../core/machine-json.ts';
+import type { StateFailure, StateInfo } from '../core/state-json.ts';
 import type { SpeedSample } from './pacing.ts';
 
 /** The most picture buffers in circulation. */
@@ -57,6 +72,51 @@ export const CHANGES_INTERVAL_MS = 1000;
 
 /** How many 16-bit values a sound buffer holds: more than the samples of two fields at 192,000 Hz. */
 export const AUDIO_CHUNK_VALUES = 16_384;
+
+/** The image of a disk that a saved state names, for a load. */
+export interface LoadDisk {
+  drive: number;
+  /** The number the page made up for this insertion; see "Disks" above. */
+  token: number;
+  /** The name the drive shows afterwards. */
+  name: string;
+  /** The plain image as it was imported. Transferred. */
+  image: ArrayBuffer;
+  writeProtected: boolean;
+}
+
+/** A state as the worker saved it. */
+export interface SavedState {
+  info: StateInfo;
+  /** The state. Transferred. */
+  data: ArrayBuffer;
+  /** The picture of that moment: one field, rows of pixels of four bytes (red, green, blue, alpha), or `null`. Transferred. */
+  picture: ArrayBuffer | null;
+  width: number;
+  height: number;
+  /** The raw codes of the keys that were down in the machine at that moment. */
+  keys: number[];
+}
+
+/** A disk in a drive after a load. */
+export interface LoadedDisk {
+  token: number;
+  name: string;
+  writeProtected: boolean;
+  /** Every track that differs from the disk's image, as a block of `disk-changes.ts`, or `null` if none does. Transferred. */
+  block: ArrayBuffer | null;
+}
+
+/** What a load did. */
+export interface LoadedState {
+  /** A machine was built for the state, and runs; `false`: the state went into the machine that was on, which runs or pauses as before. */
+  built: boolean;
+  facts: MachineFacts;
+  /** One entry per drive, DF0 first; `null` for an empty drive. */
+  disks: (LoadedDisk | null)[];
+  /** The machine as it was just before the load, if that was asked for and a machine was on. */
+  before: SavedState | null;
+}
 
 /** From the page to the worker. */
 export type ToWorker =
@@ -109,6 +169,35 @@ export type ToWorker =
   | { type: 'write-protect'; drive: number; on: boolean }
   /** Make a disk image of a drive's disk as it is now. Answered by `exported` with the same `id`. */
   | { type: 'export'; id: number; drive: number }
+  /**
+   * Save the state of the running machine. What was written to its disks
+   * is handed over first. Answered by `state-saved` with the same `id`.
+   */
+  | { type: 'save-state'; id: number; picture: boolean }
+  /**
+   * Load a state. `state` and `rom` are transferred. The state goes into
+   * the machine that is on if it is the state's machine; otherwise, and if
+   * `rom` is given, a machine is built for it on that ROM, with `audioRate`
+   * samples per second and, if no machine was on, `audio` as the place for
+   * its sound. With `keep`, a machine that is on is saved first. Answered
+   * by `state-loaded` with the same `id`.
+   */
+  | {
+      type: 'load-state';
+      id: number;
+      state: ArrayBuffer;
+      rom: ArrayBuffer | null;
+      audioRate: number;
+      audio: MessagePort | null;
+      disks: LoadDisk[];
+      keep: boolean;
+      /**
+       * The keys that were down when the state was saved. After the load
+       * the worker lets go of those the user does not hold now, and sets
+       * the controller ports to what the user holds now.
+       */
+      keys: number[];
+    }
   /** A picture buffer the page has no more use for. Transferred. */
   | { type: 'recycle'; buffer: ArrayBuffer }
   /** Makes the core stop on purpose. For tests of what the app does then; nothing in the interface sends it. */
@@ -137,6 +226,10 @@ export type FromWorker =
   | { type: 'changes'; drive: number; token: number; block: ArrayBuffer; status: ArrayBuffer }
   | { type: 'flushed'; id: number }
   | { type: 'exported'; id: number; report: ExportReport | null; data: ArrayBuffer | null; status: ArrayBuffer }
+  /** Exactly one of `saved` and `failure` is set. */
+  | { type: 'state-saved'; id: number; saved: SavedState | null; failure: StateFailure | null; status: ArrayBuffer }
+  /** Exactly one of `loaded` and `failure` is set. After a failure the machine and its disks are as they were. */
+  | { type: 'state-loaded'; id: number; loaded: LoadedState | null; failure: StateFailure | null; status: ArrayBuffer }
   /** The core stopped (a panic) or the worker failed. The worker is of no more use. */
   | { type: 'crashed'; reason: string };
 
