@@ -604,6 +604,42 @@ fn the_pointers_follow_the_line() {
 }
 
 #[test]
+fn chosen_behaviour_the_modulo_of_channel_c_moves_both_pointers() {
+    // Not in the manual (marked UNDOCUMENTED in the blitter), which has both
+    // modulos set to the width of the bitplane: with any other value in
+    // BLTDMOD the line is the same, in every direction.
+    let centre = (40, 40);
+    for (x, y) in [
+        (20, 7),
+        (7, 20),
+        (-7, 20),
+        (-20, 7),
+        (-20, -7),
+        (-7, -20),
+        (7, -20),
+        (20, -7),
+        (0, 20),
+        (0, -20),
+    ] {
+        let line = Line::solid(centre, (centre.0 + x, centre.1 + y));
+        for modulo in [0, 2, 0xFFF0] {
+            let (mut blitter, mut ram) = small_machine();
+            let mut reference = ram.clone();
+            line.draw_reference(&mut reference, SMALL);
+            line.start(&mut blitter, SMALL);
+            // The line has been started and has not had a cycle yet.
+            blitter.write_register(register::BLTDMOD, modulo);
+            blitter.run_to_completion(&mut ram);
+            assert_eq!(
+                ram.words, reference.words,
+                "{line:?}, BLTDMOD {modulo:#06X}"
+            );
+            assert_eq!(blitter.pointer(Channel::D), blitter.pointer(Channel::C));
+        }
+    }
+}
+
+#[test]
 fn chosen_behaviour_the_blitter_keeps_the_moving_values_in_the_control_registers() {
     // Not in the manual (marked UNDOCUMENTED in the blitter): the A shift,
     // the texture position and the sign flag are changed in place.

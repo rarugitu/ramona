@@ -475,9 +475,11 @@ impl Blitter {
     /// UNDOCUMENTED: appendix A calls BLTAPTL the accumulator; the sign is
     /// taken from bit 15 of the pointer after the addition.
     /// UNDOCUMENTED: the manual has BLTCMOD and BLTDMOD both set to the
-    /// width of the bitplane and both pointers to the first pixel. Each
-    /// pointer moves by its own modulo here, and both move whether or not
-    /// their USE bits are set.
+    /// width of the bitplane and both pointers to the first pixel. It does
+    /// not say what happens when the two modulos differ. Here BLTCMOD moves
+    /// both pointers and BLTDMOD is not looked at: a line is read and
+    /// written at the same place, so one modulo is enough. Both pointers
+    /// move whether or not their USE bits are set.
     const fn advance_line(&mut self) {
         let negative = self.bltcon1 & bltcon1::SIGN != 0;
         let term = if negative { self.bltbmod } else { self.bltamod };
@@ -523,18 +525,16 @@ impl Blitter {
         self.bltdpt = self.moved(self.bltdpt, word_offset);
     }
 
-    /// Moves the pixel one row up or down: the pointers move by the modulo,
-    /// which the processor set to the width of the bitplane in bytes.
+    /// Moves the pixel one row up or down: both pointers move by the modulo
+    /// of channel C, which the processor set to the width of the bitplane in
+    /// bytes (see [`Blitter::advance_line`] on the modulo of channel D).
     const fn line_step_vertical(&mut self, up: bool) {
-        let c_offset = Self::modulo_offset(self.bltcmod);
-        let d_offset = Self::modulo_offset(self.bltdmod);
+        let mut offset = Self::modulo_offset(self.bltcmod);
         if up {
-            self.bltcpt = self.moved(self.bltcpt, -c_offset);
-            self.bltdpt = self.moved(self.bltdpt, -d_offset);
-        } else {
-            self.bltcpt = self.moved(self.bltcpt, c_offset);
-            self.bltdpt = self.moved(self.bltdpt, d_offset);
+            offset = -offset;
         }
+        self.bltcpt = self.moved(self.bltcpt, offset);
+        self.bltdpt = self.moved(self.bltdpt, offset);
         self.line_dot_done = false;
     }
 
