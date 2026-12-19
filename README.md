@@ -16,6 +16,7 @@ An Amiga emulator for your web browser. It runs entirely on your device and play
 Written, each with tests derived from the manufacturers' manuals:
 
 - the 68000 processor, with clock counts from Motorola's tables;
+- the 68EC020 processor for the later Amiga 1200, which no machine uses yet;
 - the custom chips of the original chip set: Agnus (beam, DMA slots, Copper, blitter), Denise (bitplanes, sprites, collisions) and Paula (interrupts, audio, serial port, disk controller);
 - the two 8520 interface adapters, the keyboard and the floppy drives;
 - the Amiga 500 itself, which wires them together and shares the chip bus between the processor and the chips one colour clock at a time;

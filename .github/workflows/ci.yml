@@ -48,6 +48,12 @@ jobs:
       - name: Tests of the core and the other crates
         run: cargo test --workspace
 
+      # Numbers to compare between changes, not a gate: hosted runners differ in speed.
+      - name: Speed of the core
+        shell: bash
+        run: |
+          cargo test --release -p ramona-core --test machine_speed --test cpu_ec020_speed --no-run
+          { echo '```'; cargo test -q --release -p ramona-core --test machine_speed --test cpu_ec020_speed -- --ignored --nocapture --test-threads=1; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Licence gate for Rust dependencies
         run: |
           command -v cargo-deny >/dev/null || cargo install --locked cargo-deny --version 0.22.3
