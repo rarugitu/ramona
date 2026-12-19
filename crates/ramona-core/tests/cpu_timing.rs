@@ -1,11 +1,13 @@
 //! Instruction execution times: the clock periods and the numbers of read
 //! and write cycles of each instruction against Motorola's tables.
 //!
-//! The figures here are typed from the tables of the 1983 MC68000 data sheet
-//! (DS, Tables 7-3 to 7-16) and of the M68000 User's Manual (UM, Tables 8-1
-//! to 8-14), separately from the processor's own timing module. A figure
-//! "n(r/w)" is n clock periods with r read and w write cycles. Where both
-//! texts are unreadable or disagree, the comment at the figure says so.
+//! The figures here are typed from page images of the tables of the M68000
+//! User's Manual (UM, Tables 8-1 to 8-14, pages 8-2 to 8-11) and of the 1983
+//! MC68000 data sheet (DS, Tables 7-3 to 7-16, pages 7-5 to 7-11/7-12),
+//! separately from the processor's own timing module. A figure "n(r/w)" is
+//! n clock periods with r read and w write cycles. The two manuals agree in
+//! all but thirteen cells; at each of those the comment says what each
+//! prints and which is expected here. `src/cpu/timing.rs` gives the reasons.
 //!
 //! Every measurement also checks that the clock periods are four for each
 //! bus cycle plus the idle time reported to the bus.
@@ -113,26 +115,21 @@ fn destination(kind: Kind) -> Ea {
     }
 }
 
-/// "Effective Address Calculation Times", DS Table 7-3 and UM Table 8-1:
-/// byte and word, then long. "The total includes fetching any extension
-/// words, computing the address, and fetching the memory operand."
-///
-/// DS Table 7-3 is unreadable in the OCR text. UM Table 8-1 gives every
-/// byte/word figure, and of the long ones all but four: the register rows
-/// (which the text says take no time: the tables for register operands add
-/// nothing), "(An)", "(xxx).L" and "(d16,PC)". Those are taken as the
-/// byte/word figure plus one read cycle, as in every readable row.
+/// "Effective Address Calculation Times", UM Table 8-1 (p. 8-2) and DS
+/// Table 7-3 (p. 7-5), which agree in every cell: byte and word, then long.
+/// "The total includes fetching any extension words, computing the address,
+/// and fetching the memory operand."
 fn ea_time(kind: Kind, size: Sz) -> Time {
     let (short, long) = match kind {
         Kind::Dn | Kind::An => ((0, 0, 0), (0, 0, 0)),
-        Kind::Ind => ((4, 1, 0), (8, 2, 0)), // long: not readable
+        Kind::Ind => ((4, 1, 0), (8, 2, 0)),
         Kind::Inc => ((4, 1, 0), (8, 2, 0)),
         Kind::Dec => ((6, 1, 0), (10, 2, 0)),
         Kind::Disp => ((8, 2, 0), (12, 3, 0)),
         Kind::Idx => ((10, 2, 0), (14, 3, 0)),
         Kind::AbsW => ((8, 2, 0), (12, 3, 0)),
-        Kind::AbsL => ((12, 3, 0), (16, 4, 0)), // long: not readable
-        Kind::PcDisp => ((8, 2, 0), (12, 3, 0)), // long: not readable
+        Kind::AbsL => ((12, 3, 0), (16, 4, 0)),
+        Kind::PcDisp => ((8, 2, 0), (12, 3, 0)),
         Kind::PcIdx => ((10, 2, 0), (14, 3, 0)),
         Kind::Imm => ((4, 1, 0), (8, 2, 0)),
     };
@@ -145,22 +142,16 @@ fn is_memory(kind: Kind) -> bool {
 
 // ----- MOVE ----------------------------------------------------------------------
 
-/// "Move Long Instruction Execution Times", UM Table 8-3, cross-checked
-/// with the readable cells of DS Table 7-5. Rows are sources in the order of
-/// [`KINDS`]; columns are the destinations Dn, An, (An), (An)+, -(An),
-/// (d16,An), (d8,An,Xn), (xxx).W, (xxx).L.
+/// "Move Long Instruction Execution Times", UM Table 8-3 (p. 8-3) and DS
+/// Table 7-5 (p. 7-5), which agree in every cell. Rows are sources in the
+/// order of [`KINDS`]; columns are the destinations Dn, An, (An), (An)+,
+/// -(An), (d16,An), (d8,An,Xn), (xxx).W, (xxx).L.
 ///
-/// Notes on the OCR text:
-/// - Row Dn: the cells for (d16,An) and (d8,An,Xn) are unreadable in both
-///   texts; they are given here as in row An, which is identical in every
-///   readable cell.
-/// - Rows An and (An): the first digit of the cells for (d16,An),
-///   (d8,An,Xn) and (xxx).W is lost in the UM text ("6(2/2", "4(4/2"). DS
-///   has "26(4/2)" and "28(5/2)" in row (An).
-/// - Row (d16,PC), column (xxx).L: the UM text has "32(5/2"; DS is
-///   unreadable there. The instruction has four words and reads a long
-///   operand, which is six read cycles, as in the rows (d16,An) and (xxx).W
-///   with the same total; "32(6/2)" is used and the cell is flagged.
+/// One cell is not as printed: row (d16,PC), column (xxx).L, is "32(5/2)"
+/// in both manuals. The instruction has four words and reads a long
+/// operand, which is six read cycles, as in the rows (d16,An) and (xxx).W
+/// with the same total, and as the MC68008 table has it (UM Table 7-4,
+/// p. 7-3: "64(12/4)"). "32(6/2)" is expected here.
 #[rustfmt::skip]
 const MOVE_LONG: [[Time; 9]; 12] = [
     // Dn
@@ -189,51 +180,35 @@ const MOVE_LONG: [[Time; 9]; 12] = [
     [(12, 3, 0), (12, 3, 0), (20, 3, 2), (20, 3, 2), (20, 3, 2), (24, 4, 2), (26, 4, 2), (24, 4, 2), (28, 5, 2)],
 ];
 
-/// A cell the OCR text of neither manual shows.
-const U: Option<Time> = None;
-
-const fn t(clocks: u32, reads: u32, writes: u32) -> Option<Time> {
-    Some((clocks, reads, writes))
-}
-
-/// "Move Byte and Word Instruction Execution Times", DS Table 7-4 (UM Table
-/// 8-2 is unreadable but for the two register cells of row Dn). Less than
-/// half of the cells are readable; the others are `U`. The OCR text gives
-/// the readable cells of a row in order but without their columns: a cell
-/// is put in the column its position in the row allows. Where two columns
-/// were possible they are ones that have equal figures in every complete
-/// row of the long table, (d16,An) and (xxx).W.
-///
-/// An unreadable cell is checked through the long table instead: a word
-/// move makes one read cycle fewer where the source is in memory or
-/// immediate, and one write cycle fewer where the destination is in memory.
-/// The readable cells all agree with that.
+/// "Move Byte and Word Instruction Execution Times", UM Table 8-2 (p. 8-2)
+/// and DS Table 7-4 (p. 7-5), which agree in every cell. Rows and columns
+/// as in [`MOVE_LONG`].
 #[rustfmt::skip]
-const MOVE_WORD: [[Option<Time>; 9]; 12] = [
+const MOVE_WORD: [[Time; 9]; 12] = [
     // Dn
-    [t(4, 1, 0), t(4, 1, 0), t(8, 1, 1), t(8, 1, 1), t(8, 1, 1), U, U, U, U],
+    [(4, 1, 0), (4, 1, 0), (8, 1, 1), (8, 1, 1), (8, 1, 1), (12, 2, 1), (14, 2, 1), (12, 2, 1), (16, 3, 1)],
     // An
-    [U, U, t(8, 1, 1), t(8, 1, 1), t(8, 1, 1), U, U, U, U],
+    [(4, 1, 0), (4, 1, 0), (8, 1, 1), (8, 1, 1), (8, 1, 1), (12, 2, 1), (14, 2, 1), (12, 2, 1), (16, 3, 1)],
     // (An)
-    [U, U, t(12, 2, 1), t(12, 2, 1), t(12, 2, 1), U, U, U, t(20, 4, 1)],
+    [(8, 2, 0), (8, 2, 0), (12, 2, 1), (12, 2, 1), (12, 2, 1), (16, 3, 1), (18, 3, 1), (16, 3, 1), (20, 4, 1)],
     // (An)+
-    [U, U, U, U, U, t(16, 3, 1), U, U, t(20, 4, 1)],
+    [(8, 2, 0), (8, 2, 0), (12, 2, 1), (12, 2, 1), (12, 2, 1), (16, 3, 1), (18, 3, 1), (16, 3, 1), (20, 4, 1)],
     // -(An)
-    [U, U, U, U, U, t(18, 3, 1), U, U, t(22, 4, 1)],
+    [(10, 2, 0), (10, 2, 0), (14, 2, 1), (14, 2, 1), (14, 2, 1), (18, 3, 1), (20, 3, 1), (18, 3, 1), (22, 4, 1)],
     // (d16,An)
-    [t(12, 3, 0), U, U, U, U, t(20, 4, 1), t(22, 4, 1), t(20, 4, 1), t(24, 5, 1)],
+    [(12, 3, 0), (12, 3, 0), (16, 3, 1), (16, 3, 1), (16, 3, 1), (20, 4, 1), (22, 4, 1), (20, 4, 1), (24, 5, 1)],
     // (d8,An,Xn)
-    [t(14, 3, 0), U, t(18, 3, 1), U, U, t(22, 4, 1), U, t(22, 4, 1), U],
+    [(14, 3, 0), (14, 3, 0), (18, 3, 1), (18, 3, 1), (18, 3, 1), (22, 4, 1), (24, 4, 1), (22, 4, 1), (26, 5, 1)],
     // (xxx).W
-    [t(12, 3, 0), U, t(16, 3, 1), U, U, t(20, 4, 1), U, U, U],
+    [(12, 3, 0), (12, 3, 0), (16, 3, 1), (16, 3, 1), (16, 3, 1), (20, 4, 1), (22, 4, 1), (20, 4, 1), (24, 5, 1)],
     // (xxx).L
-    [t(16, 4, 0), U, t(20, 4, 1), t(20, 4, 1), U, t(24, 5, 1), U, t(24, 5, 1), t(28, 6, 1)],
+    [(16, 4, 0), (16, 4, 0), (20, 4, 1), (20, 4, 1), (20, 4, 1), (24, 5, 1), (26, 5, 1), (24, 5, 1), (28, 6, 1)],
     // (d16,PC)
-    [t(12, 3, 0), U, U, U, U, t(20, 4, 1), t(22, 4, 1), t(20, 4, 1), U],
+    [(12, 3, 0), (12, 3, 0), (16, 3, 1), (16, 3, 1), (16, 3, 1), (20, 4, 1), (22, 4, 1), (20, 4, 1), (24, 5, 1)],
     // (d8,PC,Xn)
-    [t(14, 3, 0), U, U, U, U, t(22, 4, 1), t(24, 4, 1), t(22, 4, 1), U],
+    [(14, 3, 0), (14, 3, 0), (18, 3, 1), (18, 3, 1), (18, 3, 1), (22, 4, 1), (24, 4, 1), (22, 4, 1), (26, 5, 1)],
     // #<data>
-    [t(8, 2, 0), U, U, U, U, t(16, 3, 1), t(18, 3, 1), t(16, 3, 1), t(20, 4, 1)],
+    [(8, 2, 0), (8, 2, 0), (12, 2, 1), (12, 2, 1), (12, 2, 1), (16, 3, 1), (18, 3, 1), (16, 3, 1), (20, 4, 1)],
 ];
 
 fn time_of_move(size: Sz, src: Kind, dst: Kind) -> Time {
@@ -259,25 +234,9 @@ fn move_long_table() {
 
 #[test]
 fn move_byte_and_word_table() {
-    let mut readable = 0;
     for (row, &src) in KINDS.iter().enumerate() {
         for (column, &dst) in KINDS[..9].iter().enumerate() {
-            let expected = match MOVE_WORD[row][column] {
-                Some(time) => {
-                    readable += 1;
-                    time
-                }
-                None => {
-                    let long = MOVE_LONG[row][column];
-                    let fewer_reads = u32::from(is_memory(src) || src == Kind::Imm);
-                    let fewer_writes = u32::from(is_memory(dst));
-                    (
-                        long.0 - 4 * (fewer_reads + fewer_writes),
-                        long.1 - fewer_reads,
-                        long.2 - fewer_writes,
-                    )
-                }
-            };
+            let expected = MOVE_WORD[row][column];
             assert_eq!(
                 time_of_move(Sz::W, src, dst),
                 expected,
@@ -293,14 +252,10 @@ fn move_byte_and_word_table() {
             }
         }
     }
-    assert_eq!(
-        readable, 47,
-        "the number of cells typed from the data sheet"
-    );
 }
 
 /// The effective address table by itself, through TST, whose own time is
-/// "4(1/0)+" for every size (DS Table 7-8).
+/// "4(1/0)+" for every size (UM Table 8-6, p. 8-6; DS Table 7-8, p. 7-7).
 #[test]
 fn effective_address_times_through_tst() {
     for size in SIZES {
@@ -330,7 +285,8 @@ fn effective_address_times_through_tst() {
 
 // ----- standard instructions --------------------------------------------------------
 
-/// The base time of `op <ea>,Dn` (DS Table 7-6).
+/// The base time of `op <ea>,Dn`. UM Table 8-4 (p. 8-4) and DS Table 7-6
+/// (p. 7-6), which agree in every cell:
 ///
 /// | instruction | size       | op<ea>,An  | op<ea>,Dn  | op Dn,<M>  |
 /// | ADD, SUB    | byte, word | 8(1/0)+    | 4(1/0)+    | 8(1/1)+    |
@@ -463,8 +419,9 @@ fn standard_instructions_to_an_address_register() {
 /// defined as: MULU: n = the number of ones in the <ea>; MULS: n =
 /// concatenate the <ea> with a zero as the LSB; n is the resultant number of
 /// 10 or 01 patterns in the 17-bit source; i.e., worst case happens when
-/// the source is $5555." (UM 8.3. The DS text prints "MULU" at both
-/// definitions.) The table's own entry, "70(1/0)+*", is the maximum.
+/// the source is $5555." (The note under UM Table 8-4, p. 8-4. The DS
+/// prints "MULU" at both definitions under its Table 7-6, p. 7-6.) The
+/// table's own entry, "70(1/0)+*", is the maximum.
 #[test]
 fn multiply_times_depend_on_the_source() {
     // (source, n for MULU, n for MULS), counted by hand.
@@ -502,11 +459,12 @@ fn multiply_times_depend_on_the_source() {
     }
 }
 
-/// DIVU "140(1/0)+*", DIVS "158(1/0)+*", "* indicates maximum value". The
-/// manuals give no formula ("less than 10% difference between the best and
-/// worst case timings"), so the processor takes the maximum for every
-/// division. This test pins that down; it is not a measurement of a real
-/// processor.
+/// DIVU "140(1/0)+*", DIVS "158(1/0)+*", "* indicates maximum value" (UM
+/// Table 8-4, p. 8-4; DS Table 7-6, p. 7-6). Neither manual gives a formula
+/// ("less than 10% difference between the best- and worst-case timings"),
+/// so the processor takes the maximum for every division. This test pins
+/// that down; it is not a measurement of a real processor, and the exact
+/// times remain open.
 #[test]
 fn divide_times_are_the_tables_maximum() {
     for (dividend, divisor) in [
@@ -546,21 +504,25 @@ const MEMORY_DESTINATIONS: [Kind; 7] = [
     Kind::AbsL,
 ];
 
-/// DS Table 7-7 (UM Table 8-5 is unreadable but for four cells, which
-/// agree):
+/// UM Table 8-5 (p. 8-5) and DS Table 7-7 (p. 7-7):
 ///
 /// | instruction                 | size       | op #,Dn | op #,An | op #,M   |
 /// | ADDI, SUBI, ANDI, ORI, EORI | byte, word | 8(2/0)  | -       | 12(2/1)+ |
 /// |                             | long       | 16(3/0) | -       | 20(3/2)+ |
 /// | CMPI                        | byte, word | 8(2/0)  | -       | 8(2/0)+  |
 /// |                             | long       | 14(3/0) | -       | 12(3/0)+ |
-/// | ADDQ, SUBQ                  | byte, word | 4(1/0)  | 8(1/0)  | 8(1/1)+  |
+/// | ADDQ, SUBQ                  | byte, word | 4(1/0)  | 8(1/0)* | 8(1/1)+  |
 /// |                             | long       | 8(1/0)  | 8(1/0)  | 12(1/2)+ |
 /// | MOVEQ                       | long       | 4(1/0)  | -       | -        |
 ///
-/// The DS text has "20(3/1)+" for ANDI long to memory; a long word is
-/// written in two cycles, as the same cell of the four sister instructions
-/// says, so (3/2) is expected here. The row label of SUBI is unreadable.
+/// "* word only" (DS). The manuals disagree in three cells:
+///
+/// - ANDI long to Dn: DS "16(3/0)", UM "14(3/0)". The DS figure, which
+///   both manuals have for ADDI, SUBI, ORI and EORI, is expected here.
+/// - ANDI long to memory: UM "20(3/2)+", DS "20(3/1)+". The UM figure is
+///   expected here: a long word is written in two cycles.
+/// - ADDQ word to An: DS "8(1/0)*", UM "4(1/0)*". The DS figure, which
+///   both manuals have for SUBQ, is expected here.
 #[test]
 fn immediate_instructions() {
     type Encoder = fn(Sz, u32, Ea) -> Vec<u16>;
@@ -640,7 +602,7 @@ fn quick_instructions() {
 
 // ----- single operand instructions ---------------------------------------------------------
 
-/// DS Table 7-8 (UM Table 8-6 is unreadable):
+/// UM Table 8-6 (p. 8-6) and DS Table 7-8 (p. 7-7):
 ///
 /// | instruction         | size        | register | memory    |
 /// | CLR, NEG, NEGX, NOT | byte, word  | 4(1/0)   | 8(1/1)+   |
@@ -650,6 +612,10 @@ fn quick_instructions() {
 /// |                     | byte, true  | 6(1/0)   | 8(1/1)+   |
 /// | TAS                 | byte        | 4(1/0)   | 10(1/1)+  |
 /// | TST                 | all         | 4(1/0)   | 4(1/0)+   |
+///
+/// The manuals disagree in one cell: TAS in memory is "10(1/1)+" in the DS
+/// and "14(2/1)+" in the UM, which is the figure of the MC68008 (UM Table
+/// 7-7, p. 7-6). The DS figure is expected here.
 #[test]
 fn single_operand_instructions() {
     type Encoder = fn(Sz, Ea) -> Vec<u16>;
@@ -722,9 +688,9 @@ fn nbcd_scc_and_tas() {
 
 // ----- shifts ---------------------------------------------------------------------------------
 
-/// DS Table 7-9 (UM Table 8-7 is unreadable): register "6 + 2n(1/0)" for
-/// byte and word, "8 + 2n(1/0)" for long; memory "8(1/1)+"; "n is the shift
-/// or rotate count".
+/// UM Table 8-7 (p. 8-6) and DS Table 7-9 (p. 7-8), which agree: register
+/// "6 + 2n(1/0)" for byte and word, "8 + 2n(1/0)" for long; memory
+/// "8(1/1)+"; "n is the shift or rotate count".
 #[test]
 fn shift_and_rotate_instructions() {
     for kind in [asm::AS, asm::LS, asm::ROX, asm::RO] {
@@ -765,7 +731,8 @@ fn shift_and_rotate_instructions() {
 
 // ----- bit manipulation --------------------------------------------------------------------------
 
-/// DS Table 7-10 (UM Table 8-8 is unreadable):
+/// UM Table 8-8 (p. 8-7) and DS Table 7-10 (p. 7-8), which agree in every
+/// cell:
 ///
 /// | instruction | size | dynamic register | dynamic memory | static register | static memory |
 /// | BCHG        | byte | -                | 8(1/1)+        | -               | 12(2/1)+      |
@@ -777,9 +744,10 @@ fn shift_and_rotate_instructions() {
 /// | BTST        | byte | -                | 4(1/0)+        | -               | 8(2/0)+       |
 /// |             | long | 6(1/0)           | -              | 10(2/0)         | -             |
 ///
-/// "* indicates maximum value": the manuals do not say what the lower
-/// values are or when they apply, so the processor takes the maximum for
-/// every bit number, and this test pins that down.
+/// "* indicates maximum value" (UM: "Indicates maximum value; data
+/// addressing mode only"): neither manual says what the lower values are or
+/// when they apply, so the processor takes the maximum for every bit
+/// number, and this test pins that down. The exact times remain open.
 #[test]
 fn bit_manipulation_instructions() {
     // (kind, dynamic register, dynamic memory, static register, static memory)
@@ -823,8 +791,8 @@ fn bit_manipulation_instructions() {
 
 // ----- conditional instructions ---------------------------------------------------------------------
 
-/// DS Table 7-11 (UM Table 8-9 is unreadable but for three cells, which
-/// agree):
+/// UM Table 8-9 (p. 8-7) and DS Table 7-11 (p. 7-9), which agree in every
+/// cell:
 ///
 /// | instruction | displacement | branch taken | branch not taken |
 /// | Bcc         | byte         | 10(2/0)      | 8(1/0)           |
@@ -860,8 +828,8 @@ fn conditional_instructions() {
 
 // ----- JMP, JSR, LEA, PEA, MOVEM ------------------------------------------------------------------------
 
-/// The columns of DS Table 7-12: (An), d(An), d(An,ix), xxx.W, xxx.L,
-/// d(PC), d(PC,ix). ((An)+ and -(An) exist for MOVEM only.)
+/// The columns of UM Table 8-10 and DS Table 7-12: (An), d(An), d(An,ix),
+/// xxx.W, xxx.L, d(PC), d(PC,ix). ((An)+ and -(An) exist for MOVEM only.)
 const CONTROL: [Kind; 7] = [
     Kind::Ind,
     Kind::Disp,
@@ -872,7 +840,8 @@ const CONTROL: [Kind; 7] = [
     Kind::PcIdx,
 ];
 
-/// DS Table 7-12 (the same rows of UM Table 8-10 are unreadable):
+/// UM Table 8-10 (p. 8-8) and DS Table 7-12 (p. 7-9), which agree in these
+/// rows:
 ///
 /// | instr | (An)    | d(An)   | d(An,ix) | xxx.W   | xxx.L   | d(PC)   | d(PC,ix) |
 /// | JMP   | 8(2/0)  | 10(2/0) | 14(3/0)  | 10(2/0) | 12(3/0) | 10(2/0) | 14(3/0)  |
@@ -933,8 +902,8 @@ fn jmp_jsr_lea_pea() {
     }
 }
 
-/// DS Table 7-12 and UM Table 8-10, MOVEM, "n is the number of registers to
-/// move":
+/// UM Table 8-10 (p. 8-8) and DS Table 7-12 (p. 7-9), MOVEM, "n is the
+/// number of registers to move":
 ///
 /// | direction | size | (An)  | (An)+ | -(An) | d(An)  | d(An,ix) | xxx.W  | xxx.L  | d(PC)  | d(PC,ix) |
 /// | M -> R    | word | 12+4n | 12+4n | -     | 16+4n  | 18+4n    | 16+4n  | 20+4n  | 16+4n  | 18+4n    |
@@ -946,8 +915,10 @@ fn jmp_jsr_lea_pea() {
 /// |           | long | 8+8n  | -     | 8+8n  | 12+8n  | 14+8n    | 12+8n  | 16+8n  | -      | -        |
 /// |           |      | (2/2n)|       | (2/2n)| (3/2n) | (3/2n)   | (3/2n) | (4/2n) |        |          |
 ///
-/// (The UM text prints "(3+n/0)" for (An)+ long and "(4n/0)" for d(PC)
-/// word; DS has "(3+2n/0)" and "(4+n/0)".)
+/// The manuals disagree in two cells: the UM prints "(3+n/0)" for (An)+
+/// long and "(4n/0)" for d(PC) word, the DS "(3+2n/0)" and "(4+n/0)", as
+/// the cells next to them in both manuals. The DS figures are expected
+/// here.
 #[test]
 fn movem() {
     // (kind, base clocks, base reads) for memory to registers.
@@ -997,8 +968,8 @@ fn movem() {
 
 // ----- multiprecision ---------------------------------------------------------------------------------------
 
-/// DS Table 7-13 (UM Table 8-11 is unreadable but for one row, which
-/// agrees):
+/// UM Table 8-11 (p. 8-9) and DS Table 7-13 (p. 7-10), which agree in every
+/// cell:
 ///
 /// | instruction | size       | op Dn,Dn | op M,M   |
 /// | ADDX, SUBX  | byte, word | 4(1/0)   | 18(3/1)  |
@@ -1051,8 +1022,7 @@ fn multiprecision_instructions() {
 
 // ----- miscellaneous ------------------------------------------------------------------------------------------
 
-/// DS Table 7-14 (UM Table 8-12 is unreadable but for some figures without
-/// their rows):
+/// UM Table 8-12 (p. 8-10) and DS Table 7-14 (p. 7-10):
 ///
 /// | instruction                 | register  | memory    |
 /// | ANDI, EORI, ORI to CCR, SR  | 20(3/0)   | -         |
@@ -1071,6 +1041,11 @@ fn multiprecision_instructions() {
 /// | SWAP                        | 4(1/0)    | -         |
 /// | TRAPV                       | 4(1/0)    | -         |
 /// | UNLK                        | 12(3/0)   | -         |
+///
+/// The manuals disagree on two instructions. MOVE to CCR is "12(2/0)" and
+/// "12(2/0)+" in the DS and "12(1/0)" and "12(1/0)+" in the UM; RTR is
+/// "20(5/0)" in the DS and "20(2/0)" in the UM. The DS figures, which both
+/// manuals have for MOVE to SR and for RTE, are expected here.
 #[test]
 fn miscellaneous_instructions() {
     let cases: Vec<(&str, Vec<u16>, Time)> = vec![
@@ -1155,7 +1130,7 @@ fn miscellaneous_instructions() {
     }
 }
 
-/// DS Table 7-15 and UM Table 8-13, MOVEP: word 16(2/2) to memory and
+/// UM Table 8-13 (p. 8-10) and DS Table 7-15 (p. 7-10), MOVEP: word 16(2/2) to memory and
 /// 16(4/0) to the register; long 24(2/4) and 24(6/0).
 #[test]
 fn movep() {
@@ -1180,27 +1155,32 @@ fn movep() {
 
 // ----- exception processing --------------------------------------------------------------------------------------
 
-/// DS Table 7-16 (UM Table 8-14 is unreadable): "the time for all stacking,
-/// the vector fetch, and the fetch of the first two instruction words of
-/// the handler routine".
+/// UM Table 8-14 (p. 8-11): "the times for all stacking, the vector fetch,
+/// and the fetch of the first instruction of the handler routine".
 ///
 /// | exception           | periods   |
 /// | Address Error       | 50(4/7)   |
 /// | Bus Error           | 50(4/7)   |
-/// | CHK Instruction     | 44(5/4)+  |
-/// | Divide by Zero      | 42(5/4)   |
+/// | CHK Instruction     | 40(4/3)+  |
+/// | Divide by Zero      | 38(4/3)+  |
 /// | Illegal Instruction | 34(4/3)   |
 /// | Interrupt           | 44(5/3)*  |
 /// | Privilege Violation | 34(4/3)   |
 /// | RESET               | 40(6/0)   |
 /// | Trace               | 34(4/3)   |
-/// | TRAP Instruction    | 38(4/4)   |
-/// | TRAPV Instruction   | 34(4/3)   |
+/// | TRAP Instruction    | 34(4/3)   |
+/// | TRAPV Instruction   | 34(5/3)   |
 ///
 /// "* The interrupt acknowledge cycle is assumed to take four clock
 /// periods."
+///
+/// DS Table 7-16 (p. 7-11/7-12) has the same figures but for CHK, zero
+/// divide, TRAP and TRAPV: see
+/// [`exception_processing_times_of_the_trapping_instructions`]. The line
+/// 1010 and line 1111 exceptions have no row in either table; the figure of
+/// the illegal instruction is assumed for them.
 #[test]
-fn exception_processing_times_with_consistent_figures() {
+fn exception_processing_times_of_the_rows_the_manuals_agree_on() {
     assert_eq!(
         time_of(&asm::illegal(), |_| {}),
         (34, 4, 3),
@@ -1221,11 +1201,6 @@ fn exception_processing_times_with_consistent_figures() {
         time_of(&asm::reset(), user),
         (34, 4, 3),
         "privilege violation"
-    );
-    assert_eq!(
-        time_of(&asm::trapv(), |m| m.cpu.set_ccr(V)),
-        (34, 4, 3),
-        "TRAPV"
     );
     // Trace: the traced NOP, 4(1/0), and the exception in one step.
     let traced = time_of(&asm::nop(), |m| m.cpu.set_sr(0xA700));
@@ -1253,52 +1228,59 @@ fn exception_processing_times_with_consistent_figures() {
     assert_eq!(clocks, 4 * 6 + m.bus.idle_clocks());
 }
 
-/// The rows of DS Table 7-16 for TRAP, CHK and zero divide do not agree
-/// with the frame these exceptions stack: UM Figure 6-5 and UM 6.2.5 have
-/// three words (status register, program counter high and low), three
-/// write cycles, as the table itself says for the other exceptions with
-/// that frame; the table prints "(4/4)" for TRAP and "(5/4)" for CHK and
-/// zero divide. The UM table cannot be read to settle it.
+/// The four rows in which the manuals disagree:
 ///
-/// The processor uses the printed totals of clock periods with the bus
-/// cycles the frame needs, (4/3). This test pins that down and records the
-/// disagreement; the three figures need checking against a clean copy of
-/// the manual.
+/// | exception         | UM Table 8-14 | DS Table 7-16 |
+/// | CHK Instruction   | 40(4/3)+      | 44(5/4)+      |
+/// | Divide by Zero    | 38(4/3)+      | 42(5/4)       |
+/// | TRAP Instruction  | 34(4/3)       | 38(4/4)       |
+/// | TRAPV Instruction | 34(5/3)       | 34(4/3)       |
+///
+/// The UM figures are expected here. They fit the frame these exceptions
+/// stack (UM Figure 6-5: three words, three write cycles), and they are the
+/// ones that correspond to the MC68008 table of the same manual (UM Table
+/// 7-15, p. 7-11: "68(8/6)+", "66(8/6)+", "62(8/6)", "66(10/6)", with two
+/// byte cycles for each word).
 #[test]
-fn exception_processing_times_with_flagged_figures() {
+fn exception_processing_times_of_the_trapping_instructions() {
+    assert_eq!(time_of(&asm::trap(5), |_| {}), (34, 4, 3), "TRAP");
     assert_eq!(
-        time_of(&asm::trap(5), |_| {}),
-        (38, 4, 3),
-        "TRAP: printed 38(4/4)"
+        time_of(&asm::trapv(), |m| m.cpu.set_ccr(V)),
+        (34, 5, 3),
+        "TRAPV"
     );
     for kind in [Kind::Dn, Kind::Ind, Kind::Disp, Kind::AbsL, Kind::Imm] {
         let ea = source(kind, 0x0010);
         let ea_part = ea_time(kind, Sz::W);
-        // CHK: "44(5/4)+".
         let measured = time_of(&asm::chk(ea, 5), |m| {
             prepare(m, ea, Sz::W, 0x0010, PROGRAM + 2);
             m.cpu.set_d(5, 0x0011);
         });
-        assert_eq!(
-            measured,
-            plus((44, 4, 3), ea_part),
-            "CHK {kind:?}: printed 44(5/4)+"
-        );
-        // Zero divide: "42(5/4)", printed without the plus sign; the source
-        // operand is fetched before the divisor is known, so its time is
-        // added here too.
+        assert_eq!(measured, plus((40, 4, 3), ea_part), "CHK {kind:?}");
         let ea = source(kind, 0);
         for words in [asm::divu(ea, 5), asm::divs(ea, 5)] {
             let measured = time_of(&words, |m| {
                 prepare(m, ea, Sz::W, 0, PROGRAM + 2);
             });
-            assert_eq!(
-                measured,
-                plus((42, 4, 3), ea_part),
-                "zero divide {kind:?}: printed 42(5/4)"
-            );
+            assert_eq!(measured, plus((38, 4, 3), ea_part), "zero divide {kind:?}");
         }
     }
+}
+
+/// The fifth read of the TRAPV exception has no explanation in the manuals.
+/// The processor makes it the fetch TRAPV makes when it does not trap, at
+/// the word after the next operation word, before it stacks anything. This
+/// test pins that choice down; it is not documented behaviour.
+#[test]
+fn the_fifth_read_of_the_trapv_exception() {
+    let mut m = Machine::new(&asm::trapv());
+    m.cpu.set_ccr(V);
+    measure(&mut m);
+    let cycles = m.bus.cycles();
+    assert_eq!(cycles.len(), 8, "{cycles:?}");
+    assert_eq!((cycles[0].0, cycles[0].1), ('r', PROGRAM + 4), "{cycles:?}");
+    assert!(cycles[1..4].iter().all(|c| c.0 == 'w'), "{cycles:?}");
+    assert!(cycles[4..].iter().all(|c| c.0 == 'r'), "{cycles:?}");
 }
 
 /// Bus error and address error: "50(4/7)" for the exception processing.

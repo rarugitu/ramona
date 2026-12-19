@@ -9,10 +9,11 @@
 //!   exception processing (section 6), bus operation (section 5), instruction
 //!   execution times (section 8).
 //! - **DS**: Motorola, MC68000 data sheet, 1983: the instruction prefetch
-//!   (7.1.2) and the same execution times, used where the UM text is
-//!   unreadable.
+//!   (7.1.2) and the same execution times (7.2).
 //!
-//! All three are OCR texts with errors; comments say where a passage could
+//! The execution times were read from page images of both manuals; `timing`
+//! gives table and page for each and says where the two disagree. The rest
+//! was read from OCR texts with errors; comments say where a passage could
 //! not be read and what was done about it.
 //!
 //! # Layout

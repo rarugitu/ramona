@@ -443,7 +443,15 @@ impl Cpu {
             }
             Instr::Trapv => {
                 if self.flag(sr::V) {
-                    self.group_2(bus, vector::TRAPV, timing::exception::SHORT)
+                    // UM Table 8-14 has five reads for this exception,
+                    // 34(5/3), one more than the vector and the handler's
+                    // first two words need. The manuals do not say what
+                    // the fifth is. TRAPV fetches one word when it does not
+                    // trap (4(1/0)), so that fetch, made before the trap is
+                    // taken, is the reasoned choice here.
+                    let fc = self.program_space();
+                    self.undocumented_read(bus, self.pc.wrapping_add(2), fc);
+                    self.group_2(bus, vector::TRAPV, timing::exception::TRAPV)
                 } else {
                     self.idle(bus, misc::TRAPV);
                     self.finish(bus)

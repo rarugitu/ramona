@@ -15,24 +15,71 @@
 //! # Sources and their state
 //!
 //! - **UM**: "M68000 8-/16-/32-Bit Microprocessors User's Manual", section 8,
-//!   "16-Bit Instruction Execution Times", Tables 8-1 to 8-14.
+//!   "16-Bit Instruction Execution Times", Tables 8-1 to 8-14, printed pages
+//!   8-2 to 8-11.
 //! - **DS**: the 1983 MC68000 data sheet, section 7.2, Tables 7-3 to 7-16,
-//!   which carry the same data.
+//!   printed pages 7-5 to 7-11/7-12, which carry the same data.
 //!
-//! Both are OCR texts. In the UM text only Table 8-1 (effective address),
-//! Table 8-3 (move long), most of Table 8-10 (MOVEM rows) and Table 8-13
-//! (MOVEP) are readable; Tables 8-4 to 8-9, 8-11, 8-12 and 8-14 are
-//! unreadable apart from stray entries and their footnotes. In the DS text
-//! Table 7-3 is unreadable, and Tables 7-4 and 7-5 are partly readable; the
-//! other tables are readable. Each function below names the table its
-//! figures come from, and says so where a figure could not be read in either
-//! text or where a readable figure is not followed.
+//! Every figure below was read from page images of both tables, and each
+//! function names the tables and pages its figures come from. The two
+//! manuals agree in all but thirteen cells:
+//!
+//! | instruction                   | UM                   | DS                    | followed |
+//! |-------------------------------|----------------------|-----------------------|----------|
+//! | ADDQ byte, word `#,An`        | 4(1/0)* (8-5)        | 8(1/0)* (7-7)         | DS       |
+//! | ANDI long `#,Dn`              | 14(3/0) (8-5)        | 16(3/0) (7-7)         | DS       |
+//! | ANDI long `#,M`               | 20(3/2)+ (8-5)       | 20(3/1)+ (7-7)        | UM       |
+//! | TAS, memory                   | 14(2/1)+ (8-6)       | 10(1/1)+ (7-8)        | DS       |
+//! | MOVEM.L (An)+ to registers    | 12+8n (3+n/0) (8-10) | 12+8n (3+2n/0) (7-12) | DS       |
+//! | MOVEM.W (d16,PC) to registers | 16+4n (4n/0) (8-10)  | 16+4n (4+n/0) (7-12)  | DS       |
+//! | MOVE to CCR, register         | 12(1/0) (8-12)       | 12(2/0) (7-14)        | DS       |
+//! | MOVE to CCR, memory           | 12(1/0)+ (8-12)      | 12(2/0)+ (7-14)       | DS       |
+//! | RTR                           | 20(2/0) (8-12)       | 20(5/0) (7-14)        | DS       |
+//! | CHK exception                 | 40(4/3)+ (8-14)      | 44(5/4)+ (7-16)       | UM       |
+//! | zero divide exception         | 38(4/3)+ (8-14)      | 42(5/4) (7-16)        | UM       |
+//! | TRAP exception                | 34(4/3) (8-14)       | 38(4/4) (7-16)        | UM       |
+//! | TRAPV exception               | 34(5/3) (8-14)       | 34(4/3) (7-16)        | UM       |
+//!
+//! (The table number is in brackets.) The reason for each choice is given
+//! at the figure. One more cell is printed alike in both manuals and still not
+//! followed: MOVE.L (d16,PC),(xxx).L, see [`move_destination`].
+//!
+//! Where the two disagree, a third table of the manufacturer was used to
+//! tell which cell is the misprint: section 7 of the UM, "8-Bit Instruction
+//! Execution Times", Tables 7-1 to 7-15 (pages 7-2 to 7-11), for the
+//! MC68008. That is the same processor on an 8-bit data bus: a word cycle
+//! of the MC68000 is two byte cycles there, so that an entry of those
+//! tables shows how many words an instruction reads and writes and how much
+//! time it spends off the bus. No figure here is taken from those tables;
+//! they only decide between the two printed MC68000 figures.
+//!
+//! # What is a maximum
+//!
+//! Three kinds of entries are printed as maxima, without the rule for the
+//! shorter times, and are used as they stand for every operand: DIVU and
+//! DIVS ([`divide`]), and BCHG, BCLR and BSET on a register ([`bit`]). The
+//! entries of MULU and MULS are maxima too, but the note under the table
+//! gives their exact time ([`multiply`]).
 //!
 //! # What the tables do not say
 //!
-//! The tables give totals. They do not say where inside an instruction the
-//! idle periods fall, so the point at which the processor reports them (in
-//! `execute.rs`) is a reasoned choice, not documented behaviour.
+//! These points are open after both manuals have been read in full; each is
+//! marked again where it is used:
+//!
+//! - The tables give totals. They do not say where inside an instruction
+//!   the idle periods fall, so the point at which the processor reports
+//!   them (in `execute.rs`) is a reasoned choice, not documented behaviour.
+//! - The exact times of DIVU, DIVS and of BCHG, BCLR and BSET on a
+//!   register (see above).
+//! - Three figures count a read that the instruction's words, operands and
+//!   next fetch do not account for: MOVEM from memory to registers, DBcc
+//!   when the counter has run out (14(3/0)), and the TRAPV exception
+//!   (34(5/3)). The number is the tables'; the address read is a reasoned
+//!   choice in `execute.rs`.
+//! - The line 1010 and line 1111 exceptions have no row in the exception
+//!   table and take the figure of the illegal instruction.
+//! - How much of an instruction's time has passed when a bus error or an
+//!   address error stops it. The exception itself is 50(4/7).
 
 use super::decode::{AddressOp, BinaryOp, BitOp, ImmOp, Mode, Size, UnaryOp};
 
@@ -45,7 +92,8 @@ pub const fn idle(clocks: u32, reads: u32, writes: u32) -> u32 {
 /// Effective address calculation, where the tables say "add effective address
 /// calculation time".
 ///
-/// UM Table 8-1 (readable; DS Table 7-3 is not). Byte and word, then long:
+/// UM Table 8-1 (p. 8-2) and DS Table 7-3 (p. 7-5), which agree in every
+/// cell. Byte and word, then long:
 ///
 /// | mode        | byte, word | long     |
 /// |-------------|-----------|----------|
@@ -60,14 +108,6 @@ pub const fn idle(clocks: u32, reads: u32, writes: u32) -> u32 {
 /// | (d16,PC)    | 8(2/0)    | 12(3/0)  |
 /// | (d8,PC,Xn)  | 10(2/0)   | 14(3/0)  |
 /// | `#<data>`   | 4(1/0)    | 8(2/0)   |
-///
-/// Not readable in the UM text and filled in from the move tables, which
-/// are sums of these entries: the register rows (blank in the OCR; MOVE
-/// Dn,Dn is 4(1/0), the bare instruction fetch), the long column of (An)+
-/// (one of the two "8(2/0)" of the (An) and (An)+ rows is missing), and the
-/// long column of (xxx).L and (d16,PC) (UM Table 8-3: MOVE.L (xxx).L,Dn is
-/// 20(5/0) and MOVE.L (d16,PC),Dn is 16(4/0), each 4(1/0) more than the
-/// entry here).
 ///
 /// The idle time is the same for both sizes: two clock periods for the
 /// predecrement and for the index.
@@ -90,10 +130,10 @@ pub const fn effective_address(mode: Mode) -> u32 {
 
 /// The destination of MOVE.
 ///
-/// UM Tables 8-2 and 8-3, DS Tables 7-4 and 7-5. Every readable entry of the
-/// four tables is the sum of 4(1/0) for the instruction, the effective
-/// address calculation of the source, and for the destination (byte and
-/// word, then long):
+/// UM Tables 8-2 (p. 8-2) and 8-3 (p. 8-3), DS Tables 7-4 and 7-5 (p. 7-5).
+/// The two manuals agree in every cell, and every cell but one is the sum
+/// of 4(1/0) for the instruction, the effective address calculation of the
+/// source, and for the destination (byte and word, then long):
 ///
 /// | destination | byte, word | long     |
 /// |-------------|-----------|----------|
@@ -109,15 +149,14 @@ pub const fn effective_address(mode: Mode) -> u32 {
 /// (first row of each table: `MOVE Dn,<ea>`). Unlike a source, a predecrement
 /// destination costs no idle time.
 ///
-/// The long table is readable in the UM text nearly in full and is tested
-/// entry by entry in `tests/cpu_timing.rs`. Of the byte and word table only
-/// 47 of 108 entries are readable in either text; those are tested as
-/// printed and the others through the long table.
+/// Both tables are tested cell by cell in `tests/cpu_timing.rs`.
 ///
-/// One entry is not followed: the UM text has "32(5/2" for MOVE.L
-/// (d16,PC),(xxx).L, and DS is unreadable there. That instruction has four
-/// words and reads a long operand, six read cycles, as the rows (d16,An)
-/// and (xxx).W have it with the same total; 32(6/2) is what happens here.
+/// **One cell is not followed.** Both manuals print 32(5/2) for MOVE.L
+/// (d16,PC),(xxx).L. That instruction has four words and reads a long
+/// operand: six read cycles, as the same tables have it for the sources
+/// (d16,An) and (xxx).W with the same total, and as the MC68008 table has
+/// it for this very cell (UM Table 7-4, p. 7-3: 64(12/4), twelve byte
+/// reads). 32(6/2) is what happens here; the total is the printed one.
 #[must_use]
 pub const fn move_destination(mode: Mode) -> u32 {
     match mode {
@@ -135,8 +174,8 @@ const fn register_or_immediate(mode: Mode) -> bool {
 /// ADD, SUB, AND, OR, CMP, EOR with a data register as the destination, on
 /// top of the effective address calculation.
 ///
-/// DS Table 7-6 (UM Table 8-4 is unreadable but for the long row of SUB,
-/// "6(1/0)+** 6(1/0)+** 12(1/2)+", which agrees, and the footnotes):
+/// UM Table 8-4 (p. 8-4) and DS Table 7-6 (p. 7-6), which agree in every
+/// cell:
 ///
 /// | instruction | size       | `op <ea>,Dn` |
 /// |-------------|-----------|-------------|
@@ -163,9 +202,10 @@ pub const fn binary_to_register(op: BinaryOp, size: Size, src: Mode) -> u32 {
 
 /// ADD, SUB, AND, OR, EOR with the effective address as the destination.
 ///
-/// DS Table 7-6: `op Dn,<M>` is 8(1/1)+ for byte and word and 12(1/2)+ for
-/// long. EOR to a data register ("*** Only available effective address mode
-/// is data register direct") is 4(1/0) for byte and word and 8(1/0) for long.
+/// UM Table 8-4 (p. 8-4), DS Table 7-6 (p. 7-6): `op Dn,<M>` is 8(1/1)+ for
+/// byte and word and 12(1/2)+ for long. EOR to a data register ("*** Only
+/// available effective address mode is data register direct") is 4(1/0)
+/// for byte and word and 8(1/0) for long.
 #[must_use]
 pub const fn binary_to_ea(size: Size, dst: Mode) -> u32 {
     match (dst, size) {
@@ -178,7 +218,8 @@ pub const fn binary_to_ea(size: Size, dst: Mode) -> u32 {
 
 /// ADDA, SUBA, CMPA, on top of the effective address calculation.
 ///
-/// DS Table 7-6, column `op <ea>,An`: ADD and SUB 8(1/0)+ for word and
+/// UM Table 8-4 (p. 8-4), DS Table 7-6 (p. 7-6), column `op <ea>,An`: ADD
+/// and SUB 8(1/0)+ for word and
 /// 6(1/0)+** for long (eight for register direct or immediate, as above);
 /// CMP 6(1/0)+ for both sizes.
 #[must_use]
@@ -192,13 +233,14 @@ pub const fn address(op: AddressOp, size: Size, src: Mode) -> u32 {
 
 /// MULU and MULS, on top of the effective address calculation.
 ///
-/// DS Table 7-6 gives the maximum, 70(1/0)+, and the note under it (also
-/// readable in UM Table 8-4) gives the exact time: "The multiply algorithm
-/// requires 38+2n clocks where n is defined as: MULU: n = the number of ones
-/// in the \<ea>. MULS: n = concatenate the \<ea> with a zero as the LSB; n is
-/// the resultant number of 10 or 01 patterns in the 17-bit source; i.e.,
-/// worst case happens when the source is $5555." (The DS text prints "MULU"
-/// before both definitions; the UM text has "MULS" before the second.)
+/// UM Table 8-4 (p. 8-4) and DS Table 7-6 (p. 7-6) give the maximum,
+/// 70(1/0)+*, and the note under the table gives the exact time, which is
+/// what is used: "The multiply algorithm requires 38+2n clocks where n is
+/// defined as: MULU: n = the number of ones in the \<ea>. MULS: n =
+/// concatenate the \<ea> with a zero as the LSB; n is the resultant number
+/// of 10 or 01 patterns in the 17-bit source; i.e., worst case happens when
+/// the source is $5555." (The wording is the UM's. The DS prints "MULU"
+/// before both definitions.)
 #[must_use]
 pub const fn multiply(signed: bool, source: u16) -> u32 {
     let n = if signed {
@@ -212,11 +254,15 @@ pub const fn multiply(signed: bool, source: u16) -> u32 {
 
 /// DIVU and DIVS, on top of the effective address calculation.
 ///
-/// DS Table 7-6: DIVU 140(1/0)+* and DIVS 158(1/0)+*, "* indicates maximum
-/// value". The manuals give no formula, only "The divide algorithm used by
-/// the MC68000 provides less than 10% difference between the best and worst
-/// case timings". The maximum is used for every division, including one that
-/// overflows.
+/// UM Table 8-4 (p. 8-4) and DS Table 7-6 (p. 7-6): DIVU 140(1/0)+* and
+/// DIVS 158(1/0)+*, "* indicates maximum value" (DS; UM: "Indicates maximum
+/// basic value added to word effective address time").
+///
+/// **Maximum only.** Neither manual gives a formula, only "The divide
+/// algorithm used by the MC68000 provides less than 10% difference between
+/// the best- and worst-case timings". The maximum is used for every
+/// division, including one that overflows; a real processor is up to a
+/// tenth faster, by an amount the manuals leave open.
 #[must_use]
 pub const fn divide(signed: bool) -> u32 {
     if signed {
@@ -229,7 +275,7 @@ pub const fn divide(signed: bool) -> u32 {
 /// ADDI, SUBI, ANDI, ORI, EORI, CMPI, on top of the effective address
 /// calculation for a memory destination.
 ///
-/// DS Table 7-7 (UM Table 8-5 is unreadable):
+/// UM Table 8-5 (p. 8-5) and DS Table 7-7 (p. 7-7):
 ///
 /// | instruction            | size       | op #,Dn  | op #,M     |
 /// |------------------------|-----------|----------|------------|
@@ -238,9 +284,16 @@ pub const fn divide(signed: bool) -> u32 {
 /// | CMPI                   | byte, word | 8(2/0)   | 8(2/0)+    |
 /// |                        | long       | 14(3/0)  | 12(3/0)+   |
 ///
-/// The DS text prints the long memory entry of ANDI as "20(3/1)+" where the
-/// four sister instructions have "20(3/2)+". A long word is written in two
-/// bus cycles, so the entry is read as 20(3/2); the total is the same.
+/// The manuals disagree in the long row of ANDI, each in one cell:
+///
+/// - `#,Dn`: DS 16(3/0), UM 14(3/0). The DS is followed. ADDI, SUBI, ORI
+///   and EORI have 16(3/0) in both manuals, and the MC68008 table has
+///   28(6/0) for ANDI as for those four and 26(6/0) for CMPI (UM Table 7-6,
+///   p. 7-5): ANDI goes with them, not with CMPI, whose 14(3/0) is the next
+///   row of the UM table.
+/// - `#,M`: UM 20(3/2)+, DS 20(3/1)+. The UM is followed: a long word is
+///   written in two bus cycles, as the four sister instructions have it in
+///   both manuals. The total is the same.
 #[must_use]
 pub const fn immediate(op: ImmOp, size: Size, dst: Mode) -> u32 {
     let to_register = dst.is_register();
@@ -258,8 +311,15 @@ pub const fn immediate(op: ImmOp, size: Size, dst: Mode) -> u32 {
 /// ADDQ and SUBQ, on top of the effective address calculation for a memory
 /// destination.
 ///
-/// DS Table 7-7: byte and word 4(1/0) to Dn, 8(1/0) to An ("word only"),
-/// 8(1/1)+ to memory; long 8(1/0) to Dn, 8(1/0) to An, 12(1/2)+ to memory.
+/// UM Table 8-5 (p. 8-5) and DS Table 7-7 (p. 7-7): byte and word 4(1/0) to
+/// Dn, 8(1/0)* to An ("* word only", DS), 8(1/1)+ to memory; long 8(1/0) to
+/// Dn, 8(1/0) to An, 12(1/2)+ to memory.
+///
+/// The manuals disagree in one cell: ADDQ word to An is 8(1/0)* in the DS
+/// and 4(1/0)* in the UM, where SUBQ word to An is 8(1/0)* in both. The DS
+/// is followed: the MC68008 table has the same figure for ADDQ and SUBQ in
+/// that cell, 12(2/0), and the same again for long (UM Table 7-6, p. 7-5),
+/// as the DS has 8(1/0) four times.
 #[must_use]
 pub const fn quick(size: Size, dst: Mode) -> u32 {
     match (dst, size) {
@@ -273,7 +333,7 @@ pub const fn quick(size: Size, dst: Mode) -> u32 {
 
 /// CLR, NEG, NEGX, NOT, on top of the effective address calculation.
 ///
-/// DS Table 7-8 (UM Table 8-6 is unreadable): byte and word 4(1/0) for a
+/// UM Table 8-6 (p. 8-6), DS Table 7-8 (p. 7-7): byte and word 4(1/0) for a
 /// register and 8(1/1)+ for memory; long 6(1/0) and 12(1/2)+.
 ///
 /// The memory figures add the effective address calculation, which includes
@@ -288,7 +348,8 @@ pub const fn unary(_op: UnaryOp, size: Size, dst: Mode) -> u32 {
     }
 }
 
-/// NBCD. DS Table 7-8: 6(1/0) for a register, 8(1/1)+ for memory.
+/// NBCD. UM Table 8-6 (p. 8-6), DS Table 7-8 (p. 7-7): 6(1/0) for a
+/// register, 8(1/1)+ for memory.
 #[must_use]
 pub const fn nbcd(dst: Mode) -> u32 {
     if dst.is_register() {
@@ -298,8 +359,9 @@ pub const fn nbcd(dst: Mode) -> u32 {
     }
 }
 
-/// Scc. DS Table 7-8: for a register 4(1/0) when the condition is false and
-/// 6(1/0) when it is true; for memory 8(1/1)+ either way.
+/// Scc. UM Table 8-6 (p. 8-6), DS Table 7-8 (p. 7-7): for a register 4(1/0)
+/// when the condition is false and 6(1/0) when it is true; for memory
+/// 8(1/1)+ either way.
 #[must_use]
 pub const fn scc(dst: Mode, condition_true: bool) -> u32 {
     match (dst.is_register(), condition_true) {
@@ -309,7 +371,15 @@ pub const fn scc(dst: Mode, condition_true: bool) -> u32 {
     }
 }
 
-/// TAS. DS Table 7-8: 4(1/0) for a register, 10(1/1)+ for memory.
+/// TAS. DS Table 7-8 (p. 7-7): 4(1/0) for a register, 10(1/1)+ for memory.
+///
+/// The manuals disagree on the memory cell: UM Table 8-6 (p. 8-6) prints
+/// 14(2/1)+. The DS is followed. The UM figure is, digit for digit, the
+/// entry of TAS in the MC68008 table of the same manual (UM Table 7-7,
+/// p. 7-6: 14(2/1)+), where the two reads are the two bytes of the next
+/// operation word; on a 16-bit bus that fetch is one read, which with the
+/// one write and the same two idle clock periods is the DS figure,
+/// 10(1/1)+. Every other memory row of UM Table 8-6 has one read, too.
 #[must_use]
 pub const fn tas(dst: Mode) -> u32 {
     if dst.is_register() {
@@ -319,8 +389,8 @@ pub const fn tas(dst: Mode) -> u32 {
     }
 }
 
-/// TST. DS Table 7-8: 4(1/0) for a register and 4(1/0)+ for memory, all
-/// sizes.
+/// TST. UM Table 8-6 (p. 8-6), DS Table 7-8 (p. 7-7): 4(1/0) for a register
+/// and 4(1/0)+ for memory, all sizes.
 #[must_use]
 pub const fn tst() -> u32 {
     idle(4, 1, 0)
@@ -328,9 +398,10 @@ pub const fn tst() -> u32 {
 
 /// A shift or rotate of a register by `count` bits.
 ///
-/// DS Table 7-9 (UM Table 8-7 is unreadable): for ASR/ASL, LSR/LSL, ROR/ROL
-/// and ROXR/ROXL alike, byte and word 6+2n(1/0) and long 8+2n(1/0), "n is
-/// the shift or rotate count".
+/// UM Table 8-7 (p. 8-6), DS Table 7-9 (p. 7-8): for ASR/ASL, LSR/LSL,
+/// ROR/ROL and ROXR/ROXL alike, byte and word 6+2n(1/0) and long
+/// 8+2n(1/0), "n is the shift or rotate count" (DS; UM: "n is the shift
+/// count"). The formula is exact, not a maximum.
 #[must_use]
 pub const fn shift_register(size: Size, count: u32) -> u32 {
     match size {
@@ -339,7 +410,8 @@ pub const fn shift_register(size: Size, count: u32) -> u32 {
     }
 }
 
-/// A shift or rotate of a word in memory. DS Table 7-9: 8(1/1)+.
+/// A shift or rotate of a word in memory. UM Table 8-7 (p. 8-6), DS Table
+/// 7-9 (p. 7-8): 8(1/1)+.
 #[must_use]
 pub const fn shift_memory() -> u32 {
     idle(8, 1, 1)
@@ -347,8 +419,9 @@ pub const fn shift_memory() -> u32 {
 
 /// BTST, BCHG, BCLR, BSET, on top of the effective address calculation.
 ///
-/// DS Table 7-10 (UM Table 8-8 is unreadable). Dynamic is the bit number in
-/// a register, static the bit number in the instruction:
+/// UM Table 8-8 (p. 8-7) and DS Table 7-10 (p. 7-8), which agree in every
+/// cell. Dynamic is the bit number in a register, static the bit number in
+/// the instruction:
 ///
 /// | instruction | dynamic, register | dynamic, memory | static, register | static, memory |
 /// |-------------|-------------------|-----------------|------------------|----------------|
@@ -357,9 +430,11 @@ pub const fn shift_memory() -> u32 {
 /// | BSET        | 8(1/0)*           | 8(1/1)+         | 12(2/0)*         | 12(2/1)+       |
 /// | BTST        | 6(1/0)            | 4(1/0)+         | 10(2/0)          | 8(2/0)+        |
 ///
-/// "* indicates maximum value". The manuals do not say what the time of
-/// BCHG, BCLR and BSET on a register depends on, so the maximum is used
-/// always.
+/// **Maximum only** for BCHG, BCLR and BSET on a register: "* indicates
+/// maximum value" (DS; UM: "Indicates maximum value; data addressing mode
+/// only"). Neither manual says what the time depends on or what the
+/// shorter time is, so the maximum is used for every bit number. BTST and
+/// all the memory forms are exact.
 #[must_use]
 pub const fn bit(op: BitOp, is_static: bool, dst: Mode) -> u32 {
     if !dst.is_register() {
@@ -380,7 +455,8 @@ pub const fn bit(op: BitOp, is_static: bool, dst: Mode) -> u32 {
     }
 }
 
-/// Bcc, BRA, BSR and DBcc. DS Table 7-11 (UM Table 8-9 is unreadable):
+/// Bcc, BRA, BSR and DBcc. UM Table 8-9 (p. 8-7) and DS Table 7-11 (p. 7-9),
+/// which agree in every cell; the figures are exact:
 ///
 /// | instruction | displacement | branch taken | branch not taken |
 /// |-------------|--------------|--------------|------------------|
@@ -390,6 +466,9 @@ pub const fn bit(op: BitOp, is_static: bool, dst: Mode) -> u32 {
 /// | BSR         | byte, word   | 18(2/2)      | -                |
 /// | DBcc        | cc true      | -            | 12(2/0)          |
 /// |             | cc false     | 10(2/0)      | 14(3/0)          |
+///
+/// The UM names the two cells of the last row: "cc false, Count Not
+/// Expired" 10(2/0) and "cc false, Counter Expired" 14(3/0).
 pub mod branch {
     use super::idle;
 
@@ -409,9 +488,9 @@ pub mod branch {
     pub const DBCC_EXPIRED: u32 = idle(14, 3, 0);
 }
 
-/// JMP. DS Table 7-12 (the row is unreadable in UM Table 8-10):
-/// (An) 8(2/0), (d16,An) 10(2/0), (d8,An,Xn) 14(3/0), (xxx).W 10(2/0),
-/// (xxx).L 12(3/0), (d16,PC) 10(2/0), (d8,PC,Xn) 14(3/0).
+/// JMP. UM Table 8-10 (p. 8-8), DS Table 7-12 (p. 7-9): (An) 8(2/0), (d16,An)
+/// 10(2/0), (d8,An,Xn) 14(3/0), (xxx).W 10(2/0), (xxx).L 12(3/0), (d16,PC)
+/// 10(2/0), (d8,PC,Xn) 14(3/0).
 #[must_use]
 pub const fn jmp(mode: Mode) -> u32 {
     match mode {
@@ -422,8 +501,9 @@ pub const fn jmp(mode: Mode) -> u32 {
     }
 }
 
-/// JSR. DS Table 7-12: (An) 16(2/2), (d16,An) 18(2/2), (d8,An,Xn) 22(2/2),
-/// (xxx).W 18(2/2), (xxx).L 20(3/2), (d16,PC) 18(2/2), (d8,PC,Xn) 22(2/2).
+/// JSR. UM Table 8-10 (p. 8-8), DS Table 7-12 (p. 7-9): (An) 16(2/2), (d16,An)
+/// 18(2/2), (d8,An,Xn) 22(2/2), (xxx).W 18(2/2), (xxx).L 20(3/2), (d16,PC)
+/// 18(2/2), (d8,PC,Xn) 22(2/2).
 #[must_use]
 pub const fn jsr(mode: Mode) -> u32 {
     match mode {
@@ -434,8 +514,9 @@ pub const fn jsr(mode: Mode) -> u32 {
     }
 }
 
-/// LEA. DS Table 7-12: (An) 4(1/0), (d16,An) 8(2/0), (d8,An,Xn) 12(2/0),
-/// (xxx).W 8(2/0), (xxx).L 12(3/0), (d16,PC) 8(2/0), (d8,PC,Xn) 12(2/0).
+/// LEA. UM Table 8-10 (p. 8-8), DS Table 7-12 (p. 7-9): (An) 4(1/0), (d16,An)
+/// 8(2/0), (d8,An,Xn) 12(2/0), (xxx).W 8(2/0), (xxx).L 12(3/0), (d16,PC)
+/// 8(2/0), (d8,PC,Xn) 12(2/0).
 #[must_use]
 pub const fn lea(mode: Mode) -> u32 {
     match mode {
@@ -446,8 +527,9 @@ pub const fn lea(mode: Mode) -> u32 {
     }
 }
 
-/// PEA. DS Table 7-12: (An) 12(1/2), (d16,An) 16(2/2), (d8,An,Xn) 20(2/2),
-/// (xxx).W 16(2/2), (xxx).L 20(3/2), (d16,PC) 16(2/2), (d8,PC,Xn) 20(2/2).
+/// PEA. UM Table 8-10 (p. 8-8), DS Table 7-12 (p. 7-9): (An) 12(1/2), (d16,An)
+/// 16(2/2), (d8,An,Xn) 20(2/2), (xxx).W 16(2/2), (xxx).L 20(3/2), (d16,PC)
+/// 16(2/2), (d8,PC,Xn) 20(2/2).
 #[must_use]
 pub const fn pea(mode: Mode) -> u32 {
     match mode {
@@ -460,13 +542,17 @@ pub const fn pea(mode: Mode) -> u32 {
 
 /// MOVEM, for any number of registers `n`.
 ///
-/// DS Table 7-12, readable in both texts (UM Table 8-10 with OCR slips).
-/// Memory to registers, word: (An) and (An)+ 12+4n (3+n/0), (d16,An) 16+4n
-/// (4+n/0), (d8,An,Xn) 18+4n (4+n/0), (xxx).W 16+4n (4+n/0), (xxx).L 20+4n
-/// (5+n/0), (d16,PC) 16+4n (4+n/0), (d8,PC,Xn) 18+4n (4+n/0); long has 8n
-/// and 2n in place of 4n and n. Registers to memory, word: (An) and -(An)
-/// 8+4n (2/n), (d16,An) 12+4n (3/n), (d8,An,Xn) 14+4n (3/n), (xxx).W 12+4n
-/// (3/n), (xxx).L 16+4n (4/n); long has 8n and 2n.
+/// UM Table 8-10 (p. 8-8) and DS Table 7-12 (p. 7-9). Memory to registers,
+/// word: (An) and (An)+ 12+4n (3+n/0), (d16,An) 16+4n (4+n/0), (d8,An,Xn)
+/// 18+4n (4+n/0), (xxx).W 16+4n (4+n/0), (xxx).L 20+4n (5+n/0), (d16,PC) 16+4n
+/// (4+n/0), (d8,PC,Xn) 18+4n (4+n/0); long has 8n and 2n in place of 4n and n.
+/// Registers to memory, word: (An) and -(An) 8+4n (2/n), (d16,An) 12+4n (3/n),
+/// (d8,An,Xn) 14+4n (3/n), (xxx).W 12+4n (3/n), (xxx).L 16+4n (4/n); long has
+/// 8n and 2n.
+///
+/// The UM prints (3+n/0) for (An)+ long and (4n/0) for (d16,PC) word; the
+/// DS figures above are followed, which are those of the neighbouring cells
+/// in both manuals.
 ///
 /// In every entry the idle time is nothing but the two clock periods of the
 /// index. The memory to register figures have one read more than the
@@ -480,10 +566,9 @@ pub const fn movem(mode: Mode) -> u32 {
     }
 }
 
-/// ADDX and SUBX. DS Table 7-13 (UM Table 8-11 is unreadable but for the
-/// entry "Byte, Word 4(1/0) 18(3/1)", which agrees): byte and word 4(1/0)
-/// between registers and 18(3/1) between memory operands; long 8(1/0) and
-/// 30(5/2).
+/// ADDX and SUBX. UM Table 8-11 (p. 8-9), DS Table 7-13 (p. 7-10), which agree
+/// in every cell: byte and word 4(1/0) between registers and 18(3/1) between
+/// memory operands; long 8(1/0) and 30(5/2).
 #[must_use]
 pub const fn extended(size: Size, memory: bool) -> u32 {
     match (memory, size) {
@@ -494,8 +579,8 @@ pub const fn extended(size: Size, memory: bool) -> u32 {
     }
 }
 
-/// ABCD and SBCD. DS Table 7-13: 6(1/0) between registers, 18(3/1) between
-/// memory operands.
+/// ABCD and SBCD. UM Table 8-11 (p. 8-9), DS Table 7-13 (p. 7-10): 6(1/0)
+/// between registers, 18(3/1) between memory operands.
 #[must_use]
 pub const fn bcd(memory: bool) -> u32 {
     if memory {
@@ -505,7 +590,8 @@ pub const fn bcd(memory: bool) -> u32 {
     }
 }
 
-/// CMPM. DS Table 7-13: byte and word 12(3/0), long 20(5/0).
+/// CMPM. UM Table 8-11 (p. 8-9), DS Table 7-13 (p. 7-10): byte and word
+/// 12(3/0), long 20(5/0).
 #[must_use]
 pub const fn cmpm(size: Size) -> u32 {
     match size {
@@ -514,21 +600,27 @@ pub const fn cmpm(size: Size) -> u32 {
     }
 }
 
-/// The instructions of DS Table 7-14, "Miscellaneous Instruction Execution
-/// Times". UM Table 8-12 is unreadable but for a column of figures without
-/// their rows.
+/// The instructions of UM Table 8-12 (p. 8-10) and DS Table 7-14 (p. 7-10),
+/// "Miscellaneous Instruction Execution Times". The two agree in every cell
+/// but those of MOVE to CCR and RTR, where the DS is followed.
 pub mod misc {
     use super::idle;
 
     /// ANDI, EORI, ORI to CCR and to SR: 20(3/0).
     pub const LOGIC_TO_STATUS: u32 = idle(20, 3, 0);
-    /// CHK, no trap: 10(1/0)+.
+    /// CHK, no trap: 10(1/0)+ ("CHK (No Trap)" in the UM).
     pub const CHK: u32 = idle(10, 1, 0);
     /// MOVE from SR to a register: 6(1/0).
     pub const MOVE_FROM_SR_REGISTER: u32 = idle(6, 1, 0);
     /// MOVE from SR to memory: 8(1/1)+.
     pub const MOVE_FROM_SR_MEMORY: u32 = idle(8, 1, 1);
     /// MOVE to CCR and MOVE to SR: 12(2/0), plus the effective address.
+    ///
+    /// The UM prints 12(1/0) and 12(1/0)+ for MOVE to CCR, next to 12(2/0)
+    /// and 12(2/0)+ for MOVE to SR; the DS prints (2/0) for both. The DS is
+    /// followed: the MC68008 table has the two instructions alike, 18(4/0)
+    /// (UM Table 7-13, p. 7-10), four byte reads, which are two words. The
+    /// total is the same in all of them.
     pub const MOVE_TO_STATUS: u32 = idle(12, 2, 0);
     /// EXG: 6(1/0).
     pub const EXG: u32 = idle(6, 1, 0);
@@ -545,7 +637,10 @@ pub mod misc {
     pub const RESET: u32 = idle(132, 1, 0);
     /// RTE: 20(5/0).
     pub const RTE: u32 = idle(20, 5, 0);
-    /// RTR: 20(5/0).
+    /// RTR: 20(5/0), as the DS has it. The UM prints 20(2/0), which cannot
+    /// be: three words come off the stack and two are fetched at the
+    /// return address, as for RTE (20(5/0) in both manuals), and the
+    /// MC68008 table has 40(10/0) for both (UM Table 7-13, p. 7-10).
     pub const RTR: u32 = idle(20, 5, 0);
     /// RTS: 16(4/0).
     pub const RTS: u32 = idle(16, 4, 0);
@@ -557,45 +652,55 @@ pub mod misc {
     pub const TRAPV: u32 = idle(4, 1, 0);
     /// UNLK: 12(3/0).
     pub const UNLK: u32 = idle(12, 3, 0);
-    /// MOVEP (DS Table 7-15, UM Table 8-13): word 16(2/2) to memory and
-    /// 16(4/0) to the register, long 24(2/4) and 24(6/0). No idle time.
+    /// MOVEP (UM Table 8-13, p. 8-10; DS Table 7-15, p. 7-10): word 16(2/2) to
+    /// memory and 16(4/0) to the register, long 24(2/4) and 24(6/0). No idle
+    /// time.
     pub const MOVEP: u32 = idle(16, 2, 2);
-    /// MOVEQ (DS Table 7-7): 4(1/0).
+    /// MOVEQ (UM Table 8-5, p. 8-5; DS Table 7-7, p. 7-7): 4(1/0).
     pub const MOVEQ: u32 = idle(4, 1, 0);
 }
 
-/// Exception processing. DS Table 7-16; UM Table 8-14 is unreadable.
+/// Exception processing. UM Table 8-14 (p. 8-11):
 ///
 /// | exception           | periods    |
 /// |---------------------|------------|
 /// | Address Error       | 50(4/7)    |
 /// | Bus Error           | 50(4/7)    |
-/// | CHK Instruction     | 44(5/4)+   |
-/// | Divide by Zero      | 42(5/4)    |
+/// | CHK Instruction     | 40(4/3)+   |
+/// | Divide by Zero      | 38(4/3)+   |
 /// | Illegal Instruction | 34(4/3)    |
 /// | Interrupt           | 44(5/3)*   |
 /// | Privilege Violation | 34(4/3)    |
 /// | RESET               | 40(6/0)    |
 /// | Trace               | 34(4/3)    |
-/// | TRAP Instruction    | 38(4/4)    |
-/// | TRAPV Instruction   | 34(4/3)    |
+/// | TRAP Instruction    | 34(4/3)    |
+/// | TRAPV Instruction   | 34(5/3)    |
 ///
-/// "* The interrupt acknowledge cycle is assumed to take four clock periods".
+/// "+ Add effective address calculation time. * The interrupt acknowledge
+/// cycle is assumed to take four clock periods." The figures "include the
+/// times for all stacking, the vector fetch, and the fetch of the first
+/// instruction of the handler routine" (UM 8.12).
 ///
-/// **Figures not followed.** The stack frame of TRAP, CHK and zero divide is
-/// three words (UM Figure 6-5: status register and program counter), which
-/// is three write cycles, and after it come two reads for the vector and two
-/// for the first instruction words: (4/3), as the table itself has for
-/// illegal instruction, privilege violation, trace and TRAPV. The table's
-/// "(5/4)" for CHK and zero divide and "(4/4)" for TRAP name a fourth write
-/// that has nowhere to go, and cannot be checked against the UM text. The
-/// total clock periods of these three rows are used as printed, with the
-/// bus cycles the frame needs; the difference is idle time. These three
-/// values need checking against a clean copy of UM Table 8-14.
+/// DS Table 7-16 (p. 7-11/7-12) has the same figures in seven rows and
+/// others in four: CHK 44(5/4)+, Divide by Zero 42(5/4), TRAP 38(4/4),
+/// TRAPV 34(4/3). **The UM is followed in all four**, for two reasons:
 ///
-/// The table has no row for the line 1010 and line 1111 emulator
+/// - The frame of these exceptions is three words (UM Figure 6-5: status
+///   register and program counter), which is three write cycles, as both
+///   manuals have it for the other exceptions with that frame. The DS
+///   figures (5/4) and (4/4) name a fourth write that has nowhere to go.
+/// - The MC68008 table of the UM (Table 7-15, p. 7-11), where each word
+///   cycle is two byte cycles, has CHK 68(8/6)+, Divide by Zero 66(8/6)+,
+///   TRAP 62(8/6) and TRAPV 66(10/6): the same words read and written and
+///   the same idle time (12, 10, 6 and 2 clock periods) as the four UM
+///   figures, and for TRAPV a different figure from TRAP there too.
+///
+/// The fifth read of TRAPV is not explained by either manual: see
+/// `execute.rs`.
+///
+/// Neither table has a row for the line 1010 and line 1111 emulator
 /// exceptions; they are processed like an illegal instruction (UM 6.3.6) and
-/// take its figure.
+/// take its figure. That is an assumption.
 pub mod exception {
     use super::idle;
 
@@ -604,14 +709,16 @@ pub mod exception {
     /// Reset: 40(6/0).
     pub const RESET: u32 = idle(40, 6, 0);
     /// Illegal instruction, line 1010, line 1111, privilege violation,
-    /// trace, TRAPV: 34(4/3).
+    /// trace: 34(4/3).
     pub const SHORT: u32 = idle(34, 4, 3);
     /// Interrupt: 44(5/3), the acknowledge cycle being one of the reads.
     pub const INTERRUPT: u32 = idle(44, 5, 3);
-    /// TRAP: 38 clock periods with the bus cycles of a three-word frame.
-    pub const TRAP: u32 = idle(38, 4, 3);
-    /// CHK when it traps: 44 clock periods, plus the effective address.
-    pub const CHK: u32 = idle(44, 4, 3);
-    /// Zero divide: 42 clock periods, plus the effective address.
-    pub const ZERO_DIVIDE: u32 = idle(42, 4, 3);
+    /// TRAP: 34(4/3).
+    pub const TRAP: u32 = idle(34, 4, 3);
+    /// TRAPV when it traps: 34(5/3).
+    pub const TRAPV: u32 = idle(34, 5, 3);
+    /// CHK when it traps: 40(4/3), plus the effective address.
+    pub const CHK: u32 = idle(40, 4, 3);
+    /// Zero divide: 38(4/3), plus the effective address.
+    pub const ZERO_DIVIDE: u32 = idle(38, 4, 3);
 }
