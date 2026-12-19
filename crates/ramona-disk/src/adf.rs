@@ -13,11 +13,13 @@
 //!   defines how the operating system addresses the disk: by the byte offset
 //!   from its start, where a track begins at its track number times the
 //!   bytes per track. "Think tracks, not cylinders."
-//! - Wikipedia, "Amiga Disk File": an ADF is a track-by-track dump of the
-//!   disk as read by the operating system, and nearly always 901,120 bytes
-//!   (80 cylinders x 2 heads x 11 sectors x 512 bytes).
-//! - Wikipedia, "Amiga Old File System": high-density disks have 22 sectors
-//!   per track, and a disk is 1,760 blocks numbered from 0.
+//! - The same manual, appendix C "Floppy Boot Process and Physical Layout":
+//!   a track holds "11 or 22 sectors of data"; 22 is a high-density disk.
+//! - *Amiga Disk Drives Inside and Out* (Abacus, 1989), on the structure of
+//!   a disk: 80 cylinders x 2 tracks x 11 sectors x 512 bytes are 901,120
+//!   bytes; a block is a sector, and the blocks of a disk are "numbered
+//!   sequentially from 0 to 1,759", first the 11 of one side, then the 11 of
+//!   the other, cylinder after cylinder.
 //!
 //! This module deliberately speaks of track numbers 0 to 159, as the
 //! operating system does. Which head reads the even-numbered tracks is a

@@ -636,12 +636,13 @@ None are left to confirm. The assumptions made while this document was written w
 | Q3 | How should Ramona handle Safari's storage rules? The choice is made after a two-week test on the owner's Mac (decision D33). The test shows whether a normal tab is granted persistent storage, whether its data survives seven days of Safari use without a visit, and whether an app in the Dock keeps its data. The candidates are: ask for the Dock before the first import, warn only, or require the Dock. | M1 |
 | Q14 | If exact emulation of the Amiga 1200 does not reach full speed, which gives way: speed or exactness? The owner chooses when the first Amiga 1200 benchmarks exist (decision D51). | M3 |
 | Q15 | Should a real Amiga be bought or borrowed to confirm the results of test programs? The owner has none (decision D50). | M2 |
+| Q16 | Should Kickstart 3.1 revision 40.071 also be accepted for the Amiga 1200? The owner decides when the Amiga 1200 works. | M3 |
 
 Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, Q9 by D34, Q10 by D35, Q11 by D36, and Q12 by D24.
 
 ## 15. Decision log
 
-All decisions were made by the owner on 2026-12-18.
+The owner made decisions D1 to D57 on 2026-12-18, and D58 to D63 on 2026-12-19.
 
 | # | Topic | Decision |
 |---|---|---|
@@ -702,6 +703,12 @@ All decisions were made by the owner on 2026-12-18.
 | D55 | Permanent address | `ramona.pieszy.dev` is permanent. The owner keeps the domain renewed for as long as Ramona is public. Response to risk R10. |
 | D56 | Save states in the previews | Best effort in 0.x, as planned: a save state may be lost after an update, and the app says so and never loads a state wrongly. The firm promise starts with 1.0. Response to risk R11. |
 | D57 | Outside contributions | Not the emulation core. Outside code is welcome for the interface, tests and documents. The core is written only by the owner and the owner's AI assistants. Bug reports and results measured on real Amigas are welcome from anyone. Response to risk R12. |
+| D58 | Game data in the file of saves | Of a disk of a game, the file of saves holds only the sectors that the game changed, not whole tracks. Concerns DATA-4. |
+| D59 | Disks after loading a save state | Loading a save state also takes the disks back to that moment. The app asks first if that changes what is stored. This stays. |
+| D60 | Two joysticks | Two joysticks at once may be used, but they are not advertised before the two-player milestone after 1.0 (decision D35). |
+| D61 | AROS in the help | The ROM guide in the help keeps the link to the AROS project's download page. |
+| D62 | Default joystick keys | The arrow keys and the space bar are the joystick unless the user chooses otherwise. |
+| D63 | Sources of disk facts | Facts about the disk format are cited from manuals and books instead of Wikipedia where those give them. |
 
 ## 16. Glossary
 
