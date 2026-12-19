@@ -22,7 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object names, which version 4 cannot fetch.
+      - uses: actions/checkout@v7
       - name: Rust toolchain
         run: rustup show
       - uses: actions/setup-node@v4
