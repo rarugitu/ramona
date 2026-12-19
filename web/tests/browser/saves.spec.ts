@@ -444,6 +444,7 @@ test('"Continue" brings back the resume point that was written when the page was
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Machine');
   await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
   await expectPicture(page, AFTER.a, 'the resume point is back');
+  await expect(page.locator('.screen')).toBeFocused();
   await expect(page.locator('.drive[data-drive="0"] .drive-disk')).toHaveText('Disk: Lone Star.adf');
   await expect(page.locator('.drive-playing')).toHaveText('Playing: Lone Star');
   await expect(stateItem(page, 'Resume point')).toBeVisible();

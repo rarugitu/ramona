@@ -392,6 +392,8 @@ test('"Play" starts the game on its machine with its first disk in DF0, and the 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Machine');
   await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
   await expectPicture(page, testRomColour());
+  // It has the keyboard: the user can play without clicking the picture.
+  await expect(page.locator('.screen')).toBeFocused();
   const df0 = page.locator('.drive[data-drive="0"]');
   await expect(df0.locator('.drive-disk')).toHaveText('Disk: Moon Rally (Disk 1 of 2).adf');
   await expect(df0.locator('.drive-game')).toHaveText('Disk 1 of 2 of Moon Rally.');

@@ -29,7 +29,7 @@ import {
 import { attachInput, capture, isMachineKey, sendMachineKey } from '../input.ts';
 import type { Shortcut } from '../input-map.ts';
 import { driveCount, machineChoice } from '../session-settings.ts';
-import { quitToLibrary } from '../session.ts';
+import { quitToLibrary, takeKeyboardNow } from '../session.ts';
 import {
   changeSets,
   diskAsFile,
@@ -404,7 +404,25 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     h('p', {}, viewLink('help', t.keyboardMapLink, 'keyboard', 'plain')),
   );
   panel.classList.add('machine-screen');
-  return { panel, onShow: () => picture?.fit() };
+
+  // A game that was started in the library gets the keyboard when it runs.
+  // Until then the focus is on the heading of this view, or nowhere.
+  const takeKeyboard = (): void => {
+    const view = panel.closest<HTMLElement>('.view');
+    if (view === null || view.hidden) return;
+    const active = document.activeElement;
+    const free = active === null || active === document.body || active === view.querySelector('h1');
+    if (takeKeyboardNow(free)) screenElement.focus();
+  };
+  machineState.watch(takeKeyboard);
+  return {
+    panel,
+    onShow: () => {
+      picture?.fit();
+      // The router puts the focus on the heading right after this.
+      queueMicrotask(takeKeyboard);
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

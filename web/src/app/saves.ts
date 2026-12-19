@@ -75,6 +75,7 @@ import { log } from './log.ts';
 import { changePlaySettings } from './play-settings.ts';
 import { drivesOf, sessionPart, type SessionSettings } from './session-settings.ts';
 import { parseRoute, routeHash } from './router.ts';
+import { giveKeyboardToMachine } from './session.ts';
 import { MAX_SAVES_FILE, readSavesFile, SavesFormatError, writeSavesFile, type SavedDisk, type SavedGame, type SavedState, type SavesFile } from './saves-file.ts';
 import {
   adoptOwner,
@@ -796,6 +797,7 @@ export function cancelLoad(): void {
 export function continueGame(gameId: string): Promise<LoadResult> {
   // First, and before anything is awaited: this is the user's gesture.
   prepareSound();
+  giveKeyboardToMachine();
   if (parseRoute(window.location.hash).view !== 'machine') window.location.hash = routeHash('machine');
   // The game is on already: it is continued by going back to it.
   if (isOn() && sessionOwner() === gameId) {

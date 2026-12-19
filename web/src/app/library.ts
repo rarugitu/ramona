@@ -72,6 +72,7 @@ import { changePlaySettings, playSettings } from './play-settings.ts';
 import { driveCount, machineChoice, sameSession, sessionPart } from './session-settings.ts';
 import { MAX_IMPORT_FILES, type CandidateFile } from './rom-import.ts';
 import { parseRoute, routeHash } from './router.ts';
+import { giveKeyboardToMachine } from './session.ts';
 import { prepareSound } from './sound.ts';
 import { coreState, machineStatuses, storedRomSha1, storeProblem } from './state.ts';
 import { refreshStorageState, requestProtection, storageState } from './storage-status.ts';
@@ -795,6 +796,7 @@ export async function playGame(id: string): Promise<PlayOutcome> {
     if (slot.name !== null) ejectDisk(drive);
   });
   playingGame.set(id);
+  giveKeyboardToMachine();
   changePlaySettings({ ...sessionPart(game.settings), preset: game.machine });
   if (parseRoute(window.location.hash).view !== 'machine') window.location.hash = routeHash('machine');
 
