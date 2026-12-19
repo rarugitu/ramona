@@ -444,45 +444,39 @@ fn danger_bit_guards_the_low_registers() {
     // "Those it cannot affect at all are numbered $00 to $3E inclusive ...
     // The rest of the registers, from $40 to $7E, are protected by a bit in
     // the Copper control register."
-    let program = [
-        mov(BLTCON0, 0x1234),
-        mov(0x07E, 0x4489),
-        mov(0x03E, 0x5555),
-        mov(0x020, 0x0007),
-        mov(0x080, 0x0000),
-        mov(COLOR00, 0x0111),
-        END,
-    ];
     // "Keep in mind that the CDANG bit is cleared after a reset."
-    let mut machine = Machine::pal();
-    start(&mut machine, &program);
-    machine.run_frame();
-    // The instructions that may not write still take their four colour
-    // clocks: the two that pass are the fifth and the sixth.
-    assert_eq!(
-        machine.writes(),
-        [(0, 18, 0x080, 0x0000), (0, 22, COLOR00, 0x0111)]
-    );
-    assert_eq!(machine.agnus.disk_pointer(), 0);
-
-    machine.write(reg::COPCON, 0x0002);
-    machine.log.clear();
-    machine.run_frame();
-    assert_eq!(
-        machine.writes(),
-        [
-            (0, 2, BLTCON0, 0x1234),
-            (0, 6, 0x07E, 0x4489),
-            (0, 18, 0x080, 0x0000),
-            (0, 22, COLOR00, 0x0111),
-        ]
-    );
-    assert_eq!(machine.agnus.disk_pointer(), 0);
-
-    machine.write(reg::COPCON, 0x0000);
-    machine.log.clear();
-    machine.run_frame();
-    assert_eq!(machine.writes().len(), 2);
+    for (register, danger, allowed) in [
+        (0x000, false, false),
+        (0x020, false, false),
+        (0x03E, false, false),
+        (BLTCON0, false, false),
+        (0x07E, false, false),
+        (0x080, false, true),
+        (0x000, true, false),
+        (0x020, true, false),
+        (0x03E, true, false),
+        (BLTCON0, true, true),
+        (0x07E, true, true),
+        (0x080, true, true),
+    ] {
+        let mut machine = Machine::pal();
+        start(&mut machine, &[mov(register, 0x0007), END]);
+        if danger {
+            machine.write(reg::COPCON, 0x0002);
+        }
+        machine.run_frame();
+        let expected = if allowed {
+            vec![(0, 2, register, 0x0007)]
+        } else {
+            vec![]
+        };
+        assert_eq!(
+            machine.writes(),
+            expected,
+            "{register:#05X}, danger {danger}"
+        );
+        assert_eq!(machine.agnus.disk_pointer(), 0);
+    }
 
     // The Copper cannot set the bit itself: COPCON is "within this group
     // ($00 to $3E)".
@@ -494,6 +488,46 @@ fn danger_bit_guards_the_low_registers() {
     machine.run_frame();
     assert_eq!(machine.writes(), []);
     assert!(!machine.agnus.copper().danger);
+}
+
+#[test]
+fn chosen_behaviour_a_forbidden_move_stops_the_copper() {
+    // Not in the manual (marked UNDOCUMENTED in the Copper): the Copper
+    // does not go on after a MOVE to a register it may not write.
+    let mut machine = Machine::pal();
+    start(
+        &mut machine,
+        &[
+            mov(COLOR00, 0x0111),
+            mov(BLTCON0, 0x1234),
+            mov(COLOR00, 0x0222),
+            END,
+        ],
+    );
+    machine.run_frame();
+    assert_eq!(machine.writes(), [(0, 2, COLOR00, 0x0111)]);
+    // The vertical blank starts it again, and so does a jump strobe.
+    machine.log.clear();
+    machine.run_to(0x40, 0);
+    assert_eq!(machine.writes(), [(0, 2, COLOR00, 0x0111)]);
+    assert_eq!(machine.agnus.read_register(reg::COPJMP1), None);
+    machine.run_frame();
+    assert_eq!(
+        machine.writes(),
+        [(0, 2, COLOR00, 0x0111), (0x40, 2, COLOR00, 0x0111)]
+    );
+
+    // A Copper that is sent to empty memory, where every instruction is a
+    // MOVE to register 0, does not run on into what lies behind it.
+    let empty = [mov(0x000, 0x0000); 64];
+    let mut program = empty.to_vec();
+    program.push(mov(COLOR00, 0x0333));
+    program.push(END);
+    let mut machine = Machine::pal();
+    start(&mut machine, &program);
+    machine.run_frame();
+    assert_eq!(machine.writes(), []);
+    assert_eq!(copper_slots(&machine).len(), 2);
 }
 
 #[test]

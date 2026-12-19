@@ -95,6 +95,17 @@ impl Copper {
         self.pc = self.location[which];
         self.state = CopperState::FetchFirst;
     }
+
+    /// Stops the Copper until the next jump.
+    ///
+    /// It is left in the state in which a program stops it, the WAIT for a
+    /// position the beam never reaches (`$FFFF`, `$FFFE`; HRM chapter 2,
+    /// "Stopping the Copper").
+    const fn stop(&mut self) {
+        self.ir1 = 0xFFFF;
+        self.ir2 = 0xFFFE;
+        self.state = CopperState::Waiting;
+    }
 }
 
 impl Agnus {
@@ -187,7 +198,12 @@ impl Agnus {
     /// - A SKIP that is taken steps the program counter over the next
     ///   instruction without fetching it.
     /// - A MOVE to a register the Copper may not write is fetched like any
-    ///   other and then does nothing.
+    ///   other, writes nothing and stops the Copper, until the next vertical
+    ///   blank or a jump strobe starts it again. The manual says what the
+    ///   protection is for: it "prevents a runaway Copper from accidentally
+    ///   affecting system memory" (chapter 2, "Control Register"). A Copper
+    ///   that went on would run through memory that is not a Copper list
+    ///   and write to all the registers that are not protected.
     /// - With Copper DMA off the Copper stands still, also in the middle of
     ///   an instruction, and goes on from there when DMA comes back.
     pub(super) fn copper_step(
@@ -214,6 +230,8 @@ impl Agnus {
                     if self.copper_may_write(offset) {
                         self.write_register(offset, ir2);
                         bus.write_register(offset, ir2);
+                    } else {
+                        self.copper.stop();
                     }
                 } else if ir2 & 1 == 0 {
                     self.copper.state = CopperState::Waiting;
