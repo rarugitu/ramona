@@ -156,10 +156,10 @@ No calendar dates are set. Stages are ordered by exit criteria.
 
 | Stage | Public | Delivers | Exit criteria |
 |---|---|---|---|
-| **M0 Foundations** | No | Repository structure; Rust core crate with a native test runner; web shell skeleton; continuous integration with licence checks; clean-room policy in force; ROM identification data; deployment pipeline to GitHub Pages; a storage test page for Safari (decision D33) | CI is green; a placeholder build of shell and core deploys under its own path at the public address; policy and ROM guide are published; the two-week Safari storage test is running |
+| **M0 Foundations** | No | Repository structure; Rust core crate with a native test runner; web shell skeleton; continuous integration with licence checks; clean-room policy in force; ROM identification data; deployment pipeline to GitHub Pages; a storage test page for Safari (decision D33) | CI is green; policy and ROM guide are in the repository (decision D66) |
 | **M1 A500 first light** | No | 68000 CPU, memory map, CIAs, the OCS chipset far enough to produce a picture | CPU passes instruction-level test vectors; Kickstart 1.3 boots to its "insert disk" screen in the browser at full speed |
 | **M2 A500 first game** | No | Floppy drive and disk controller, blitter, copper, sprites, audio, keyboard, mouse, joystick | One family-list title is playable from start to finish with sound |
-| **0.1 A500 Preview** | Yes | All A500 family-list titles; the essential shell: ROM setup, game import, library, machine view, manual disk swap, kept disk writes, offline use, storage status | All A500 titles on the family list play correctly in Safari and Chrome; every requirement marked 0.1 is met |
+| **0.1 A500 Preview** | Yes | All A500 family-list titles; the essential shell: ROM setup, game import, library, machine view, manual disk swap, kept disk writes, offline use, storage status | All A500 titles on the family list play correctly in Safari and Chrome; every requirement marked 0.1 is met; the repository is public and the build is deployed at the public address; the two-week Safari storage test, run at that address, is finished and Q3 is decided (decision D66) |
 | **0.x A500 Complete** | Yes, one or more releases | Save states and resume, saves export and import, complete smart disk handling, gamepads, installation guidance, complete help, A500 Plus preset, hardening | Every requirement marked 0.x is met; no known bug that loses data |
 | **M3 A1200 first light** | No; may overlap 0.x | 68EC020 CPU, AGA chipset, A1200 board logic | CPU passes 68020 test vectors; Kickstart 3.1 boots to its "insert disk" screen at full speed |
 | **1.0** | Yes | Amiga 1200 preset; all A1200 family-list titles; everything marked 1.0 | The whole family list plays correctly in both browsers; every Must requirement is met; the save-state compatibility promise (SAVE-5) starts |
@@ -635,7 +635,7 @@ None are left to confirm. The assumptions made while this document was written w
 
 | ID | Question | Needed by |
 |---|---|---|
-| Q3 | How should Ramona handle Safari's storage rules? The choice is made after a two-week test on the owner's Mac (decision D33). The test shows whether a normal tab is granted persistent storage, whether its data survives seven days of Safari use without a visit, and whether an app in the Dock keeps its data. The candidates are: ask for the Dock before the first import, warn only, or require the Dock. | M1 |
+| Q3 | How should Ramona handle Safari's storage rules? The choice is made after a two-week test on the owner's Mac (decision D33). The test shows whether a normal tab is granted persistent storage, whether its data survives seven days of Safari use without a visit, and whether an app in the Dock keeps its data. The candidates are: ask for the Dock before the first import, warn only, or require the Dock. | 0.1 |
 | Q14 | If exact emulation of the Amiga 1200 does not reach full speed, which gives way: speed or exactness? The owner chooses when the first Amiga 1200 benchmarks exist (decision D51). | M3 |
 | Q15 | Should a real Amiga be bought or borrowed to confirm the results of test programs? The owner has none (decision D50). | M2 |
 | Q16 | Should Kickstart 3.1 revision 40.071 also be accepted for the Amiga 1200? The owner decides when the Amiga 1200 works. | M3 |
@@ -644,7 +644,7 @@ Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D2
 
 ## 15. Decision log
 
-The owner made decisions D1 to D57 on 2026-12-18, and D58 to D65 on 2026-12-19.
+The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, and D66 and D67 on 2026-12-20.
 
 | # | Topic | Decision |
 |---|---|---|
@@ -713,6 +713,8 @@ The owner made decisions D1 to D57 on 2026-12-18, and D58 to D65 on 2026-12-19.
 | D63 | Sources of disk facts | Facts about the disk format are cited from manuals and books instead of Wikipedia where those give them. |
 | D64 | Abacus books | The two published books "Amiga Disk Drives Inside and Out" (1988) and "Amiga Intern" (1992) stay as sources for facts. Their program listings are not used. |
 | D65 | Internal documents | Commodore's internal documents, such as unpublished chip specifications, are not used. The Amiga 1200 is built from published sources only. |
+| D66 | Publishing and M0 | M0 ends without publishing. The repository is private for now, and deployment is started by hand. Making the repository public, deploying to the public address and the Safari storage test (decision D33) come before 0.1 instead. The test runs at the public address, because a browser keeps the data of each address apart. |
+| D67 | AROS ROM | Recognising it is not worked on for now. Requirement ROM-14 stays planned for 1.0, and the documents say that this version does not recognise it. |
 
 ## 16. Glossary
 

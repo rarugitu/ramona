@@ -4,7 +4,7 @@ Which Kickstart ROM Ramona needs for which machine, where those files are in Ami
 
 > **Ramona is not built yet.** This guide describes ROM setup as specified in the [product requirements](PRD.md), so that the files can be prepared and the app built to match. Points that are not confirmed are listed under [Verification status](#verification-status).
 
-Ramona ships no ROM. Kickstart ROMs are copyrighted, so you supply your own: from [Amiga Forever](https://www.amigaforever.com/), or read out of an Amiga you own. The free [AROS ROM](#aros-rom) can stand in for a Kickstart. Ramona never sends your files anywhere; they stay in your browser's storage on your device.
+Ramona ships no ROM. Kickstart ROMs are copyrighted, so you supply your own: from [Amiga Forever](https://www.amigaforever.com/), or read out of an Amiga you own. The free [AROS ROM](#aros-rom) is meant to stand in for a Kickstart later; this version of Ramona does not recognise it yet. Ramona never sends your files anywhere; they stay in your browser's storage on your device.
 
 > **Your decision.** This guide only documents which file is what. Ramona does not judge whether your use of a ROM is covered by its licence: that is for you to check or decide. For Amiga Forever, Cloanto's knowledge base says that use of its ROM files outside Amiga Forever is subject to its licence agreement, describes the agreement as allowing emulation use on two systems where the software is installed, and tells readers to check the agreement for details. This guide is not legal advice.
 
@@ -19,7 +19,7 @@ Both are in the same folder: `Amiga Files/Shared/rom`. Ramona needs them in plai
 
 **The easy way:** drag that whole `rom` folder onto Ramona. It picks out what it can use, tells you which machines are now ready, and ignores everything else. File names do not matter to Ramona: it recognises ROMs by their content. To check a file yourself, see [Checking your files](#checking-your-files).
 
-**No Kickstart at hand?** Ramona also recognises the free [AROS ROM](#aros-rom). It is a substitute: games are tested with the original Kickstarts.
+**No Kickstart at hand?** A later version of Ramona is planned to recognise the free [AROS ROM](#aros-rom) as a substitute. This version does not.
 
 ## Where the files are in Amiga Forever
 
@@ -57,7 +57,7 @@ What to do with each kind:
 |---|---|
 | The five files in the table under [Which ROM goes with which machine](#which-rom-goes-with-which-machine) | Used. Add them. |
 | Other `amiga-os-*.rom` files: Kickstarts for the A600, A1000, A3000, A4000, CDTV and CD32, and Cloanto's own "3.X" ROMs | Recognised and set aside. Ramona 1.0 does not emulate those machines. |
-| The AROS ROM: two files with a build date where the version would be, the second ending in `-ext.rom` | Used together. See [AROS ROM](#aros-rom). |
+| The AROS ROM: two files with a build date where the version would be, the second ending in `-ext.rom` | Not recognised by this version. See [AROS ROM](#aros-rom). |
 | `amiga-boot-*.rom`, `amiga-crt-*.rom` and the `-ext.rom` files for the CDTV and CD32 | Ignored. |
 | `rom.key` | Ignored. It belongs to encoded ROMs, which Ramona does not use. |
 
@@ -115,7 +115,7 @@ Many older games do not run on Kickstart 2 or 3. That is why each generation has
 
 ## AROS ROM
 
-AROS is a free, open-source re-implementation of the AmigaOS programming interface. Its version for the Amiga includes a replacement for the Kickstart ROM. AROS is published by its project under the AROS Public License. You can use it in place of a Kickstart: Ramona recognises it when you add it, and never ships it.
+AROS is a free, open-source re-implementation of the AmigaOS programming interface. Its version for the Amiga includes a replacement for the Kickstart ROM. AROS is published by its project under the AROS Public License. It is planned that Ramona recognises it when you add it, so that you can use it in place of a Kickstart. **This version does not do that yet.** Ramona never ships it.
 
 | Where it comes from | What the files are called |
 |---|---|
@@ -124,11 +124,11 @@ AROS is a free, open-source re-implementation of the AmigaOS programming interfa
 
 Things to know:
 
-- **It is two files.** The code does not fit into one ROM, so there is a main ROM and an extension ROM. Add both together.
+- **It is two files.** The code does not fit into one ROM, so there is a main ROM and an extension ROM. They belong together.
 - **It is not the original.** A game that runs with the original Kickstart may not run with AROS. Ramona's game list is tested with the original Kickstarts only.
 - **It expects a bigger machine.** The AROS manual advises setting the machine up as an Amiga 1200 with a full 68020 processor or better and 4 MB of fast memory. For the first release of this Kickstart replacement, in 2011, the requirement was given as 2 MB of chip memory and 1 MB of fast memory. Ramona's standard machines are smaller, a standard Amiga 500 by far, so AROS may not start on them.
 - **Nightly builds are untested.** The AROS project says its nightly builds are meant for developers and testers and may contain bugs.
-- **Builds have dates, not versions.** There is no checksum table for AROS in this guide. Ramona identifies an AROS ROM from its content.
+- **Builds have dates, not versions.** There is no checksum table for AROS in this guide. Ramona is meant to identify an AROS ROM from its content.
 - **Its licence** is the AROS Public License. As with every ROM, whether your use is covered is for you to check.
 
 ## Encoded ROMs

@@ -2,7 +2,7 @@
 
 An Amiga emulator for your web browser. It runs entirely on your device and plays classic Amiga games: on a Mac first, on an iPad later.
 
-> **Status: early development.** The parts of an Amiga 500 are written and pass their own tests, but Ramona has not started a real Kickstart yet and plays no games. What it will be is specified in the [product requirements](docs/PRD.md).
+> **Status: early development.** The Amiga 500 starts and runs games, but only a few games have been tried so far, and the Amiga 1200 is not there yet. What it will be is specified in the [product requirements](docs/PRD.md).
 
 ## What it will be
 
@@ -24,7 +24,7 @@ Written, each with tests derived from the manufacturers' manuals:
 - identification of Kickstart ROM files by checksum;
 - the web shell: ROM setup, offline use, the ROM guide, the machine with picture, sound and input, a game library that keeps imported disks and what a game writes to them in the browser, save states with a resume point per game, and the export and import of saves in one file.
 
-Not done yet: starting a real Kickstart and fixing what that shows, games, and the Amiga 1200. The Amiga 500 Plus can be chosen, without its battery-backed clock. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
+Not done yet: testing with many more games and fixing what they show, and the Amiga 1200. The Amiga 500 Plus can be chosen, without its battery-backed clock. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
 
 ## Building and running
 
