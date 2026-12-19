@@ -190,7 +190,8 @@ test('reset and power cycle', async () => {
   assert.equal(status(core).frames, frames + 3, 'a reset does not turn time back');
 
   assert.equal(core.powerCycle(), true);
-  assert.ok(status(core).frames === 0 && status(core).clock < 100);
+  // The processor starts 220 clock periods after the chips.
+  assert.ok(status(core).frames === 0 && status(core).clock < 320);
   // The program starts from the beginning, and has heard nothing from the keyboard yet.
   run(core, 2);
   assert.deepEqual(middle(core), [0, 0, 0]);

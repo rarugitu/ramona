@@ -33,6 +33,7 @@ pub mod reg {
     pub const DMACONR: u16 = 0x002;
     pub const VPOSR: u16 = 0x004;
     pub const VHPOSR: u16 = 0x006;
+    pub const VHPOSW: u16 = 0x02C;
     pub const JOY0DAT: u16 = 0x00A;
     pub const JOY1DAT: u16 = 0x00C;
     pub const ADKCONR: u16 = 0x010;

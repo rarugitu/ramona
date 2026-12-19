@@ -144,6 +144,8 @@
 //!   in its initial state, memory is zero, the keyboard does its self test,
 //!   and the processor loads its stack pointer and program counter from
 //!   the first eight bytes of the ROM, which the overlay puts at address 0.
+//!   The chips have run for half a line by then
+//!   ([`PROCESSOR_START_CLOCKS`]).
 //! - **The reset line** ([`Machine::reset`], and the keyboard's Ctrl-Amiga-
 //!   Amiga): the chips with a reset pin go to their reset state, which
 //!   turns the overlay on, and the processor starts again. Memory, the
@@ -265,6 +267,25 @@ pub const RUN_FRAME_LIMIT_CLOCKS: u64 = 2 * 313 * 227 * 2;
 /// line is held, in clock periods. Only the granularity of the emulation.
 const RESET_HOLD_STEP_CLOCKS: u32 = 16;
 
+/// How long the chips run after a reset before the processor starts, in
+/// clock periods: 110 colour clocks, about half a line.
+///
+/// UNDOCUMENTED: where the beam is when the processor starts. Nothing in a
+/// real machine ties the two together, so a program finds the beam anywhere;
+/// here it is always the same place, so that a run can be repeated. The place
+/// is a choice, and the middle of a line is the one farthest from a change
+/// of line. A program that reads the beam position as a long word (HRM
+/// chapter 7: "the address pairs VPOSR,VHPOSR ... can be read from and
+/// written to as long words") reads two words one after the other, and if
+/// the line changes between them, they belong to two different lines. Between
+/// lines 255 and 256 that looks like line 0. A real machine is seldom caught
+/// by it, and one that always starts at the same place must not be caught
+/// every time.
+///
+/// It is a whole number of cycles of the E clock (22), so the processor
+/// starts at the beginning of one.
+pub const PROCESSOR_START_CLOCKS: u32 = 220;
+
 /// The switches of a joystick. Opposite directions can be set together, as
 /// they can be on a real port; no joystick does it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -368,8 +389,10 @@ impl Machine {
         self.start_processor();
     }
 
-    /// The processor's reset sequence.
+    /// The processor's reset sequence, [`PROCESSOR_START_CLOCKS`] after the
+    /// chips have started.
     fn start_processor(&mut self) {
+        self.board.idle(PROCESSOR_START_CLOCKS);
         self.cpu.reset(&mut self.board);
     }
 
@@ -392,7 +415,7 @@ impl Machine {
         } else if self.held_in_reset {
             self.held_in_reset = false;
             self.board.reset_chips();
-            self.cpu.reset(&mut self.board);
+            self.start_processor();
         } else {
             if let Some(log) = &mut self.board.access_log {
                 log.pc = self.cpu.pc();

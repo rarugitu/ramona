@@ -10,6 +10,11 @@
 //!   only a part.
 //! - `2`: `BORD`, `AGNS` and `DENI` in their second version, with all of
 //!   that.
+//! - `3`: the sections as in `2`. A machine of that time starts its
+//!   processor half a line after the chips
+//!   (`machine::PROCESSOR_START_CLOCKS`); the machines in `1` and `2` started
+//!   both together, so a new machine no longer gets to exactly the moment at
+//!   which those were saved.
 //!
 //! Next to each state is a text file with what the version that wrote it
 //! did with the machine afterwards: for each of the next fields a checksum
@@ -40,7 +45,12 @@ use common::{Ea, Sz};
 use machine_common::{Asm, CIAA, CIAB, CODE, CUSTOM, cc, reg, rom_image};
 
 /// The generations of states that must load.
-const GENERATIONS: [&str; 2] = ["1", "2"];
+const GENERATIONS: [&str; 3] = ["1", "2", "3"];
+
+/// The generation that the present code makes by itself, byte for byte the
+/// same machine. When a change of the emulation ends that on purpose, make a
+/// new generation; the older ones still have to load and go on as they did.
+const PRESENT: &str = "3";
 
 /// For how many fields the machines are followed after they were saved.
 const FIELDS: usize = 12;
@@ -476,7 +486,7 @@ fn states_of_every_earlier_version_load_and_go_on_as_they_did() {
             let name = scene.name;
             // The present code gets to the same machine by itself...
             assert!(
-                fingerprint(&staged(&scene)) == fingerprint(&machine),
+                generation != PRESENT || fingerprint(&staged(&scene)) == fingerprint(&machine),
                 "{name} of generation {generation}: the machine of today is another one"
             );
             // ... the state can be saved again ...

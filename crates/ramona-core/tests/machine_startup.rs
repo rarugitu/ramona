@@ -759,6 +759,58 @@ fn stop_sleeps_until_the_vertical_blank() {
 // ----- 11 to 16: the custom chips -----
 
 #[test]
+fn the_processor_starts_in_the_middle_of_a_line() {
+    // After power-on and after a reset, and never near a change of line,
+    // where the two halves of a long word read from VPOSR and VHPOSR can
+    // belong to two lines.
+    let mut asm = Asm::new();
+    asm.put(move_(Sz::L, Ea::AbsL(custom(reg::VPOSR)), Ea::D(0)));
+    let end = asm.here();
+    asm.halt();
+    let mut machine = Machine::new(MachineConfig::a500(), machine_common::rom_of(&asm)).unwrap();
+    for start in ["power-on", "reset", "power switch"] {
+        run_until(&mut machine, end, 1);
+        let beam = machine.cpu().d(0);
+        assert_eq!(beam >> 8, 0, "{start}: line");
+        assert!((100..170).contains(&(beam & 0xFF)), "{start}: {beam:X}");
+        machine.run_frame();
+        match start {
+            "power-on" => machine.reset(),
+            _ => machine.power_on(),
+        }
+    }
+}
+
+#[test]
+fn a_long_word_read_of_the_beam_can_straddle_two_lines() {
+    // "The address pairs VPOSR,VHPOSR ... can be read from and written to as
+    // long words" (HRM chapter 7), and the MC68000 reads a long word as two
+    // words (UM section 5). So V8 can be of line 255 and the rest of line
+    // 256. The program puts the beam into line 255, in each round a little
+    // nearer to the end of the line, and reads the position once.
+    let (mut before, mut mixed, mut after) = (0, 0, 0);
+    for h in 0x80..0xE0u16 {
+        let mut asm = Asm::new();
+        asm.custom(reg::VHPOSW, 0xFF00 | h);
+        asm.put(move_(Sz::L, Ea::AbsL(custom(reg::VPOSR)), Ea::D(0)));
+        let end = asm.here();
+        asm.halt();
+        let mut machine =
+            Machine::new(MachineConfig::a500(), machine_common::rom_of(&asm)).unwrap();
+        run_until(&mut machine, end, 1);
+        match machine.cpu().d(0) >> 8 & 0x1FF {
+            255 => before += 1,
+            0 => mixed += 1,
+            256 => after += 1,
+            line => panic!("line {line} from {h:X}"),
+        }
+    }
+    // It takes a read in just the wrong colour clocks.
+    assert!((1..=4).contains(&mixed), "{before} {mixed} {after}");
+    assert!(before > 0 && after > 0, "{before} {mixed} {after}");
+}
+
+#[test]
 fn vposr_tells_pal_from_ntsc_and_the_beam_counts_the_lines() {
     for (standard, id, lines) in [
         (VideoStandard::Pal, 0x00u32, 312u32),

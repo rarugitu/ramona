@@ -978,17 +978,16 @@ fn the_directed_programs_get_to_the_parts_they_aim_at() {
             let disk = Disk::from_adf_bytes(&image).expect("an ADF image");
             machine.insert_disk(0, disk).unwrap();
         }
-        let mut count = 0;
-        for _ in 0..3000 {
-            machine.run_clocks(500);
-            count += u32::from(seen(&machine));
-            // Ten fields and some more. (A processor that gets no slot on
-            // the chip bus takes fields for one instruction.)
-            if machine.clock() > 3_000_000 {
-                break;
+        // Ten fields and some more. (A processor that gets no slot on the
+        // chip bus takes fields for one instruction.) Some of the states
+        // last for a few instructions only, so the steps are small.
+        while machine.clock() <= 3_000_000 {
+            machine.run_clocks(20);
+            if seen(&machine) {
+                return;
             }
         }
-        assert!(count > 0, "{theme:?} never got there");
+        panic!("{theme:?} never got there");
     };
     let run = |theme, seen: &dyn Fn(&Machine) -> bool| run_on(MachineConfig::a500(), theme, seen);
     let enhanced = |seen: &dyn Fn(&Machine) -> bool| {

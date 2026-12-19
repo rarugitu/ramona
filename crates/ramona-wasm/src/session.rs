@@ -1608,6 +1608,7 @@ mod tests {
     use ramona_disk::ADF_SIZE;
 
     use super::*;
+    use ramona_core::machine::PROCESSOR_START_CLOCKS;
 
     /// A ROM image of 256 KB made for these tests: the reset vectors, a
     /// program that sets the background colour, and nothing else. No real
@@ -2129,7 +2130,8 @@ mod tests {
         assert_eq!(u32_at(&block, offset::FLAGS) & FLAG_FIELD_ENDED, 0);
         assert_eq!(u64_at(&block, offset::FRAMES), 0);
         // The reset sequence of the processor has run, and nothing else.
-        assert!(u64_at(&block, offset::CLOCK) < 100);
+        let started = u64::from(PROCESSOR_START_CLOCKS);
+        assert!((started..started + 100).contains(&u64_at(&block, offset::CLOCK)));
         assert_eq!(u32_at(&block, offset::CLOCK_HZ), 7_093_790);
         assert_eq!(u32_at(&block, offset::AUDIO_RATE), 48_000);
         assert_eq!(u32_at(&block, offset::AUDIO_DROPPED), 0);
@@ -2199,7 +2201,7 @@ mod tests {
         assert!(session.power_cycle());
         let block = *session.status();
         assert_eq!(u64_at(&block, offset::FRAMES), 0);
-        assert!(u64_at(&block, offset::CLOCK) < 100);
+        assert!(u64_at(&block, offset::CLOCK) < u64::from(PROCESSOR_START_CLOCKS) + 100);
         assert_eq!(session.run_frame(), Some(true));
     }
 

@@ -322,7 +322,9 @@ fn custom_registers_round_trip_by_word_and_repeat_every_512_bytes() {
     asm.custom(reg::ADKCON, 0x7FFF);
     asm.custom(reg::ADKCON, 0x9500);
     load_w(&mut asm, CUSTOM + u32::from(reg::ADKCONR), 3);
-    // INTREQ: set and clear.
+    // INTREQ: set and clear. The audio channels go off first: they request
+    // interrupts of their own when a line begins.
+    asm.custom(reg::DMACON, 0x0003);
     asm.custom(reg::INTREQ, 0x7FFF);
     asm.custom(reg::INTREQ, 0x8044);
     load_w(&mut asm, CUSTOM + u32::from(reg::INTREQR), 4);
@@ -336,7 +338,7 @@ fn custom_registers_round_trip_by_word_and_repeat_every_512_bytes() {
     assert_eq!(d(3), 0x1500);
     assert_eq!(d(4), 0x0044);
     assert_eq!(d(5), 0x0040);
-    assert_eq!(machine.agnus().dmacon(), 0x0203);
+    assert_eq!(machine.agnus().dmacon(), 0x0200);
     assert_eq!(machine.paula().adkcon(), 0x1500);
 }
 
