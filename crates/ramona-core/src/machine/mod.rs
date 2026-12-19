@@ -964,6 +964,22 @@ impl Machine {
         }
     }
 
+    /// Switches the watch of Chip memory on or off: while it is on, the
+    /// record of accesses keeps who writes to the addresses from the first
+    /// to the last of `range`, every write of the processor to DSKLEN, and
+    /// every change of the Copper's location registers
+    /// ([`AccessLog::chip_events`]). It is meant for finding out what
+    /// overwrites something. Switching it on starts an empty list, and
+    /// switches the record of accesses on if it is off.
+    pub fn watch_chip_memory(&mut self, range: Option<(u32, u32)>) {
+        if range.is_some() && self.board.access_log.is_none() {
+            self.record_accesses(true);
+        }
+        if let Some(log) = &mut self.board.access_log {
+            log.watch_chip(range);
+        }
+    }
+
     /// The record of accesses, if it is switched on with
     /// [`record_accesses`](Self::record_accesses).
     #[must_use]

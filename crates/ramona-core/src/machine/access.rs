@@ -246,6 +246,78 @@ pub struct BlitRecord {
 /// The most blits the watch keeps.
 pub const BLITS_KEPT: usize = 16384;
 
+/// Who writes to Chip memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChipWriter {
+    /// The processor.
+    Processor,
+    /// The blitter.
+    Blitter,
+    /// The disk DMA.
+    Disk,
+}
+
+/// One line of the watch of Chip memory
+/// ([`Machine::watch_chip_memory`](super::Machine::watch_chip_memory)). It
+/// says who wrote where and when, not what.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChipEvent {
+    /// Writes to the watched range: of one writer, each next to the one
+    /// before it.
+    Write {
+        /// Who wrote.
+        writer: ChipWriter,
+        /// The address of the first write.
+        first: u32,
+        /// The address of the last one.
+        last: u32,
+        /// How many there were.
+        count: u32,
+        /// The address of the instruction that made the first one, if it
+        /// was the processor; otherwise of the instruction in progress.
+        pc: u32,
+        /// The processor's clock at the first one.
+        clock: u64,
+    },
+    /// The processor wrote DSKLEN.
+    DiskLength {
+        /// The value.
+        value: u16,
+        /// The disk pointer at that time.
+        pointer: u32,
+        /// The address of the instruction.
+        pc: u32,
+        /// The processor's clock.
+        clock: u64,
+    },
+    /// One of the Copper's two location registers changed.
+    CopperLocation {
+        /// The registers COP1LC and COP2LC after the change.
+        location: [u32; 2],
+        /// The Copper changed it itself; otherwise the processor did.
+        by_copper: bool,
+        /// The Copper's program counter.
+        copper_pc: u32,
+        /// The address of the instruction in progress.
+        pc: u32,
+        /// The processor's clock.
+        clock: u64,
+    },
+}
+
+/// The watch of Chip memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ChipWatch {
+    /// The first and the last address of the range.
+    range: (u32, u32),
+    events: Vec<ChipEvent>,
+    /// For each writer, its last entry in `events`.
+    open: [Option<usize>; 3],
+}
+
+/// The most events the watch of Chip memory keeps.
+pub const CHIP_EVENTS_KEPT: usize = 4096;
+
 /// The most register accesses the watch keeps.
 pub const IO_ACCESSES_KEPT: usize = 4096;
 
@@ -265,6 +337,8 @@ pub struct AccessLog {
     pub(super) io: Option<Vec<IoAccess>>,
     /// The watch of blits, if it is on.
     pub(super) blits: Option<Vec<BlitRecord>>,
+    /// The watch of Chip memory, if it is on.
+    chip: Option<ChipWatch>,
     /// The address of the instruction in progress.
     pub(super) pc: u32,
 }
@@ -277,6 +351,7 @@ impl AccessLog {
             background_dropped: 0,
             io: None,
             blits: None,
+            chip: None,
             pc: 0,
         }
     }
@@ -339,6 +414,97 @@ impl AccessLog {
         {
             io.push(access);
         }
+    }
+
+    /// Switches the watch of Chip memory on for a range of addresses, or
+    /// off, and empties it.
+    pub(super) fn watch_chip(&mut self, range: Option<(u32, u32)>) {
+        self.chip = range.map(|range| ChipWatch {
+            range,
+            events: Vec::new(),
+            open: [None; 3],
+        });
+    }
+
+    /// Adds a write to Chip memory to the watch, if it is on, not full, and
+    /// the address is in its range.
+    #[cold]
+    pub(super) fn note_chip_write(&mut self, writer: ChipWriter, address: u32, clock: u64) {
+        let Some(watch) = &mut self.chip else {
+            return;
+        };
+        if address < watch.range.0 || address > watch.range.1 {
+            return;
+        }
+        let open = &mut watch.open[writer as usize];
+        if let Some(index) = *open
+            && let ChipEvent::Write { last, count, .. } = &mut watch.events[index]
+            && last.abs_diff(address) <= 2
+        {
+            *last = address;
+            *count += 1;
+            return;
+        }
+        if watch.events.len() < CHIP_EVENTS_KEPT {
+            *open = Some(watch.events.len());
+            watch.events.push(ChipEvent::Write {
+                writer,
+                first: address,
+                last: address,
+                count: 1,
+                pc: self.pc,
+                clock,
+            });
+        }
+    }
+
+    /// Adds a write of DSKLEN to the watch of Chip memory.
+    #[cold]
+    pub(super) fn note_disk_length(&mut self, value: u16, pointer: u32, clock: u64) {
+        let pc = self.pc;
+        self.note_chip_event(ChipEvent::DiskLength {
+            value,
+            pointer,
+            pc,
+            clock,
+        });
+    }
+
+    /// Adds a change of the Copper's location registers to the watch of
+    /// Chip memory.
+    #[cold]
+    pub(super) fn note_copper_location(
+        &mut self,
+        location: [u32; 2],
+        by_copper: bool,
+        copper_pc: u32,
+        clock: u64,
+    ) {
+        let pc = self.pc;
+        self.note_chip_event(ChipEvent::CopperLocation {
+            location,
+            by_copper,
+            copper_pc,
+            pc,
+            clock,
+        });
+    }
+
+    fn note_chip_event(&mut self, event: ChipEvent) {
+        if let Some(watch) = &mut self.chip
+            && watch.events.len() < CHIP_EVENTS_KEPT
+        {
+            watch.events.push(event);
+        }
+    }
+
+    /// What the watch of Chip memory has kept since it was switched on with
+    /// [`Machine::watch_chip_memory`](super::Machine::watch_chip_memory):
+    /// the first [`CHIP_EVENTS_KEPT`] events, in the order in which they
+    /// began. Empty while the watch is off.
+    #[must_use]
+    pub fn chip_events(&self) -> &[ChipEvent] {
+        self.chip.as_ref().map_or(&[], |watch| &watch.events)
     }
 
     /// Adds a blit to the watch, if it is on and not full.

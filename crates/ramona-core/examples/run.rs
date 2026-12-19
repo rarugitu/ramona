@@ -81,6 +81,10 @@
 //! - `--blits [M]`: the blits the processor started: how many of each
 //!   sort, and the blitter's registers for the first M of them (default
 //!   200; 0 for the sorts alone). Not a part of `--report`.
+//! - `--chip-watch FIRST-LAST`: who writes to these addresses of Chip
+//!   memory (hexadecimal, such as `000400-0007FF`), the disk transfers the
+//!   processor starts, and the changes of the Copper's two location
+//!   registers, in order. Not a part of `--report`.
 //! - `--where`: where the processor is after the run (one more field is run
 //!   on a copy of the machine): how many instructions at how many
 //!   addresses, and if it is a small loop, its addresses and the hardware
@@ -110,7 +114,9 @@ use ramona_core::blitter::{bltcon0, bltcon1};
 use ramona_core::cia::{Cia, reg};
 use ramona_core::cpu::State;
 use ramona_core::floppy::Disk;
-use ramona_core::machine::access::{AccessKind, AccessLog, BLITS_KEPT, BlitRecord};
+use ramona_core::machine::access::{
+    AccessKind, AccessLog, BLITS_KEPT, BlitRecord, CHIP_EVENTS_KEPT, ChipEvent,
+};
 use ramona_core::machine::{
     FRAME_HEIGHT, FRAME_WIDTH, Machine, MachineConfig, RUN_FRAME_LIMIT_CLOCKS,
 };
@@ -133,6 +139,7 @@ struct Options {
     colours: bool,
     colour_notes: Option<String>,
     blits: Option<u64>,
+    chip_watch: Option<(u32, u32)>,
     whereabouts: bool,
     frame_log: u64,
     screenshot: Option<String>,
@@ -144,7 +151,8 @@ const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--chip KB] [--slow K
            [--load-state <file>] [--save-state <file>]
            [--frames N] [--stop] [--loop-frames N]
            [--report] [--exceptions] [--accesses] [--colours]
-           [--colour-notes <file>] [--blits [M]] [--where] [--frame-log [K]]
+           [--colour-notes <file>] [--blits [M]] [--where]
+           [--chip-watch FIRST-LAST] [--frame-log [K]]
            [--screenshot out.ppm] [--screenshot-every K] [--trace [M]]
 The options are described at the top of crates/ramona-core/examples/run.rs.";
 
@@ -165,6 +173,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         colours: false,
         colour_notes: None,
         blits: None,
+        chip_watch: None,
         whereabouts: false,
         frame_log: 0,
         screenshot: None,
@@ -220,6 +229,16 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 options.colours = true;
             }
             "--blits" => options.blits = Some(optional(&mut index, 200)),
+            "--chip-watch" => {
+                let text = value(&mut index, "--chip-watch")?;
+                let range = text.split_once('-').and_then(|(first, last)| {
+                    let first = u32::from_str_radix(first, 16).ok()?;
+                    Some((first, u32::from_str_radix(last, 16).ok()?))
+                });
+                options.chip_watch = Some(range.ok_or_else(|| {
+                    "--chip-watch needs two hexadecimal addresses, FIRST-LAST".to_string()
+                })?);
+            }
             "--where" => options.whereabouts = true,
             "--frame-log" => options.frame_log = optional(&mut index, 1).max(1),
             "--screenshot" => options.screenshot = Some(value(&mut index, "--screenshot")?),
@@ -580,6 +599,7 @@ fn run(options: &Options) -> Result<(), String> {
     };
     machine.record_accesses(true);
     machine.watch_blits(options.blits.is_some());
+    machine.watch_chip_memory(options.chip_watch);
     let mut watch = Watch::new(&machine);
 
     let started = Instant::now();
@@ -1062,6 +1082,10 @@ fn report(options: &Options, machine: &Machine, watch: &Watch, notes: &BTreeMap<
             any = true;
             blit_list(machine, log, listed);
         }
+        if options.chip_watch.is_some() {
+            any = true;
+            chip_event_list(machine, log);
+        }
     }
 
     // Where the processor is.
@@ -1199,6 +1223,56 @@ fn blit_sort(blit: &BlitRecord) -> String {
         sort.push_str(", ABANDONS THE BLIT BEFORE IT");
     }
     sort
+}
+
+fn chip_event_list(machine: &Machine, log: &AccessLog) {
+    let events = log.chip_events();
+    println!(
+        "  Chip memory watch: {} events{}",
+        events.len(),
+        if events.len() == CHIP_EVENTS_KEPT {
+            " (no more are kept)"
+        } else {
+            ""
+        }
+    );
+    for event in events {
+        match *event {
+            ChipEvent::Write {
+                writer,
+                first,
+                last,
+                count,
+                pc,
+                clock,
+            } => println!(
+                "    {:>10.5} s  {writer:?} writes {first:06X} to {last:06X}, {count} times  ({pc:06X})",
+                seconds(machine, clock)
+            ),
+            ChipEvent::DiskLength {
+                value,
+                pointer,
+                pc,
+                clock,
+            } => println!(
+                "    {:>10.5} s  DSKLEN {value:04X}, disk pointer {pointer:06X}  ({pc:06X})",
+                seconds(machine, clock)
+            ),
+            ChipEvent::CopperLocation {
+                location,
+                by_copper,
+                copper_pc,
+                pc,
+                clock,
+            } => println!(
+                "    {:>10.5} s  COP1LC {:06X} COP2LC {:06X} by the {}  (Copper at {copper_pc:06X}, {pc:06X})",
+                seconds(machine, clock),
+                location[0],
+                location[1],
+                if by_copper { "Copper" } else { "processor" }
+            ),
+        }
+    }
 }
 
 fn blit_list(machine: &Machine, log: &AccessLog, listed: u64) {

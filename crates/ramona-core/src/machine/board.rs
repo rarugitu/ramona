@@ -15,7 +15,9 @@ use crate::paula::{AudioDmaRequest, AudioPointers, IrqSource, Paula, PotInput, P
 use crate::state::codec::{Writer, ensure};
 use crate::state::{ImageId, Sections, StateDisk, StateError, StateInfo, tag};
 
-use super::access::{AccessKind, AccessLog, BlitRecord, IoAccess, RegisterUse, register_use};
+use super::access::{
+    AccessKind, AccessLog, BlitRecord, ChipWriter, IoAccess, RegisterUse, register_use,
+};
 use super::audio::AudioOut;
 use super::config::{MachineConfig, Model};
 use super::memory::{Area, ChipRam, Memory, UNMAPPED_READ};
@@ -430,9 +432,13 @@ impl Board {
         if h == PICTURE_LINE_START_H {
             self.picture_line_start();
         }
+        let location = self.agnus.copper().location;
         let mut writes = chip_writes!(self);
         let slot = self.agnus.step(&mut self.chip, &mut writes);
         let touched = writes.touched;
+        if self.access_log.is_some() {
+            self.note_copper_location(location, true);
+        }
         if touched != 0 {
             self.after_register_writes(touched);
         }
@@ -593,6 +599,7 @@ impl Board {
             DiskDma::Read => {
                 let word = self.disk.disk_dma_read_word();
                 self.chip.write_word(pointer, word);
+                self.note_chip_write(ChipWriter::Disk, pointer);
                 self.loading_until = self.ccks + loading_hold(&self.config);
             }
             DiskDma::Write => {
@@ -641,6 +648,9 @@ impl Board {
             }
         }
         let cycle = self.blitter.step(&mut self.chip);
+        if let blitter::BlitterCycle::Write { address, .. } = cycle {
+            self.note_chip_write(ChipWriter::Blitter, address);
+        }
         if let Some(log) = &mut self.log {
             let (address, write) = match cycle {
                 blitter::BlitterCycle::Read { address, .. } => (address, false),
@@ -692,6 +702,9 @@ impl Board {
             Area::Chip(offset) => {
                 let ram = self.chip.bytes_mut();
                 access.data = transfer(ram, offset, access);
+                if access.write {
+                    self.note_chip_write(ChipWriter::Processor, offset as u32);
+                }
                 // The memory puts the whole word on the data bus.
                 self.chip.latch = self.chip.peek_word(offset as u32);
             }
@@ -812,7 +825,14 @@ impl Board {
     /// (HRM Appendix B marks the chips of each register).
     pub fn custom_write(&mut self, offset: u16, value: u16) {
         self.chip.latch = value;
+        let location = self.agnus.copper().location;
         self.agnus.write_register(offset, value);
+        if self.access_log.is_some() {
+            self.note_copper_location(location, false);
+            if offset == crate::floppy::REG_DSKLEN {
+                self.note_disk_length(value);
+            }
+        }
         let blit_running = self.blitter.is_running();
         let mut writes = chip_writes!(self);
         writes.write_register(offset, value);
@@ -821,6 +841,37 @@ impl Board {
             self.note_blit(offset, blit_running);
         }
         self.after_register_writes(touched);
+    }
+
+    /// Adds a write to Chip memory to the record of accesses, if it is
+    /// watched.
+    #[inline]
+    fn note_chip_write(&mut self, writer: ChipWriter, address: u32) {
+        if let Some(log) = &mut self.access_log {
+            log.note_chip_write(writer, address, self.clock);
+        }
+    }
+
+    /// Adds a write of DSKLEN to the record of accesses.
+    #[cold]
+    fn note_disk_length(&mut self, value: u16) {
+        let pointer = self.agnus.disk_pointer();
+        if let Some(log) = &mut self.access_log {
+            log.note_disk_length(value, pointer, self.clock);
+        }
+    }
+
+    /// Adds a change of the Copper's location registers to the record of
+    /// accesses, if they differ from `before`.
+    #[cold]
+    fn note_copper_location(&mut self, before: [u32; 2], by_copper: bool) {
+        let copper = self.agnus.copper();
+        let (location, pc) = (copper.location, copper.pc);
+        if location != before
+            && let Some(log) = &mut self.access_log
+        {
+            log.note_copper_location(location, by_copper, pc, self.clock);
+        }
     }
 
     /// Adds the blit that a write to `offset` started, if it did, to the

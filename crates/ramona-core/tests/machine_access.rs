@@ -5,7 +5,7 @@ mod common;
 mod machine_common;
 
 use ramona_core::agnus::ChipSet;
-use ramona_core::machine::access::{AccessKind, RegisterUse, register_use};
+use ramona_core::machine::access::{AccessKind, ChipEvent, ChipWriter, RegisterUse, register_use};
 
 use common::asm::{clr, move_, nop, tst};
 use common::{Ea, Sz};
@@ -329,4 +329,65 @@ fn the_watch_of_blits_keeps_the_registers_of_every_blit() {
     assert_eq!((blits[1].width, blits[1].height), (3, 2));
     assert_eq!((blits[1].pc, blits[1].while_running), (clear, true));
     assert!(blits[0].clock < blits[1].clock);
+}
+
+#[test]
+fn the_watch_of_chip_memory_says_who_wrote() {
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.custom(reg::DMACON, 0x8240); // DMAEN, BLTEN
+    asm.write_w(1, 0x1_0FFE); // just outside
+    let first = asm.here();
+    asm.write_l(1, 0x1_1000);
+    asm.write_w(1, 0x1_1004);
+    let length = asm.here();
+    asm.custom(reg::DSKLEN, 0x4000);
+    asm.custom(reg::BLTCON0, 0x01FF);
+    asm.custom(reg::BLTCON1, 0);
+    asm.custom(reg::BLTDMOD, 0);
+    asm.custom_l(reg::BLTDPTH, 0x1_10F8);
+    asm.custom(reg::BLTSIZE, 1 << 6 | 8); // eight words, four of them inside
+    let location = asm.here();
+    asm.custom(reg::COP1LCH + 2, 0x2000);
+    let end = asm.here();
+    asm.halt();
+
+    let mut machine = a500_with(&asm);
+    machine.watch_chip_memory(Some((0x1_1000, 0x1_10FF)));
+    run_to(&mut machine, end, 100_000);
+    machine.run_frame();
+    let events = machine.access_log().unwrap().chip_events();
+    assert_eq!(events.len(), 4, "{events:?}");
+    let writes: Vec<_> = events
+        .iter()
+        .filter_map(|event| match *event {
+            ChipEvent::Write {
+                writer,
+                first,
+                last,
+                count,
+                pc,
+                ..
+            } => Some((writer, first, last, count, pc)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        writes[0],
+        (ChipWriter::Processor, 0x1_1000, 0x1_1004, 3, first)
+    );
+    let (writer, from, to, count, _) = writes[1];
+    assert_eq!(
+        (writer, from, to, count),
+        (ChipWriter::Blitter, 0x1_10F8, 0x1_10FE, 4)
+    );
+    assert!(events.iter().any(|event| matches!(
+        *event,
+        ChipEvent::DiskLength { value: 0x4000, pc, .. } if pc == length
+    )));
+    assert!(events.iter().any(|event| matches!(
+        *event,
+        ChipEvent::CopperLocation { location: [0x2000, 0], by_copper: false, pc, .. }
+            if pc == location
+    )));
 }
