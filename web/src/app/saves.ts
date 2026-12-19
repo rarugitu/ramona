@@ -69,9 +69,11 @@ import {
   storedChanges,
   type DiskForLoad,
 } from './library.ts';
+import type { MachineFacts } from '../core/machine-json.ts';
 import type { GameDisk, StoredGame } from './library-model.ts';
 import { log } from './log.ts';
 import { changePlaySettings } from './play-settings.ts';
+import { drivesOf, sessionPart, type SessionSettings } from './session-settings.ts';
 import { parseRoute, routeHash } from './router.ts';
 import { MAX_SAVES_FILE, readSavesFile, SavesFormatError, writeSavesFile, type SavedDisk, type SavedGame, type SavedState, type SavesFile } from './saves-file.ts';
 import {
@@ -98,7 +100,7 @@ import {
 } from './saves-model.ts';
 import { SaveStore, waitingOwner, type ChangedDisk, type ImportWrite, type LoadedTracks, type StoredState, type UndoRecord } from './saves-store.ts';
 import { prepareSound } from './sound.ts';
-import { coreState, romBytes, storedRoms } from './state.ts';
+import { coreState, knownRomTable, machineStatuses, romBytes, shownRoms, storedRoms } from './state.ts';
 import { makePicture } from './state-picture.ts';
 import { refreshStorageState } from './storage-status.ts';
 import { texts } from './texts.ts';
@@ -580,6 +582,20 @@ function bringInLine(
   });
 }
 
+/** The settings that stand for a machine that was built for a state, on the ROM with this checksum. */
+function machineOf(facts: MachineFacts, romSha1: string | null): Partial<SessionSettings> {
+  const status = machineStatuses().find((candidate) => candidate.machine.id === facts.preset);
+  const options = status?.machine.options ?? null;
+  const rom = shownRoms(storedRoms.get(), knownRomTable()).find((candidate) => candidate.sha1 === romSha1) ?? null;
+  return {
+    ...drivesOf(facts.drives),
+    video: facts.video,
+    chipMemory: facts.chipMemory === options?.defaultChipMemory ? null : facts.chipMemory,
+    slowMemory: facts.slowMemory === options?.defaultSlowMemory ? null : facts.slowMemory,
+    kickstart: rom === null || rom.id === status?.using?.id ? null : rom.id,
+  };
+}
+
 async function loadNow(source: LoadSource, confirmed: boolean, fresh: boolean, again: () => Promise<LoadResult>): Promise<LoadResult> {
   const { record } = source;
   const problem = (found: LoadProblem): LoadResult => {
@@ -676,7 +692,7 @@ async function loadNow(source: LoadSource, confirmed: boolean, fresh: boolean, a
   if (!wasOn) {
     const game = gameById(record.owner);
     // The settings first: the Machine view shows the machine that was built, and the game keeps its own.
-    changePlaySettings({ preset: record.preset, secondDrive: record.drives >= 2, ...(game === null ? {} : { joystickKeys: game.settings.joystickKeys }) });
+    changePlaySettings({ ...(game === null ? {} : sessionPart(game.settings)), preset: record.preset, ...machineOf(outcome.loaded.facts, rom?.sha1 ?? null) });
     playingGame.set(game?.id ?? null);
   }
 

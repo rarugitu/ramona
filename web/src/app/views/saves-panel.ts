@@ -3,10 +3,10 @@
 // to say, and the list of the states of the game that is on, with their
 // pictures, times and names.
 //
-// The small overlay of requirement PLAY-6 is not built yet. Until it is,
-// the shortcuts work in full screen, and what a save or a load has to say
-// is shown inside the picture's frame for a moment, where full screen
-// shows it too.
+// What a save or a load has to say is shown inside the picture's frame for
+// a moment as well, where full screen shows it too. The overlay over the
+// picture (`overlay.ts`) has the quick controls and the states again, and
+// asks the questions while the picture fills the display.
 
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { driveSlots, machineState } from '../emulator.ts';
@@ -36,6 +36,7 @@ import {
   type SaveNotice,
 } from '../saves.ts';
 import { MACHINE_OWNER, MAX_SLOTS, singleState, type StateRecord } from '../saves-model.ts';
+import { somethingFillsTheScreen } from '../screen.ts';
 import { prepareSound } from '../sound.ts';
 import { drawPicture, PICTURE_HEIGHT, PICTURE_WIDTH } from '../state-picture.ts';
 import { texts } from '../texts.ts';
@@ -75,7 +76,7 @@ function problemText(name: string, problem: LoadProblem): { text: string; link: 
 }
 
 /** A notice in words: a plain remark, a question, or a problem. */
-function noticeWords(notice: SaveNotice): { tone: 'remark' | 'question' | 'problem'; text: string; link: { view: ViewName; label: string } | null } {
+export function noticeWords(notice: SaveNotice): { tone: 'remark' | 'question' | 'problem'; text: string; link: { view: ViewName; label: string } | null } {
   const remark = (text: string): ReturnType<typeof noticeWords> => ({ tone: 'remark', text, link: null });
   switch (notice.kind) {
     case 'saved':
@@ -185,8 +186,9 @@ export function quickControls(): { group: HTMLElement; status: HTMLElement; prob
       if (active instanceof HTMLElement && !problem.contains(active)) askedFrom = active;
       setChildren(problem, h('p', {}, words.text), h('p', { class: 'buttons' }, no, yes));
       problem.hidden = false;
-      // The machine keeps the keyboard if it has it: the shortcut answers there.
-      if (!onScreen) no.focus();
+      // The machine keeps the keyboard if it has it: the shortcut answers there. In full screen the
+      // overlay asks.
+      if (!onScreen && !somethingFillsTheScreen()) no.focus();
     } else {
       status.textContent = '';
       setChildren(problem, h('p', {}, words.text), words.link === null ? null : h('p', {}, viewLink(words.link.view, words.link.label)));

@@ -79,10 +79,12 @@
 
 use std::collections::BTreeSet;
 
+use ramona_core::agnus::VideoStandard;
 use ramona_core::floppy::{Disk, TrackContent};
 use ramona_core::keyboard::{KEY_TABLE, raw_key_from_code};
 use ramona_core::machine::{
     BYTES_PER_PIXEL, FRAME_HEIGHT, FRAME_WIDTH, Joystick, Machine, MachineConfig, MachineError,
+    SLOW_MEMORY_MAX,
 };
 use ramona_disk::adf::{ADF_SIZE, TRACK_SIZE};
 use ramona_disk::mfm::{MfmTrack, encode_track};
@@ -180,6 +182,101 @@ pub fn preset_config(preset: &str) -> Option<MachineConfig> {
     }
 }
 
+/// The smallest amount by which memory is varied: chip memory has at least
+/// this much, and slow memory is a multiple of it (see
+/// `ramona_core::machine::MachineConfig`).
+const MEMORY_STEP: usize = 0x4_0000;
+
+/// What may be chosen about the machine of a preset, and what it has if
+/// nothing is chosen (requirement ADV-1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresetOptions {
+    /// The sizes of chip memory the model can have, in bytes, smallest first.
+    pub chip_memory: Vec<usize>,
+    /// The chip memory of the preset.
+    pub default_chip_memory: usize,
+    /// The sizes of slow memory, in bytes, smallest first; the first is 0.
+    pub slow_memory: Vec<usize>,
+    /// The slow memory of the preset.
+    pub default_slow_memory: usize,
+    /// The television standards, the preset's own first.
+    pub video: Vec<VideoStandard>,
+    /// The most floppy drives.
+    pub max_drives: usize,
+}
+
+/// The options of a machine preset, or `None` if this version of the core
+/// cannot start it. Every combination of them builds a machine.
+pub fn preset_options(preset: &str) -> Option<PresetOptions> {
+    let config = preset_config(preset)?;
+    let chip_memory = std::iter::successors(Some(MEMORY_STEP), |size| size.checked_mul(2))
+        .take_while(|&size| size <= config.model.chip_memory_max())
+        .collect();
+    Some(PresetOptions {
+        chip_memory,
+        default_chip_memory: config.chip_memory,
+        slow_memory: (0..=SLOW_MEMORY_MAX).step_by(MEMORY_STEP).collect(),
+        default_slow_memory: config.slow_memory,
+        video: vec![VideoStandard::Pal, VideoStandard::Ntsc],
+        max_drives: DRIVE_SLOTS,
+    })
+}
+
+/// The name of a television standard in the JSON documents.
+pub fn video_name(video: VideoStandard) -> &'static str {
+    match video {
+        VideoStandard::Pal => "pal",
+        VideoStandard::Ntsc => "ntsc",
+    }
+}
+
+/// What the user has chosen about the machine to start. `None` takes what
+/// the preset has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MachineChoice {
+    /// Bytes of chip memory.
+    pub chip_memory: Option<usize>,
+    /// Bytes of slow memory.
+    pub slow_memory: Option<usize>,
+    pub video: Option<VideoStandard>,
+}
+
+/// The number that stands for "as the preset has it" where a choice crosses
+/// the boundary as a number.
+pub const PRESET_DEFAULT: u32 = u32::MAX;
+
+impl MachineChoice {
+    /// Reads a choice from the numbers of `ramona_machine_start`: sizes in
+    /// bytes, and 0 for PAL or 1 for NTSC; [`PRESET_DEFAULT`] leaves a
+    /// choice to the preset.
+    ///
+    /// # Errors
+    ///
+    /// [`StartError::Config`] if there is no such television standard. The
+    /// sizes are checked when the machine is built.
+    pub fn from_numbers(
+        chip_memory: u32,
+        slow_memory: u32,
+        video: u32,
+    ) -> Result<Self, StartError> {
+        let bytes = |size: u32| (size != PRESET_DEFAULT).then_some(size as usize);
+        Ok(Self {
+            chip_memory: bytes(chip_memory),
+            slow_memory: bytes(slow_memory),
+            video: match video {
+                PRESET_DEFAULT => None,
+                0 => Some(VideoStandard::Pal),
+                1 => Some(VideoStandard::Ntsc),
+                other => {
+                    return Err(StartError::Config(format!(
+                        "{other} is not a television standard (0 is PAL, 1 is NTSC)"
+                    )));
+                }
+            },
+        })
+    }
+}
+
 /// Whether `preset` names a machine that Ramona knows, startable or not.
 pub fn preset_is_known(preset: &str) -> bool {
     ramona_rom::Machine::ALL
@@ -235,6 +332,52 @@ pub struct MachineFacts {
     pub audio_rate: u32,
     pub drives: usize,
     pub clock_hz: u32,
+    pub video: VideoStandard,
+    /// Bytes of chip memory.
+    pub chip_memory: usize,
+    /// Bytes of slow memory.
+    pub slow_memory: usize,
+}
+
+impl MachineFacts {
+    /// The facts of a machine that was built for `preset`.
+    fn of(preset: &str, machine: &Machine) -> Self {
+        let config = machine.config();
+        Self {
+            preset: preset.to_owned(),
+            frame_width: FRAME_WIDTH,
+            frame_height: FRAME_HEIGHT,
+            audio_rate: machine.audio_rate(),
+            drives: machine.drives(),
+            clock_hz: machine.clock_hz(),
+            video: config.video,
+            chip_memory: config.chip_memory,
+            slow_memory: config.slow_memory,
+        }
+    }
+
+    /// Writes the facts as members of the object that `writer` is in.
+    fn write_members(&self, writer: &mut JsonWriter) {
+        writer
+            .key("preset")
+            .string(&self.preset)
+            .key("frame_width")
+            .number(size(self.frame_width))
+            .key("frame_height")
+            .number(size(self.frame_height))
+            .key("audio_rate")
+            .number(u64::from(self.audio_rate))
+            .key("drives")
+            .number(size(self.drives))
+            .key("clock_hz")
+            .number(u64::from(self.clock_hz))
+            .key("video")
+            .string(video_name(self.video))
+            .key("chip_memory")
+            .number(size(self.chip_memory))
+            .key("slow_memory")
+            .number(size(self.slow_memory));
+    }
 }
 
 /// Something that was left out when a disk file was read.
@@ -384,6 +527,24 @@ impl Session {
         audio_rate: u32,
         drives: usize,
     ) -> Result<MachineFacts, StartError> {
+        self.start_with(preset, rom, audio_rate, drives, MachineChoice::default())
+    }
+
+    /// Like [`start`](Self::start), with the user's choice of memory and
+    /// television standard in place of the preset's.
+    ///
+    /// # Errors
+    ///
+    /// [`StartError`], as for [`start`](Self::start); a choice the model
+    /// does not allow is a [`StartError::Config`].
+    pub fn start_with(
+        &mut self,
+        preset: &str,
+        rom: Vec<u8>,
+        audio_rate: u32,
+        drives: usize,
+        choice: MachineChoice,
+    ) -> Result<MachineFacts, StartError> {
         self.power_off();
         let Some(mut config) = preset_config(preset) else {
             return Err(if preset_is_known(preset) {
@@ -394,6 +555,9 @@ impl Session {
         };
         config.audio_rate = audio_rate;
         config.drives = drives;
+        config.chip_memory = choice.chip_memory.unwrap_or(config.chip_memory);
+        config.slow_memory = choice.slow_memory.unwrap_or(config.slow_memory);
+        config.video = choice.video.unwrap_or(config.video);
         let mut machine = Machine::new(config, rom).map_err(|error| match error {
             MachineError::RomSize(size) => StartError::RomSize(size),
             other => StartError::Config(other.to_string()),
@@ -410,14 +574,7 @@ impl Session {
                 }
             }
         }
-        let facts = MachineFacts {
-            preset: preset.to_owned(),
-            frame_width: FRAME_WIDTH,
-            frame_height: FRAME_HEIGHT,
-            audio_rate: machine.audio_rate(),
-            drives: machine.drives(),
-            clock_hz: machine.clock_hz(),
-        };
+        let facts = MachineFacts::of(preset, &machine);
         self.machine = Some(machine);
         self.preset = preset.to_owned();
         self.field_ended = false;
@@ -1053,7 +1210,8 @@ pub fn raw_code(code: &str) -> Option<u8> {
 ///
 /// ```json
 /// {"ok":true,"preset":"a500","frame_width":736,"frame_height":284,
-///  "audio_rate":48000,"drives":1,"clock_hz":7093790,"error":null,"message":null}
+///  "audio_rate":48000,"drives":1,"clock_hz":7093790,"video":"pal",
+///  "chip_memory":524288,"slow_memory":524288,"error":null,"message":null}
 /// {"ok":false,"preset":"a1200","error":"not-available",
 ///  "message":"This machine is not available yet."}
 /// ```
@@ -1064,25 +1222,9 @@ pub fn start_json(preset: &str, result: &Result<MachineFacts, StartError>) -> St
     writer.begin_object();
     match result {
         Ok(facts) => {
-            writer
-                .key("ok")
-                .boolean(true)
-                .key("preset")
-                .string(&facts.preset)
-                .key("frame_width")
-                .number(size(facts.frame_width))
-                .key("frame_height")
-                .number(size(facts.frame_height))
-                .key("audio_rate")
-                .number(u64::from(facts.audio_rate))
-                .key("drives")
-                .number(size(facts.drives))
-                .key("clock_hz")
-                .number(u64::from(facts.clock_hz))
-                .key("error")
-                .null()
-                .key("message")
-                .null();
+            writer.key("ok").boolean(true);
+            facts.write_members(&mut writer);
+            writer.key("error").null().key("message").null();
         }
         Err(error) => {
             writer
@@ -1445,7 +1587,8 @@ mod tests {
             start_json("a500", &result),
             concat!(
                 r#"{"ok":true,"preset":"a500","frame_width":736,"frame_height":284,"#,
-                r#""audio_rate":44100,"drives":2,"clock_hz":7093790,"error":null,"message":null}"#
+                r#""audio_rate":44100,"drives":2,"clock_hz":7093790,"video":"pal","#,
+                r#""chip_memory":524288,"slow_memory":524288,"error":null,"message":null}"#
             )
         );
         assert!(session.is_on());
@@ -1469,6 +1612,222 @@ mod tests {
         assert!(session.frame().is_empty());
         assert!(session.audio().is_empty());
         assert_eq!(session.run_frame(), None);
+    }
+
+    #[test]
+    fn every_option_of_a_preset_builds_a_machine_and_nothing_else_does() {
+        assert_eq!(preset_options("a500plus"), None);
+        assert_eq!(preset_options("a4000"), None);
+        let options = preset_options("a500").expect("the A500 starts");
+        assert_eq!(options.chip_memory, [0x4_0000, 0x8_0000]);
+        assert_eq!(options.default_chip_memory, 0x8_0000);
+        assert_eq!(options.slow_memory.first(), Some(&0));
+        assert_eq!(options.slow_memory.last(), Some(&0x18_0000));
+        assert!(options.slow_memory.contains(&options.default_slow_memory));
+        assert_eq!(options.max_drives, 4);
+
+        let mut session = Session::new();
+        let mut start = |chip: usize, slow: usize, video, drives| {
+            let choice = MachineChoice {
+                chip_memory: Some(chip),
+                slow_memory: Some(slow),
+                video: Some(video),
+            };
+            session.start_with("a500", test_rom(), 48_000, drives, choice)
+        };
+        for &chip in &options.chip_memory {
+            for &slow in &options.slow_memory {
+                for &video in &options.video {
+                    for drives in 1..=options.max_drives {
+                        let facts = start(chip, slow, video, drives).expect("an offered machine");
+                        assert_eq!(
+                            (
+                                facts.chip_memory,
+                                facts.slow_memory,
+                                facts.video,
+                                facts.drives
+                            ),
+                            (chip, slow, video, drives)
+                        );
+                    }
+                }
+            }
+        }
+        for (chip, slow, drives) in [
+            (0, 0, 1),
+            (0x2_0000, 0, 1),
+            (0x6_0000, 0, 1),
+            (0x10_0000, 0, 1),
+            (0x8_0000, 0x1_0000, 1),
+            (0x8_0000, 0x1C_0000, 1),
+            (0x8_0000, 0, 5),
+        ] {
+            let result = start(chip, slow, VideoStandard::Pal, drives);
+            assert!(
+                matches!(result, Err(StartError::Config(_))),
+                "{chip:#x} {slow:#x} {drives}: {result:?}"
+            );
+        }
+        // What is not chosen is the preset's.
+        let facts = session.start("a500", test_rom(), 48_000, 1).unwrap();
+        assert_eq!(
+            (facts.chip_memory, facts.slow_memory, facts.video),
+            (0x8_0000, 0x8_0000, VideoStandard::Pal)
+        );
+    }
+
+    #[test]
+    fn a_choice_is_read_from_numbers() {
+        let default = MachineChoice::from_numbers(PRESET_DEFAULT, PRESET_DEFAULT, PRESET_DEFAULT);
+        assert_eq!(default, Ok(MachineChoice::default()));
+        assert_eq!(
+            MachineChoice::from_numbers(0x4_0000, 0, 1),
+            Ok(MachineChoice {
+                chip_memory: Some(0x4_0000),
+                slow_memory: Some(0),
+                video: Some(VideoStandard::Ntsc),
+            })
+        );
+        assert_eq!(
+            MachineChoice::from_numbers(0, 0, 0).map(|choice| choice.video),
+            Ok(Some(VideoStandard::Pal))
+        );
+        let error = MachineChoice::from_numbers(0, 0, 2).unwrap_err();
+        assert_eq!(error.name(), "config");
+        assert!(error.message().contains("television standard"));
+    }
+
+    /// A ROM that shows one bit-plane, every bit of it set, in the normal
+    /// display window of `lines` lines: green inside, blue around it.
+    /// Registers and values: Amiga Hardware Reference Manual, chapters 2
+    /// and 3 and Appendix B. DIWSTRT `$2C81` and DIWSTOP `$xxC1` are the
+    /// normal window; `$38` and `$D0` the fetch for it.
+    fn window_rom(lines: u16) -> Vec<u8> {
+        let stop = ((0x2C + lines) << 8) | 0xC1;
+        let mut words: Vec<u16> = vec![
+            0x00C1, 0x0000, 0x00F8, 0x0008, // stack pointer, program counter
+            0x41F9, 0x00DF, 0xF000, // LEA $DFF000,A0
+            0x13FC, 0x0003, 0x00BF, 0xE201, // MOVE.B #3,$BFE201
+            0x13FC, 0x0000, 0x00BF, 0xE001, // MOVE.B #0,$BFE001: ROM overlay off
+            0x43F9, 0x0002, 0x0000, // LEA $20000,A1
+            0x303C, 0x13FF, // MOVE.W #5119,D0
+            0x32FC, 0xFFFF, // MOVE.W #$FFFF,(A1)+
+            0x51C8, 0xFFFA, // DBRA D0,back to the MOVE
+        ];
+        // The Copper list at $1000: the bit-plane pointer anew in every field.
+        for (at, value) in [
+            (0x1000u16, 0x00E0_0002u32),
+            (0x1004, 0x00E2_0000),
+            (0x1008, 0xFFFF_FFFE),
+        ] {
+            // MOVE.L #value,at
+            words.extend([0x23FC, (value >> 16) as u16, value as u16, 0x0000, at]);
+        }
+        // MOVE.L #$1000,COP1LC(A0)
+        words.extend([0x217C, 0x0000, 0x1000, 0x0080]);
+        for (register, value) in [
+            (0x08E, 0x2C81),
+            (0x090, stop),
+            (0x092, 0x0038),
+            (0x094, 0x00D0),
+            (0x100, 0x1200),
+            (0x102, 0x0000),
+            (0x104, 0x0000),
+            (0x108, 0x0000),
+            (0x180, 0x000F),
+            (0x182, 0x00F0),
+            (0x088, 0x0000),
+            (0x096, 0x8380),
+        ] {
+            // MOVE.W #value,register(A0)
+            words.extend([0x317C, value, register]);
+        }
+        words.push(0x60FE); // BRA.S *
+        let mut rom = vec![0u8; 0x4_0000];
+        for (index, word) in words.iter().enumerate() {
+            rom[2 * index..2 * index + 2].copy_from_slice(&word.to_be_bytes());
+        }
+        rom
+    }
+
+    /// The picture of both television standards, row by row: where the
+    /// normal display window lies in the frame buffer, which the shell crops
+    /// the picture to (`web/src/app/picture-area.ts`), and that its edges are
+    /// straight, although the lines of NTSC are 227 and 228 colour clocks
+    /// long by turns.
+    #[test]
+    fn the_normal_window_is_where_the_shell_crops_the_picture() {
+        const BLACK: [u8; 4] = [0, 0, 0, 255];
+        const BLUE: [u8; 4] = [0, 0, 255, 255];
+        const GREEN: [u8; 4] = [0, 255, 0, 255];
+        // The standard, the lines of its window, the first row of the
+        // window, the rows a field of the standard fills (short, long).
+        for (video, lines, top, filled) in [
+            (VideoStandard::Pal, 256u16, 15usize, [283usize, 284]),
+            (VideoStandard::Ntsc, 200, 23, [241, 242]),
+        ] {
+            let mut session = Session::new();
+            let choice = MachineChoice {
+                video: Some(video),
+                ..MachineChoice::default()
+            };
+            session
+                .start_with("a500", window_rom(lines), 48_000, 1, choice)
+                .expect("the test ROM starts");
+            for _ in 0..12 {
+                assert_eq!(session.run_frame(), Some(true));
+            }
+            for field in 0..4 {
+                assert_eq!(session.run_frame(), Some(true));
+                let long = session.machine().expect("on").long_frame();
+                let filled = filled[usize::from(long)];
+                let frame = session.frame();
+                for row in 0..FRAME_HEIGHT {
+                    for column in 0..FRAME_WIDTH {
+                        let at = (row * FRAME_WIDTH + column) * BYTES_PER_PIXEL;
+                        let inside = (top..top + usize::from(lines)).contains(&row)
+                            && (48..688).contains(&column);
+                        let expected = if row >= filled {
+                            BLACK
+                        } else if inside {
+                            GREEN
+                        } else {
+                            BLUE
+                        };
+                        assert_eq!(
+                            frame[at..at + 4],
+                            expected,
+                            "{video:?}, field {field}, row {row}, column {column}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_ntsc_machine_makes_sixty_fields_a_second() {
+        for (video, rate) in [(VideoStandard::Pal, 50.0), (VideoStandard::Ntsc, 60.0)] {
+            let mut session = Session::new();
+            let choice = MachineChoice {
+                video: Some(video),
+                ..MachineChoice::default()
+            };
+            let facts = session
+                .start_with("a500", test_rom(), 48_000, 1, choice)
+                .expect("the test ROM starts");
+            session.run_frame();
+            let before = session.machine().expect("on").clock();
+            for _ in 0..50 {
+                session.run_frame();
+            }
+            let periods = session.machine().expect("on").clock() - before;
+            let measured = 50.0 * f64::from(facts.clock_hz) / periods as f64;
+            assert!(
+                (measured - rate).abs() < 0.3,
+                "{video:?}: {measured} fields a second"
+            );
+        }
     }
 
     #[test]

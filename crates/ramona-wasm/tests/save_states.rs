@@ -238,7 +238,7 @@ fn a_state_is_saved_inspected_and_loaded_into_the_running_machine() {
         restore_json(&Ok(restored)),
         concat!(
             r#"{"ok":true,"built":false,"preset":"a500","frame_width":736,"frame_height":284,"#,
-            r#""audio_rate":48000,"drives":1,"clock_hz":7093790,"#,
+            r#""audio_rate":48000,"drives":1,"clock_hz":7093790,"video":"pal","chip_memory":524288,"slow_memory":524288,"#,
             r#""disks":[{"name":"Save.adf","changed_tracks":0,"write_protected":false},null,null,null]}"#
         )
     );

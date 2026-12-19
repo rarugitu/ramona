@@ -1,5 +1,11 @@
-// The Help view: about this version, the two kinds of saves, "Copy
-// diagnostics", the ROM guide and the description of the file of saves.
+// The Help view (requirements DOC-1, DOC-3 and UPD-3): getting started,
+// importing, controls with the keyboard map, the two kinds of saves,
+// troubleshooting, legal notes, about this version and what is new in it,
+// "Copy diagnostics", the ROM guide, the description of the file of saves,
+// and the licences.
+//
+// The texts of `web/docs/help.md`, `changelog.md` and `notices.md` are
+// converted when the app is built, like the guide.
 //
 // The guide is the text of `docs/rom-guide.md`, converted when the app is
 // built and shipped inside it, so it is readable offline and cannot drift
@@ -7,6 +13,7 @@
 // file of saves is `web/docs/saves-file.md`, brought in the same way
 // (requirement DATA-8).
 
+import { changelog, help, notices } from 'virtual:help-pages';
 import { html as guideHtml, sections as guideSections, title as guideTitle } from 'virtual:rom-guide';
 import { html as savesFormatHtml, title as savesFormatTitle } from 'virtual:saves-format';
 
@@ -17,6 +24,7 @@ import { log } from '../log.ts';
 import { coreState } from '../state.ts';
 import { texts } from '../texts.ts';
 import { section, viewFrame, viewLink, type View } from './common.ts';
+import { keyboardMap, shortcutTable } from './keyboard-map.ts';
 
 function aboutPanel(): HTMLElement {
   const t = texts.help;
@@ -31,9 +39,63 @@ function aboutPanel(): HTMLElement {
     h('p', { id: 'about-version' }, t.version(APP_VERSION, buildId())),
     core,
     h('p', {}, t.licence, ' ', h('a', { href: REPOSITORY_URL, target: '_blank', rel: 'noopener noreferrer' }, t.repository), '.'),
-    h('p', {}, t.thirdParty),
+    h('p', {}, t.thirdParty, ' ', viewLink('help', t.noticesLink, 'notices', 'plain')),
     h('p', {}, t.privacy),
     h('p', {}, texts.app.footer),
+  );
+}
+
+/** A panel whose heading the route `#/help/<anchor>` leads to. */
+function anchored(anchor: string, heading: string, ...children: (HTMLElement | null)[]): HTMLElement {
+  return h('section', { class: 'panel guide-panel' }, h('h2', { id: `guide-${anchor}`, tabindex: '-1' }, heading), ...children);
+}
+
+/** One of our own documents, converted by our own build: safe to insert as HTML. */
+function page(html: string, className = 'help-text'): HTMLElement {
+  const element = h('div', { class: className });
+  element.innerHTML = html;
+  return element;
+}
+
+/** Requirement DOC-1: the licence of Ramona, and whose other work is in it. */
+function noticesPanel(): HTMLElement {
+  return anchored(
+    'notices',
+    notices.title,
+    page(notices.html),
+    ...notices.licences.map((licence) => h('details', { class: 'licence' }, h('summary', {}, licence.name), h('pre', { tabindex: '0', role: 'region', 'aria-label': licence.name }, licence.text))),
+  );
+}
+
+/** Requirement IN-1: the keyboard map, and the shortcuts. */
+function keyboardPanel(): HTMLElement {
+  return anchored('keyboard', texts.keyboardMap.heading, shortcutTable(), keyboardMap().element);
+}
+
+/** What Help holds, as links. */
+function contentsPanel(): HTMLElement {
+  const t = texts.help;
+  const titleId = uniqueId('help-contents');
+  const entries: [string, string][] = [
+    ...help.sections.map((section): [string, string] => [section.title, section.anchor]),
+    [texts.keyboardMap.heading, 'keyboard'],
+    [t.savesHeading, 'saves'],
+    [t.aboutHeading, 'about'],
+    [changelog.title, 'whats-new'],
+    [t.diagnosticsHeading, 'diagnostics'],
+    [guideTitle, 'rom-guide'],
+    [savesFormatTitle, 'saves-format'],
+    [notices.title, 'notices'],
+  ];
+  return h(
+    'section',
+    { class: 'panel' },
+    h(
+      'nav',
+      { class: 'guide-contents', 'aria-labelledby': titleId },
+      h('h2', { id: titleId }, t.pagesHeading),
+      h('ul', {}, ...entries.map(([title, anchor]) => h('li', {}, viewLink('help', title, anchor, 'plain')))),
+    ),
   );
 }
 
@@ -50,12 +112,7 @@ function savesHelpPanel(): HTMLElement {
 }
 
 function savesFormatPanel(): HTMLElement {
-  const page = h('div', { class: 'help-page' });
-  // Our own document, converted by our own build: safe to insert as HTML.
-  page.innerHTML = savesFormatHtml;
-  // The route `#/help/saves-format` leads to this heading.
-  const heading = h('h2', { id: 'guide-saves-format', tabindex: '-1' }, savesFormatTitle);
-  return h('section', { class: 'panel guide-panel' }, heading, h('p', { class: 'hint' }, texts.help.formatIntro), page);
+  return anchored('saves-format', savesFormatTitle, h('p', { class: 'hint' }, texts.help.formatIntro), page(savesFormatHtml, 'help-page'));
 }
 
 function diagnosticsPanel(): { panel: HTMLElement; refresh: () => void } {
@@ -116,9 +173,33 @@ function guidePanel(): HTMLElement {
   return h('section', { class: 'panel guide-panel' }, heading, contents, guide);
 }
 
+/** Makes the heading of a panel the place that `#/help/<anchor>` leads to. */
+function withAnchor(panel: HTMLElement, anchor: string): HTMLElement {
+  const heading = panel.querySelector('h2');
+  if (heading !== null) {
+    heading.id = `guide-${anchor}`;
+    heading.tabIndex = -1;
+  }
+  return panel;
+}
+
 export function helpView(): View {
   const diagnostics = diagnosticsPanel();
-  const view = viewFrame('help', texts.help.heading, aboutPanel(), savesHelpPanel(), diagnostics.panel, guidePanel(), savesFormatPanel());
+  const start = h('section', { class: 'panel guide-panel help-start' }, page(help.html));
+  const view = viewFrame(
+    'help',
+    texts.help.heading,
+    contentsPanel(),
+    start,
+    keyboardPanel(),
+    withAnchor(savesHelpPanel(), 'saves'),
+    withAnchor(aboutPanel(), 'about'),
+    anchored('whats-new', changelog.title, page(changelog.html)),
+    withAnchor(diagnostics.panel, 'diagnostics'),
+    guidePanel(),
+    savesFormatPanel(),
+    noticesPanel(),
+  );
   // The text describes the moment it is made, so it is made anew whenever
   // the view is opened.
   view.onShow = diagnostics.refresh;

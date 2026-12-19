@@ -1,0 +1,289 @@
+// The controls for what a machine is started and played with, used where
+// these settings are shown: the Machine view, the overlay over the picture,
+// and the details of a game in the library (requirements ADV-1, IN-4 and
+// LIB-9).
+
+import { gamepads } from '../input.ts';
+import { button, h, setChildren, uniqueId } from '../dom.ts';
+import { assignable, assignKey, JOYSTICK_LAYOUTS, JOYSTICK_SWITCHES, type JoystickLayout, type JoystickSwitch } from '../joystick-layouts.ts';
+import { isMac, keyName } from '../keyboard-layout.ts';
+import { kickstartChoices, kickstartFor, type MachineStatus } from '../machines.ts';
+import { changePlaySettings, playSettings, SCALINGS, type Scaling } from '../play-settings.ts';
+import type { SessionSettings } from '../session-settings.ts';
+import { texts } from '../texts.ts';
+import { checkbox } from './common.ts';
+
+const t = texts.setup;
+
+/** Where a set of fields gets its values, and what it does with a change. */
+export interface FieldSource {
+  /** Set apart the controls of different sources: the focus finds them by this after a redraw. */
+  key: string;
+  get(): SessionSettings;
+  change(part: Partial<SessionSettings>): void;
+  /** The machine these settings are for, or `null` while the machines are not known. */
+  status(): MachineStatus | null;
+  /** Nothing can be changed now, as a machine is on. */
+  locked(): boolean;
+}
+
+export interface Fields {
+  element: HTMLElement;
+  /** Shows the values as they are now. */
+  refresh(): void;
+}
+
+function field(label: string, control: HTMLElement, hint?: HTMLElement): HTMLElement {
+  const id = uniqueId('field');
+  control.id = id;
+  if (hint !== undefined) {
+    hint.id = `${id}-hint`;
+    control.setAttribute('aria-describedby', hint.id);
+  }
+  return h('p', { class: 'field' }, h('label', { for: id }, label), control);
+}
+
+/** Fills a select with options, only when they differ from those it has. */
+function setOptions(select: HTMLSelectElement, options: readonly { value: string; label: string }[], value: string): void {
+  const signature = JSON.stringify(options);
+  if (select.dataset['options'] !== signature) {
+    select.dataset['options'] = signature;
+    setChildren(select, ...options.map((option) => h('option', { value: option.value }, option.label)));
+  }
+  select.value = value;
+}
+
+/** Kickstart, memory, television standard and drives. */
+export function machineFields(source: FieldSource): Fields {
+  const keyed = <T extends HTMLElement>(element: T, name: string): T => {
+    element.dataset['key'] = `${source.key}:${name}`;
+    return element;
+  };
+
+  const kickstart = keyed(h('select', {}), 'kickstart');
+  kickstart.addEventListener('change', () => source.change({ kickstart: kickstart.value === '' ? null : kickstart.value }));
+  const kickstartHint = h('p', { class: 'hint' });
+
+  // A size that is the preset's own is kept as "not chosen".
+  const size = (name: 'chipMemory' | 'slowMemory', preset: 'defaultChipMemory' | 'defaultSlowMemory'): HTMLSelectElement => {
+    const select = keyed(h('select', {}), name);
+    select.addEventListener('change', () => {
+      const bytes = Number(select.value);
+      source.change({ [name]: bytes === source.status()?.machine.options?.[preset] ? null : bytes });
+    });
+    return select;
+  };
+  const chip = size('chipMemory', 'defaultChipMemory');
+  const slow = size('slowMemory', 'defaultSlowMemory');
+
+  const video = keyed(h('select', {}), 'video');
+  video.addEventListener('change', () => source.change({ video: video.value === 'ntsc' ? 'ntsc' : 'pal' }));
+  const videoHint = h('p', { class: 'hint' }, t.videoHint);
+
+  const drives = (['secondDrive', 'thirdDrive', 'fourthDrive'] as const).map((name) => {
+    const box = checkbox(t[name], (checked) => source.change({ [name]: checked }));
+    keyed(box.input, name);
+    return { name, ...box };
+  });
+
+  const element = h(
+    'div',
+    { class: 'setup-fields' },
+    field(t.kickstart, kickstart, kickstartHint),
+    kickstartHint,
+    field(t.chipMemory, chip),
+    field(t.slowMemory, slow),
+    field(t.video, video, videoHint),
+    videoHint,
+    ...drives.map((drive) => drive.row),
+  );
+
+  const refresh = (): void => {
+    const settings = source.get();
+    const status = source.status();
+    const options = status?.machine.options ?? null;
+    const locked = source.locked();
+
+    const choices = status === null ? [] : kickstartChoices(status);
+    setOptions(
+      kickstart,
+      [
+        { value: '', label: t.kickstartAutomatic(status?.using?.name ?? null) },
+        ...choices.map((choice) => ({ value: choice.rom.id, label: t.kickstartRole[choice.role](choice.rom.name) })),
+      ],
+      choices.some((choice) => choice.rom.id === settings.kickstart) ? (settings.kickstart ?? '') : '',
+    );
+    kickstart.disabled = locked || choices.length === 0;
+    kickstartHint.textContent = choices.length === 0 ? t.kickstartNone : t.kickstartHint;
+
+    const sizes = (select: HTMLSelectElement, values: readonly number[], preset: number, chosen: number | null): void => {
+      setOptions(
+        select,
+        values.map((bytes) => ({ value: String(bytes), label: t.memory(bytes, bytes === preset) })),
+        String(chosen !== null && values.includes(chosen) ? chosen : preset),
+      );
+      select.disabled = locked || values.length < 2;
+    };
+    sizes(chip, options?.chipMemory ?? [], options?.defaultChipMemory ?? 0, settings.chipMemory);
+    sizes(slow, options?.slowMemory ?? [], options?.defaultSlowMemory ?? 0, settings.slowMemory);
+
+    const standards = options?.video ?? [];
+    setOptions(video, standards.map((value) => ({ value, label: t.videoOption[value] })), settings.video);
+    video.disabled = locked || standards.length < 2;
+
+    const most = options?.maxDrives ?? 2;
+    let before = true;
+    drives.forEach((drive, index) => {
+      drive.row.hidden = index + 2 > most;
+      drive.input.checked = before && settings[drive.name];
+      // The drives form a chain: each needs the one before it.
+      drive.input.disabled = locked || !before;
+      before = drive.input.checked;
+    });
+  };
+  refresh();
+  return { element, refresh };
+}
+
+/** "Ready, with Kickstart 1.3" is said elsewhere; this says which ROM a start would use. */
+export function startRom(status: MachineStatus | null, settings: SessionSettings): ReturnType<typeof kickstartFor> {
+  return status === null || !status.machine.available ? null : kickstartFor(status, settings.kickstart);
+}
+
+/** The joystick keys: on or off, which layout, and a layout of the user's own. */
+export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): Fields {
+  const keyed = <T extends HTMLElement>(element: T, name: string): T => {
+    element.dataset['key'] = `${source.key}:${name}`;
+    return element;
+  };
+  const mac = isMac();
+  const on = checkbox('', (checked) => source.change({ joystickKeys: checked }));
+  keyed(on.input, 'joystick');
+  const label = on.row.querySelector('span');
+
+  const layout = keyed(
+    h('select', {}, ...JOYSTICK_LAYOUTS.map((value) => h('option', { value }, t.layoutOption(value, mac)))),
+    'layout',
+  );
+  layout.addEventListener('change', () => source.change({ joystickLayout: layout.value as JoystickLayout }));
+
+  // Keys of the user's own: press the button, then the key.
+  const said = h('p', { class: 'hint', role: 'status' });
+  let asking: JoystickSwitch | null = null;
+  const keys = JOYSTICK_SWITCHES.map((name) => {
+    const control = keyed(
+      button(
+        '',
+        () => {
+          asking = name;
+          said.textContent = t.customAsk(t.switchName[name]);
+          // Not every browser gives the focus to a button that is clicked.
+          control.focus();
+          refresh();
+        },
+        { class: 'secondary' },
+      ),
+      `custom-${name}`,
+    );
+    control.addEventListener('keydown', (event) => {
+      if (asking !== name || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.code === 'Escape') {
+        asking = null;
+        said.textContent = '';
+        refresh();
+        return;
+      }
+      if (!assignable(event.code)) return;
+      asking = null;
+      said.textContent = t.customSet(t.switchName[name], keyName(event.code, mac));
+      const custom = assignKey(source.get().joystickCustom, name, event.code);
+      source.change({ joystickCustom: custom });
+      refresh();
+    });
+    // Letting go of the key that was just assigned must not press the button again.
+    control.addEventListener('keyup', (event) => {
+      if (event.code === source.get().joystickCustom[name] && said.textContent !== '') event.preventDefault();
+    });
+    control.addEventListener('blur', () => {
+      if (asking !== name) return;
+      asking = null;
+      said.textContent = '';
+      refresh();
+    });
+    return { name, control };
+  });
+  const custom = h(
+    'div',
+    { class: 'joystick-custom' },
+    h('p', { class: 'hint' }, t.customHint),
+    h('p', { class: 'buttons' }, ...keys.map((entry) => entry.control)),
+    said,
+  );
+
+  const refresh = (): void => {
+    const settings = source.get();
+    on.input.checked = settings.joystickKeys;
+    if (label !== null) label.textContent = t.joystickKeys(settings.joystickLayout, mac);
+    layout.value = settings.joystickLayout;
+    custom.hidden = settings.joystickLayout !== 'custom';
+    for (const { name, control } of keys) {
+      control.textContent =
+        asking === name ? t.customPress(t.switchName[name]) : t.customKey(t.switchName[name], keyName(settings.joystickCustom[name], mac));
+    }
+  };
+  refresh();
+  return { element: h('div', { class: 'joystick-fields' }, on.row, field(t.layout, layout), custom), refresh };
+}
+
+/**
+ * Sound, joystick and picture: the play settings that can be changed while a
+ * machine runs. `dispose` ends the updates, for a place that comes and goes.
+ */
+export function playControls(): { element: HTMLElement; dispose: () => void } {
+  const m = texts.machine;
+  const volume = h('input', { type: 'range', min: '0', max: '100', step: '1' });
+  volume.addEventListener('input', () => changePlaySettings({ volume: Number(volume.value) / 100 }));
+  const mute = checkbox(m.mute, (checked) => changePlaySettings({ muted: checked }));
+  const joystick = joystickFields({ key: uniqueId('play'), get: () => playSettings.get(), change: changePlaySettings });
+  const pads = h('p', { class: 'hint gamepad-note', role: 'status' });
+  const scaling = h('select', {}, ...SCALINGS.map((value) => h('option', { value }, m.scalingOption[value])));
+  scaling.addEventListener('change', () => changePlaySettings({ scaling: scaling.value as Scaling }));
+  const border = checkbox(m.showBorder, (checked) => changePlaySettings({ showBorder: checked }));
+  const strip = checkbox(m.keyStrip, (checked) => changePlaySettings({ keyStrip: checked }));
+  const hidden = checkbox(m.pauseWhenHidden, (checked) => changePlaySettings({ pauseWhenHidden: checked }));
+
+  const ends = [
+    playSettings.watch((settings) => {
+      const percent = String(Math.round(settings.volume * 100));
+      if (volume.value !== percent) volume.value = percent;
+      mute.input.checked = settings.muted;
+      joystick.refresh();
+      scaling.value = settings.scaling;
+      border.input.checked = settings.showBorder;
+      strip.input.checked = settings.keyStrip;
+      hidden.input.checked = settings.pauseWhenHidden;
+    }),
+    gamepads.watch((found) => {
+      pads.textContent = t.gamepads(found.usable, found.unknown);
+      pads.dataset['connected'] = String(found.usable.length);
+    }),
+  ];
+  return {
+    element: h(
+      'div',
+      { class: 'play-controls' },
+      field(m.volume, volume),
+      mute.row,
+      joystick.element,
+      h('p', { class: 'hint' }, m.joystickHint),
+      pads,
+      field(m.scaling, scaling),
+      border.row,
+      strip.row,
+      hidden.row,
+    ),
+    dispose: () => ends.forEach((end) => end()),
+  };
+}

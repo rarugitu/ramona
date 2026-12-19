@@ -34,6 +34,7 @@ import { Observable } from './dom.ts';
 import { JOYSTICK_PORT, MOUSE_PORT } from './input-map.ts';
 import { log } from './log.ts';
 import { playSettings } from './play-settings.ts';
+import type { MachineChoice } from './session-settings.ts';
 import { connectSound, prepareSound, soundSampleRate, suspendSound } from './sound.ts';
 import { romBytes } from './state.ts';
 
@@ -384,9 +385,9 @@ export function recycleFrame(buffer: ArrayBuffer): void {
 
 /**
  * Turns a machine on: the preset, running the stored ROM with the checksum
- * `romSha1`. Call this from a click or a key press, so that sound may start.
+ * `romSha1`, with the memory and the television standard of `choice`. Call this from a click or a key press, so that sound may start.
  */
-export async function startMachine(preset: string, romSha1: string, drives: number): Promise<void> {
+export async function startMachine(preset: string, romSha1: string, drives: number, choice: MachineChoice): Promise<void> {
   if (machineState.get().phase !== 'off') return;
   machineState.set({ ...OFF, phase: 'starting' });
   // First, and before anything is awaited: this is the user's gesture.
@@ -401,7 +402,7 @@ export async function startMachine(preset: string, romSha1: string, drives: numb
     if (machineState.get().phase !== 'starting') return;
     const audio = await connectSound();
     const image = rom.slice().buffer;
-    const message: ToWorker = { type: 'start', preset, rom: image, audioRate: soundSampleRate(), drives, audio };
+    const message: ToWorker = { type: 'start', preset, rom: image, audioRate: soundSampleRate(), drives, choice, audio };
     runningRom = romSha1;
     ready.postMessage(message, audio === null ? [image] : [image, audio]);
   } catch (error) {
@@ -672,6 +673,7 @@ export function describeMachine(): string {
       );
     }
   }
+  if (state.facts !== null) parts.push(`${state.facts.video}, ${state.facts.chipMemory / 1024} KB chip and ${state.facts.slowMemory / 1024} KB slow memory`);
   if (state.problem !== null) parts.push(`last start: ${state.problem.kind}`);
   if (state.crash !== null) parts.push(`stopped: ${state.crash}`);
   parts.push(worker === null ? 'no worker' : `worker with core ${coreVersion ?? '(loading)'}`);

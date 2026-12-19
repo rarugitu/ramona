@@ -7,12 +7,15 @@ import {
   JOYSTICK,
   JOYSTICK_KEYS,
   KeyboardInput,
+  MACHINE_KEY_SHORTCUTS,
+  shortcutOf,
   mouseButtonBits,
   mouseCounts,
   SHORTCUT_KEYS,
   type KeyEffect,
   type KeyLike,
 } from '../../src/app/input-map.ts';
+import { DEFAULT_CUSTOM_KEYS, layoutKeys } from '../../src/app/joystick-layouts.ts';
 import { builtCore } from './helpers.ts';
 
 /** The table of keys, from the core that the app ships. */
@@ -117,6 +120,8 @@ test('Control and Alt with a letter is a shortcut of Ramona, and the letter is n
     KeyS: 'quick-save',
     KeyR: 'quick-load',
     KeyU: 'undo-load',
+    KeyO: 'overlay',
+    KeyE: 'key-strip',
   });
   // The two modifiers themselves are Amiga keys.
   assert.deepEqual(input.down(key('ControlLeft', { ctrlKey: true })).effects, [keyDown(0x63)]);
@@ -133,6 +138,41 @@ test('Control and Alt with a letter is a shortcut of Ramona, and the letter is n
   assert.deepEqual(input.down(key('KeyA', chord)).effects, [keyDown(0x20)]);
   // One modifier is not enough.
   assert.deepEqual(input.down(key('KeyP', { ctrlKey: true, altKey: false })).effects, [keyDown(0x19)]);
+});
+
+test('a shortcut for an Amiga key lets go of Control and Alt first, and they stay up', async () => {
+  const input = new KeyboardInput(await codes());
+  const chord = { ctrlKey: true, altKey: true };
+  assert.deepEqual(Object.entries(MACHINE_KEY_SHORTCUTS).filter(([code]) => code in SHORTCUT_KEYS), [], 'no key has two meanings');
+  for (const [code, action] of Object.entries(MACHINE_KEY_SHORTCUTS)) {
+    input.down(key('ControlLeft', { ctrlKey: true }));
+    input.down(key('AltLeft', chord));
+    assert.deepEqual(input.down(key(code, chord)).effects, [keyUp(0x63), keyUp(0x64), { type: 'shortcut', action }], code);
+    // The system goes on repeating the modifier that is held.
+    assert.deepEqual(input.down(key('AltLeft', { ...chord, repeat: true })).effects, []);
+    assert.deepEqual(input.up(key(code, chord)).effects, []);
+    input.up(key('AltLeft'));
+    input.up(key('ControlLeft'));
+    assert.equal(input.heldKeys, 0);
+  }
+  assert.equal(shortcutOf(key('Digit0', chord)), 'f10');
+  assert.equal(shortcutOf(key('KeyO', chord)), 'overlay');
+  assert.equal(shortcutOf(key('KeyO', { ctrlKey: true, altKey: false })), null);
+  assert.equal(shortcutOf(key('KeyZ', chord)), null);
+});
+
+test('another layout moves the joystick, and its keys are keys again when it changes', async () => {
+  const input = new KeyboardInput(await codes(), { layout: layoutKeys('wasd-space', DEFAULT_CUSTOM_KEYS) });
+  assert.deepEqual(input.down(key('KeyW')).effects, [{ type: 'joystick', bits: JOYSTICK.up }]);
+  assert.deepEqual(input.down(key('KeyD')).effects, [{ type: 'joystick', bits: JOYSTICK.up | JOYSTICK.right }]);
+  assert.deepEqual(input.down(key('ArrowUp')).effects, [keyDown(0x4c)], 'the arrow keys are cursor keys now');
+  assert.deepEqual(input.setJoystickKeys(true, layoutKeys('numpad', DEFAULT_CUSTOM_KEYS)), [{ type: 'joystick', bits: 0 }]);
+  // Two keys that share a switch: it opens when both are up.
+  assert.deepEqual(input.down(key('Numpad7')).effects, [{ type: 'joystick', bits: JOYSTICK.up | JOYSTICK.left }]);
+  assert.deepEqual(input.down(key('Numpad8')), { handled: true, effects: [] });
+  assert.deepEqual(input.up(key('Numpad7')).effects, [{ type: 'joystick', bits: JOYSTICK.up }]);
+  assert.deepEqual(input.up(key('Numpad8')).effects, [{ type: 'joystick', bits: 0 }]);
+  assert.deepEqual(input.down(key('KeyS')).effects, [keyDown(0x21)]);
 });
 
 test('Caps Lock is one press per event that says so', async () => {

@@ -1,0 +1,416 @@
+// The overlay over the picture (requirement PLAY-6): the controls that are
+// wanted during play, also in full screen, where nothing else of the page is
+// in sight.
+//
+// When it shows and goes away is decided in `overlay-visibility.ts`. It
+// takes nothing from the machine: the machine has the keyboard as long as
+// the picture has the focus, and a click on a button of the overlay leaves
+// the focus where it is. With the keyboard, Control+Alt+O leads into the
+// overlay and back, and Esc leads back.
+
+import { button, h, setChildren } from '../dom.ts';
+import { driveSlots, ejectDisk, machineState, machineStatus, togglePause } from '../emulator.ts';
+import { capture } from '../input.ts';
+import { shortcutOf, type Shortcut } from '../input-map.ts';
+import { gameForDrive, games, insertGameDisk } from '../library.ts';
+import { diskPlace } from '../library-model.ts';
+import { nearOverlay, OverlayVisibility } from '../overlay-visibility.ts';
+import { changePlaySettings, playSettings } from '../play-settings.ts';
+import {
+  cancelLoad,
+  confirmLoad,
+  loadState,
+  loadUndo,
+  quickLoad,
+  quickSave,
+  saveNotice,
+  saveToNewSlot,
+  sessionOwner,
+  stateLabel,
+  statePicture,
+  stateRecords,
+  statesOf,
+  undoLoad,
+} from '../saves.ts';
+import { singleState } from '../saves-model.ts';
+import { fullScreenSupported, isFullScreen } from '../screen.ts';
+import { quitToLibrary } from '../session.ts';
+import { drawPicture, PICTURE_HEIGHT, PICTURE_WIDTH } from '../state-picture.ts';
+import { texts } from '../texts.ts';
+import { keyboardMap } from './keyboard-map.ts';
+import { playControls } from './play-fields.ts';
+import { moment, noticeWords } from './saves-panel.ts';
+
+const t = texts.overlay;
+
+type Panel = 'slots' | 'disks' | 'settings' | 'keys';
+
+export interface OverlayHost {
+  /** The element that fills the display in full screen: the picture, the overlay and the key strip. */
+  frame: HTMLElement;
+  /** The part of it that the overlay lies over. */
+  stage: HTMLElement;
+  /** The element that has the focus while the machine has the keyboard. */
+  screen: HTMLElement;
+  toggleFullScreen(): void;
+  onShortcut(action: Shortcut): void;
+}
+
+export interface Overlay {
+  element: HTMLElement;
+  /** Control+Alt+O: into the overlay, or from it back to the picture. */
+  toggleFocus(): void;
+  onFullScreenChange(): void;
+}
+
+export function overlayView(host: OverlayHost): Overlay {
+  const { frame, stage, screen } = host;
+  const rules = new OverlayVisibility();
+
+  // -------------------------------------------------------------------------
+  // The bar
+
+  // Named "Pause (overlay)" and so on: the page has buttons of the same
+  // names, and a list of all buttons should tell them apart.
+  const barButton = (label: string, act: () => void, name = label): HTMLButtonElement =>
+    button(label, act, { class: 'overlay-button', 'aria-label': t.named(name) });
+  const relabel = (element: HTMLButtonElement, label: string): void => {
+    if (element.textContent === label) return;
+    element.textContent = label;
+    element.setAttribute('aria-label', t.named(label));
+  };
+
+  const pause = barButton(t.pause, () => togglePause());
+  const save = barButton(t.quickSave, () => void quickSave());
+  const load = barButton(t.quickLoad, () => void quickLoad());
+  const mute = barButton(t.mute, () => changePlaySettings({ muted: !playSettings.get().muted }));
+  const full = barButton(t.fullScreen, () => host.toggleFullScreen());
+  full.hidden = !fullScreenSupported(frame);
+  const strip = barButton(t.keyStrip, () => changePlaySettings({ keyStrip: !playSettings.get().keyStrip }));
+  const quit = barButton(t.quitShort, () => void quitToLibrary(), t.quit);
+
+  const openers = Object.fromEntries(
+    (['slots', 'disks', 'settings', 'keys'] as const).map((name) => {
+      const element = barButton(t.opener[name], () => setPanel(open === name ? null : name));
+      element.setAttribute('aria-expanded', 'false');
+      return [name, element];
+    }),
+  ) as Record<Panel, HTMLButtonElement>;
+
+  const bar = h(
+    'div',
+    { class: 'overlay-bar' },
+    pause,
+    save,
+    load,
+    openers.slots,
+    openers.disks,
+    mute,
+    openers.settings,
+    strip,
+    openers.keys,
+    full,
+    quit,
+  );
+
+  // -------------------------------------------------------------------------
+  // The panels
+
+  const body = h('div', { class: 'overlay-panel' });
+  body.hidden = true;
+  let open: Panel | null = null;
+  let dispose: () => void = () => undefined;
+
+  const closeButton = (): HTMLElement =>
+    button(t.close, () => setPanel(null), { class: 'overlay-button', 'aria-label': t.closeNamed });
+
+  const contents: Record<Panel, () => { element: HTMLElement; dispose: () => void }> = {
+    slots: slotsPanel,
+    disks: disksPanel,
+    settings: () => {
+      const controls = playControls();
+      return { element: h('div', { class: 'overlay-sheet' }, controls.element), dispose: controls.dispose };
+    },
+    keys: () => {
+      const map = keyboardMap();
+      return { element: h('div', { class: 'overlay-sheet' }, map.element), dispose: map.dispose };
+    },
+  };
+
+  function setPanel(next: Panel | null): void {
+    if (open === next) return;
+    // Asked before the old panel goes: what has the focus may go with it.
+    const from = open;
+    const inOverlay = element.contains(document.activeElement);
+    const inPanel = body.contains(document.activeElement);
+    dispose();
+    dispose = () => undefined;
+    open = next;
+    for (const [name, element] of Object.entries(openers)) element.setAttribute('aria-expanded', String(name === next));
+    if (next === null) {
+      body.hidden = true;
+      setChildren(body);
+      if (inPanel && from !== null) openers[from].focus();
+    } else {
+      const made = contents[next]();
+      dispose = made.dispose;
+      setChildren(body, h('div', { class: 'overlay-head' }, h('h3', {}, t.panel[next]), closeButton()), made.element);
+      body.hidden = false;
+      body.scrollTop = 0;
+      // A keyboard user goes on inside the panel; with the mouse the machine keeps the keyboard.
+      if (inOverlay) body.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)')?.focus();
+    }
+    note({ panelOpen: next !== null || question.hidden === false });
+  }
+
+  // -------------------------------------------------------------------------
+  // The question before a load, where the page's own box is out of sight
+
+  const question = h('div', { class: 'overlay-question', role: 'alert' });
+  question.hidden = true;
+  const refreshQuestion = (): void => {
+    const notice = saveNotice.get();
+    const ask = notice !== null && notice.kind === 'confirm' && isFullScreen(frame);
+    const answering = question.contains(document.activeElement);
+    const inside = element.contains(document.activeElement);
+    if (!ask) {
+      if (question.hidden) return;
+      setChildren(question);
+      question.hidden = true;
+      if (answering) pause.focus();
+    } else {
+      const n = texts.saves.notice;
+      const no = button(n.confirmNo, () => cancelLoad(), { class: 'overlay-button' });
+      const yes = button(n.confirmYes, () => void confirmLoad(), { class: 'overlay-button' });
+      setChildren(question, h('p', {}, noticeWords(notice).text), h('p', { class: 'buttons' }, no, yes));
+      question.hidden = false;
+      if (inside) no.focus();
+    }
+    note({ panelOpen: open !== null || !question.hidden });
+  };
+
+  const element = h('div', { class: 'overlay', role: 'group', 'aria-label': t.label }, question, body, bar);
+  element.dataset['visible'] = 'false';
+
+  // -------------------------------------------------------------------------
+  // Showing and hiding
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const sync = (): void => {
+    const now = performance.now();
+    clearTimeout(timer);
+    element.dataset['visible'] = String(rules.visible(now));
+    const left = rules.hidesIn(now);
+    if (left !== null) timer = setTimeout(sync, left + 1);
+  };
+  function note(use: Parameters<OverlayVisibility['update']>[0]): void {
+    rules.update(use, performance.now());
+    sync();
+  }
+  const poke = (): void => {
+    rules.poke(performance.now());
+    sync();
+  };
+
+  stage.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch' || document.pointerLockElement !== null) return;
+    const box = stage.getBoundingClientRect();
+    if (nearOverlay(event.clientY - box.top, box.height, bar.offsetHeight)) poke();
+  });
+  stage.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') poke();
+  });
+  element.addEventListener('pointerenter', (event) => {
+    if (event.pointerType !== 'touch') note({ pointerInside: true });
+  });
+  element.addEventListener('pointerleave', () => note({ pointerInside: false }));
+  element.addEventListener('focusin', () => note({ focusInside: true }));
+  element.addEventListener('focusout', (event) => {
+    if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget))) note({ focusInside: false });
+  });
+  // A button keeps the focus where it is; a field that is typed into or opened takes it.
+  element.addEventListener('mousedown', (event) => {
+    if (!(event.target instanceof Element) || event.target.closest('input, select, textarea, summary, .joystick-custom') === null) event.preventDefault();
+  });
+  element.addEventListener('keydown', (event) => {
+    const shortcut = shortcutOf(event);
+    if (shortcut !== null) {
+      event.preventDefault();
+      if (!event.repeat) host.onShortcut(shortcut);
+      return;
+    }
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    if (open !== null) {
+      const from = open;
+      setPanel(null);
+      openers[from].focus();
+    } else back();
+  });
+
+  const back = (): void => {
+    setPanel(null);
+    screen.focus();
+    rules.dismiss();
+    sync();
+  };
+  const toggleFocus = (): void => {
+    if (element.contains(document.activeElement)) {
+      back();
+      return;
+    }
+    const phase = machineState.get().phase;
+    if (phase !== 'running' && phase !== 'paused') return;
+    // The pointer comes back too: the overlay cannot be clicked without it.
+    if (document.pointerLockElement !== null) document.exitPointerLock();
+    poke();
+    (question.querySelector('button') ?? pause).focus();
+  };
+
+  // -------------------------------------------------------------------------
+  // What the buttons say
+
+  const refresh = (): void => {
+    const phase = machineState.get().phase;
+    const on = phase === 'running' || phase === 'paused';
+    if (!on) {
+      // The overlay goes with the machine, and the focus must not stay on something out of sight.
+      if (element.contains(document.activeElement)) screen.focus();
+      setPanel(null);
+    }
+    relabel(pause, phase === 'paused' ? t.resume : t.pause);
+    load.disabled = singleState(stateRecords.get(), sessionOwner(), 'quick') === null;
+    note({ on, paused: phase === 'paused', ...(on ? {} : { pointerInside: false, focusInside: false }) });
+  };
+  machineState.watch(refresh);
+  stateRecords.watch(refresh);
+  driveSlots.watch(refresh);
+  saveNotice.watch(refreshQuestion);
+  playSettings.watch((settings) => {
+    relabel(mute, settings.muted ? t.unmute : t.mute);
+    strip.setAttribute('aria-pressed', String(settings.keyStrip));
+  });
+  // While the machine has the mouse there is no pointer that could be near.
+  capture.watch((state) => {
+    if (state.mouse && !rules.held) {
+      rules.dismiss();
+      sync();
+    }
+  });
+
+  return {
+    element,
+    toggleFocus,
+    onFullScreenChange: () => {
+      relabel(full, isFullScreen(frame) ? t.leaveFullScreen : t.fullScreen);
+      refreshQuestion();
+      // In full screen this is the only control in sight: show that it is there.
+      poke();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The slots and the disks
+
+/** Fills `list` anew and puts the focus back on the control it was on, or on the first there is. */
+function refill(list: HTMLElement, ...children: (HTMLElement | null)[]): void {
+  const active = document.activeElement;
+  const before = active instanceof HTMLElement && list.contains(active) ? active : null;
+  setChildren(list, ...children);
+  if (before === null) return;
+  const all = [...list.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+  (all.find((candidate) => candidate.dataset['key'] === before.dataset['key']) ?? all[0] ?? list.closest('.overlay')?.querySelector('button'))?.focus();
+}
+
+function slotsPanel(): { element: HTMLElement; dispose: () => void } {
+  const element = h('div', { class: 'overlay-sheet' });
+  const pictures = new Map<string, HTMLCanvasElement>();
+  let signature = '';
+  const refresh = (): void => {
+    const records = statesOf(sessionOwner());
+    const next = JSON.stringify([records, loadUndo.get() !== null]);
+    if (next === signature) return;
+    signature = next;
+    const saveNew = button(texts.saves.saveNew, () => void saveToNewSlot(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.saveNew) });
+    saveNew.dataset['key'] = 'new';
+    const undo = button(texts.saves.undoLoad, () => void undoLoad(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.undoLoad) });
+    undo.dataset['key'] = 'undo';
+    undo.disabled = loadUndo.get() === null;
+    const items = records.map((record) => {
+      const key = `${record.id}@${record.createdAt}`;
+      let picture = pictures.get(key);
+      if (picture === undefined) {
+        picture = h('canvas', { class: 'state-picture', 'aria-hidden': 'true', width: String(PICTURE_WIDTH), height: String(PICTURE_HEIGHT) });
+        pictures.set(key, picture);
+        const canvas = picture;
+        if (record.picture) void statePicture(record.id).then((file) => (file === null ? false : drawPicture(canvas, file)));
+      }
+      const label = stateLabel(record);
+      const load = button(texts.saves.load, () => void loadState(record.id), {
+        class: 'overlay-button',
+        'aria-label': t.named(texts.saves.loadNamed(label)),
+      });
+      load.dataset['key'] = record.id;
+      return h('li', {}, picture, h('strong', {}, label), h('span', {}, moment(record.createdAt)), load);
+    });
+    refill(
+      element,
+      h('p', { class: 'buttons' }, saveNew, undo),
+      items.length === 0 ? h('p', {}, texts.saves.none) : h('ul', { class: 'overlay-slots' }, ...items),
+      h('p', { class: 'hint' }, t.slotsHint),
+    );
+  };
+  const ends = [stateRecords.watch(refresh), loadUndo.watch(refresh), driveSlots.watch(refresh)];
+  return { element, dispose: () => ends.forEach((end) => end()) };
+}
+
+function disksPanel(): { element: HTMLElement; dispose: () => void } {
+  const list = h('div', {});
+  const said = h('p', { role: 'status' });
+  let signature = '';
+  const refresh = (): void => {
+    const slots = driveSlots.get();
+    const connected = machineStatus.get()?.drives ?? [];
+    const drives = slots
+      .map((slot, drive) => ({ slot, drive, game: gameForDrive(drive), hasDisk: connected[drive]?.hasDisk === true }))
+      .filter(({ drive }) => connected[drive]?.connected === true);
+    const next = JSON.stringify(drives.map(({ slot, drive, game, hasDisk }) => [drive, slot.name, slot.disk?.diskId, hasDisk, game?.title, game?.disks.map((disk) => [disk.id, disk.name])]));
+    if (next === signature) return;
+    signature = next;
+    refill(
+      list,
+      ...drives.map(({ slot, drive, game, hasDisk }) => {
+        const eject = button(texts.machine.eject, () => ejectDisk(drive), {
+          class: 'overlay-button',
+          'aria-label': t.named(texts.machine.ejectNamed(drive)),
+        });
+        eject.dataset['key'] = `${drive}:eject`;
+        eject.disabled = !hasDisk;
+        const others = (game?.disks ?? []).map((disk) => {
+          const place = game === null ? 0 : diskPlace(game, disk.id).place;
+          const control = button(
+            texts.machine.swap(place, disk.name),
+            () => {
+              void insertGameDisk(drive, disk.id).then((went) => {
+                if (went) said.textContent = texts.machine.swapped(disk.name, drive);
+              });
+            },
+            { class: 'overlay-button', 'aria-label': t.named(texts.machine.swapNamed(place, disk.name, drive)) },
+          );
+          control.dataset['key'] = `${drive}:${disk.id}`;
+          if (hasDisk && slot.disk?.diskId === disk.id) control.setAttribute('aria-current', 'true');
+          return control;
+        });
+        return h(
+          'div',
+          { class: 'overlay-drive' },
+          h('p', {}, h('strong', {}, texts.machine.driveName(drive)), ' ', hasDisk ? (slot.name ?? '?') : texts.machine.driveEmpty),
+          h('p', { class: 'buttons' }, ...others, eject),
+        );
+      }),
+    );
+  };
+  const ends = [driveSlots.watch(refresh), machineStatus.watch(refresh), games.watch(refresh)];
+  return { element: h('div', { class: 'overlay-sheet' }, list, said, h('p', { class: 'hint' }, t.disksHint)), dispose: () => ends.forEach((end) => end()) };
+}

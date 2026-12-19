@@ -68,7 +68,7 @@ src/sw/             the service worker and the logic of the offline copy
 src/shared/         code used by the app, the worker and the build: the Markdown converter, the build manifest, CRC-32, the writer and reader of stored ZIP archives
 src/site/           the project page and the frame of the ROM guide page
 src/storage-test/   the Safari storage test page, with a script and a worker of its own
-docs/               documents that the build puts into the app's Help view: the format of the file of saves
+docs/               documents that the build puts into the app's Help view: the help pages, the changelog, the notices with their licence texts, and the format of the file of saves
 scripts/            the build and the static server
 tests/unit/         unit tests, run by Node
 tests/test-rom.ts   the test ROM: a small 68000 program, written out word by word
@@ -92,20 +92,31 @@ The core (`crates/ramona-wasm`) is one WebAssembly module. The page loads it onc
 | `src/worker/audio-worklet.ts` | Wraps that buffer for the browser's audio thread. |
 | `src/emu/protocol.ts` | Every message between page, worker and worklet. |
 | `src/app/emulator.ts` | The page's side: starts the worker, sends input, keeps what the views show. |
-| `src/app/screen.ts` | Draws the picture on a canvas; fitting, proportions, interlace. |
+| `src/app/screen.ts` | Draws the picture on a canvas, fits it and enters full screen. |
+| `src/app/picture-area.ts` | Which part of the frame buffer is shown, its proportions, and the weaving of interlaced fields, with the derivation of the numbers. |
 | `src/app/sound.ts` | The audio context, volume and mute. |
-| `src/app/input.ts`, `input-map.ts` | Keyboard, joystick keys and mouse; the rules are in `input-map.ts`. |
+| `src/app/input.ts`, `input-map.ts` | Keyboard, joystick keys, gamepads and mouse; the rules for keys are in `input-map.ts`. |
+| `src/app/joystick-layouts.ts`, `gamepad.ts` | The joystick layouts, and what a gamepad's buttons and stick mean. |
+| `src/app/key-strip.ts`, `machine-keys.ts` | The Amiga keys below the picture: sticky keys, the keyboard reset. |
+| `src/app/keyboard-layout.ts` | Where the keys of the Amiga 500 are, for the drawing, and what the user's keys are called. |
+| `src/app/session-settings.ts` | What a machine is started and played with; the play settings and every game hold one set. |
+| `src/app/overlay-visibility.ts` | When the overlay over the picture shows and goes away. |
 | `src/app/views/machine.ts` | The Machine view. |
+| `src/app/views/overlay.ts`, `key-strip-view.ts`, `keyboard-map.ts`, `play-fields.ts` | The overlay, the Amiga keys, the keyboard map, and the fields for a machine's setup and the joystick. |
 
 Each of these files begins with a description of what it does and why; the short version follows.
 
 **Pace.** A field of the machine covers 19.968 ms of machine time. The worker keeps the real time at which the next field is due and moves it on by the machine time each field covered, so the machine follows `performance.now()` exactly, however late timers fire. If it falls behind, it catches up by at most two fields in a row. If it is more than three fields behind, it gives the debt up and counts the fields as dropped: a machine that is too slow runs slow, and never tries to make up for it for ever. Speed and dropped fields are on the status line and in the diagnostics.
 
-**Picture.** Each field is copied out of the core once, into a buffer that is transferred to the page and handed back afterwards. The page draws it on a 2D canvas when the browser asks for a picture. Rows are shown twice as high; the two fields of an interlaced picture are woven together. The picture is shown 1.347 times as wide as high, which follows from the PAL standard and the machine's pixel clock (the derivation is in `screen.ts`).
+**Picture.** Each field is copied out of the core once, into a buffer that is transferred to the page and handed back afterwards. The page draws it on a 2D canvas when the browser asks for a picture. Rows are shown twice as high; the two fields of an interlaced picture are woven together. Of the 736 by 284 pixels of a field, the normal display window is shown, 640 by 256 (PAL) or 640 by 200 (NTSC), and a setting shows the border as well. A high-resolution pixel is 1.039 (PAL) or 0.854 (NTSC) times as wide as half a row is high, which follows from the television standards and the machine's pixel clock: the normal window is 1.299 (PAL) or 1.367 (NTSC) times as wide as high. `picture-area.ts` has the derivation; a test in `crates/ramona-wasm/src/session.rs` checks where the window lies.
+
+**Overlay and full screen.** The element that fills the display holds the picture, the overlay over it and the Amiga keys below it, so all of them are there in full screen. The overlay shows when the pointer comes near the lower edge, on a touch, and on Control+Alt+O, and goes 2.5 seconds later unless it is in use or the machine is paused. A click on one of its buttons leaves the focus, and with it the keyboard, with the machine.
+
+**What is started.** Kickstart, chip and slow memory, television standard and drives are chosen while the machine is off. The choices come from the core (`options` in `ramona_machines`); `null` in a setting leaves a value to the preset.
 
 **Sound.** The machine produces samples at the rate of the browser's sound output. The worker sends them straight to an audio worklet, which keeps about 60 ms in a ring buffer. If the mean fill level leaves the band from 30 to 90 ms, one sample in 128 is left out or played twice, where the signal changes least. Running empty fades out; far too much sound is cut back to 60 ms. Sound starts with the Start button, because browsers allow it only after the user has done something. Without audio worklets the machine runs in silence, and the view says so.
 
-**Keyboard and mouse.** The machine has the keyboard while its picture has the focus: every key the Amiga has goes to it, by key position, with the table of keys coming from the core. Control+Alt with a letter is a shortcut of Ramona and is not sent on; Control+Alt+K gives the keyboard back to the page, and so does a click elsewhere. Control+Alt+S, R and U are quick save, quick load and "Undo load"; the letter L is left alone, because Control+Alt+L locks the screen on some desktops. The arrow keys and the space bar are the joystick in port 2 unless that is switched off. A click on the picture captures the mouse for port 1; Esc releases it.
+**Keyboard and mouse.** The machine has the keyboard while its picture has the focus: every key the Amiga has goes to it, by key position, with the table of keys coming from the core. Control+Alt with a letter or a digit can be a shortcut of Ramona and is then not sent on; Help lists them all (`#/help/keyboard`). Some stand for an Amiga key that a browser or system may keep: Control+Alt+1 to 0 for F1 to F10, H for Help, comma and period for the two Amiga keys, B for the keyboard reset. Before those, Ctrl and Alt go up in the machine. Control+Alt+K gives the keyboard back to the page, and so does a click elsewhere. Control+Alt+S, R and U are quick save, quick load and "Undo load"; the letter L is left alone, because Control+Alt+L locks the screen on some desktops. The arrow keys and the space bar are the joystick in port 2 unless that is switched off or another layout is chosen. A gamepad with the browser's standard layout is the same joystick: the directional pad or the left stick steers, the four buttons on the right fire. It is read once per picture while one is connected and the machine runs. A click on the picture captures the mouse for port 1; Esc releases it.
 
 **Disks.** Every disk in a drive is a disk of the library. A file chosen with "Insert disk…" or dropped on the Machine view is imported like any other, and the first disk image in it goes into the drive. The drive also offers the other disks of the game by name, and any disk of the library. What the machine writes is stored in the browser, as described below; "Download disk as ADF" saves the disk as it is now.
 
@@ -147,7 +158,9 @@ The database is at version 3. Version 1 had the first three stores, version 2 ad
 
 **What a game writes.** The imported image is never changed. The worker hands the page every track the machine wrote: when the drive's motor stops, about once a second while it keeps running, and before a disk leaves its drive, the machine pauses or is switched off, or the page is hidden. The page stores each batch in one transaction, per disk of a game, so a closed tab or a stopped core costs at most the last second of writing. A standard track is stored as its eleven sectors; a track in any other format (a game's own, or copy protection) is stored as its bit cells, exactly as it lies on the disk, and no ADF file can hold it. When the disk goes into a drive again, the machine gets the image together with the stored tracks. "Restore original disk" deletes them.
 
-**Settings.** Volume, mute, picture scaling, joystick keys, pausing while hidden, the second drive and the machine are kept in `localStorage`, as one small JSON text with a version number: it is read before the first screen is drawn, and a change is stored at once. A text that cannot be read gives the defaults; a text from a newer version of Ramona is left as it is. What a game remembers for itself (machine, drives, joystick keys) is part of its record in the database.
+**Settings.** Volume, mute, picture scaling, the border, the Amiga keys, joystick keys and layout, pausing while hidden, and the machine with its Kickstart, memory, television standard and drives are kept in `localStorage`, as one small JSON text with a version number: it is read before the first screen is drawn, and a change is stored at once. A text that cannot be read gives the defaults; a text from a newer version of Ramona is left as it is. What a game remembers for itself (the machine with all of that, joystick keys) is part of its record in the database; a record from an earlier version gets the defaults for what it lacks.
+
+**Pictures.** A game shows the picture of its latest save state, the resume point included, and a neutral placeholder until there is one.
 
 ## Save states and the file of saves
 
@@ -176,6 +189,12 @@ A save state is made by the core (`crates/ramona-wasm`, exports `ramona_state_*`
 
 **Times.** Each save and each load is timed as the user experiences it: from the request to the moment the state is stored, or the machine runs again. The diagnostics on the Help view list the count, the last, the median and the slowest, against the guides of 0.3 s for a save and 0.5 s for a load.
 
+## Updates, version and notices
+
+The browser looks for a newer version when the app is opened. A page that stays open looks again every hour, and after ten minutes when it comes back into sight or the network returns (`src/app/update-state.ts`, `offline.ts`). A newer version is stored beside the running one. A bar below the header then offers "Update now", which is switched off while a machine is on; a machine that is on in another window is noticed by a Web Lock. Otherwise the newer version starts the next time the app is opened. After an update the bar says so once.
+
+[docs/changelog.md](docs/changelog.md) is the "What's new" page. The build stops if it has no section for the version that is built, so a new version needs its section first. [docs/notices.md](docs/notices.md) names the third-party parts of the core, with the licence texts in `docs/licences/`; check it when the Rust toolchain changes. The list comes from `share/doc/rust/COPYRIGHT-library.html` of the toolchain and from the source paths that the built core contains.
+
 ## Browsers for the tests
 
 The browser tests run in two Playwright projects, `chromium` and `webkit`, against the built site served by `scripts/serve.ts` below a sub-folder.
@@ -200,4 +219,4 @@ No Kickstart ROM is in this repository, and none is used by any test. The files 
 
 To test the list of stored ROMs and their deletion, a test puts a made-up record straight into the app's storage. The code for that is in `tests/browser/hooks/` and is bundled by the test itself; it is not part of the build.
 
-The machine is tested with a ROM of its own, `tests/test-rom.ts`: two reset vectors and a 68000 program of about forty instructions, written out word by word with a comment for each. It shows one colour, made of what it reads from the keyboard and the joystick, and a second variant also plays a square wave. A key press changes the colour, which is how the tests of save states tell one moment of the machine from another. Two more variants write to the disk in DF0 first: one a track in no standard format, the other a standard track, whose words `tests/mfm.ts` encodes from the manuals. The browser tests store the ROM in the app's storage under the identity of a Kickstart, by the same hook, and then start the machine with the Start button, or with "Play" in the library, like a user. Disks in the tests are made-up bytes of the size of a disk image (`tests/disks.ts`), plain, gzip-compressed and in a ZIP archive; where a volume name is needed, the few fields of AmigaDOS that the library reads are filled in. No game and no Workbench disk is used, and the titles in the tests are invented.
+The machine is tested with a ROM of its own, `tests/test-rom.ts`: two reset vectors and a 68000 program of about forty instructions, written out word by word with a comment for each. It shows one colour, made of what it reads from the keyboard and the joystick, and a second variant also plays a square wave. A key press changes the colour, which is how the tests of save states tell one moment of the machine from another. One variant shows an interlaced picture whose two fields have different colours. Two more variants write to the disk in DF0 first: one a track in no standard format, the other a standard track, whose words `tests/mfm.ts` encodes from the manuals. The browser tests store the ROM in the app's storage under the identity of a Kickstart, by the same hook, and then start the machine with the Start button, or with "Play" in the library, like a user. Disks in the tests are made-up bytes of the size of a disk image (`tests/disks.ts`), plain, gzip-compressed and in a ZIP archive; where a volume name is needed, the few fields of AmigaDOS that the library reads are filled in. No game and no Workbench disk is used, and the titles in the tests are invented.

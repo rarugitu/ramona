@@ -86,6 +86,14 @@ test('machines are read', () => {
           optional: ['rom-c'],
           amiga_forever_file: 'amiga-os-130.rom',
           available: true,
+          options: {
+            chip_memory: [524288, 1048576],
+            slow_memory: [0, 524288],
+            default_chip_memory: 524288,
+            default_slow_memory: 524288,
+            max_drives: 4,
+            video: ['pal', 'ntsc'],
+          },
         },
         {
           // As a core from before machines could be started wrote it.
@@ -111,6 +119,14 @@ test('machines are read', () => {
       optional: ['rom-c'],
       amigaForeverFile: 'amiga-os-130.rom',
       available: true,
+      options: {
+        chipMemory: [524288, 1048576],
+        defaultChipMemory: 524288,
+        slowMemory: [0, 524288],
+        defaultSlowMemory: 524288,
+        maxDrives: 4,
+        video: ['pal', 'ntsc'],
+      },
     },
     {
       id: 'a1200',
@@ -121,6 +137,7 @@ test('machines are read', () => {
       optional: [],
       amigaForeverFile: 'amiga-os-310-a1200.rom',
       available: false,
+      options: null,
     },
   ]);
 });

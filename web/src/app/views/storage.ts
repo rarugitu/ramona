@@ -6,12 +6,12 @@
 // the Machine view. The file of saves is exported and imported here.
 
 import { button, h, setChildren } from '../dom.ts';
-import { applyUpdate, offlineState, type OfflineState } from '../offline.ts';
+import { applyUpdate, offlineState, updateState, type OfflineState } from '../offline.ts';
 import { changeSets, deleteAllChanges, deleteAllGames, games, storedDisks } from '../library.ts';
 import { deleteAllStates, deleteWaitingSaves, exportSaves, importSaves, loadUndo, saveActivity, stateRecords, waitingSaves, type SavesImportReport } from '../saves.ts';
 import { WAITING_OWNER } from '../saves-model.ts';
 import { deleteAllRoms, storedRoms } from '../state.ts';
-import { requestProtection, storageState, type StorageState } from '../storage-status.ts';
+import { adviseInstalling, requestProtection, runsInstalled, storageState, type StorageState } from '../storage-status.ts';
 import { texts } from '../texts.ts';
 import { download, section, viewFrame, viewLink, type View } from './common.ts';
 
@@ -35,6 +35,11 @@ export function offlineMessage(state: OfflineState): string {
 function offlinePanel(): HTMLElement {
   const t = texts.offline;
   const body = h('div', {});
+  const restart = button(t.applyUpdate, () => void applyUpdate());
+  // Never during a running game (requirement UPD-1).
+  updateState.watch((state) => {
+    restart.disabled = state !== 'ready';
+  });
   offlineState.watch((state) => {
     const update = state.status === 'ready' && state.updateWaiting;
     setChildren(
@@ -43,7 +48,7 @@ function offlinePanel(): HTMLElement {
       state.status === 'ready' ? h('p', { class: 'hint' }, t.readyDetail) : null,
       state.status === 'failed' ? h('p', { class: 'hint' }, t.failedDetail) : null,
       update ? h('p', {}, t.updateWaiting) : null,
-      update ? h('p', {}, button(t.applyUpdate, applyUpdate)) : null,
+      update ? h('p', {}, restart) : null,
     );
   });
   return section(t.heading, body);
@@ -71,7 +76,8 @@ function protectionPanel(): HTMLElement {
   const statusText = h('p', { class: 'protection' });
   const detail = h('p', { class: 'hint' });
   const announce = h('p', { role: 'status', class: 'hint' });
-  body.append(statusText, detail, h('p', {}, ask), announce);
+  const install = h('p', { class: 'install-advice' }, t.installAdvice);
+  body.append(statusText, detail, install, h('p', {}, ask), announce);
 
   storageState.watch((state) => {
     statusText.textContent = protectionText(state);
@@ -79,6 +85,7 @@ function protectionPanel(): HTMLElement {
     detail.textContent =
       state.protection === 'not-asked' ? t.notAskedYet : state.protection === 'declined' ? t.refused : '';
     detail.hidden = detail.textContent === '';
+    install.hidden = !adviseInstalling(state.protection, runsInstalled());
     const canAsk = state.protection === 'not-asked' || state.protection === 'declined';
     ask.hidden = !canAsk && !state.asking;
     ask.disabled = state.asking;

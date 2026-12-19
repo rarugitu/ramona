@@ -232,6 +232,63 @@ test('the user can restart with a waiting version at once', async ({ page, ownSi
   }).toPass({ timeout: 10_000 });
 });
 
+test('a newer version is offered, never starts while a machine is on, and says afterwards what it is', async ({ page, ownSite, installHooks, coreFacts, browserName }) => {
+  const supported = await openAndStore(page, ownSite.appUrl);
+  test.skip(!supported, `service workers are not available in ${browserName} as Playwright runs it`);
+  await expect(page.locator('#offline-status')).toHaveText('Ready for offline use.');
+  await openMachineWithTestRom(page, installHooks, coreFacts, { url: ownSite.appUrl });
+  const bar = page.locator('.update-notice');
+  await expect(bar).toBeHidden();
+  const first = ownSite.manifest();
+  await startMachine(page);
+  await expectPicture(page, testRomColour());
+
+  // The site is updated while the machine runs. Ramona looks again when the
+  // page comes back into sight after a while: the clock is put forward for that.
+  const second = ownSite.publishNewVersion('second');
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 11 * 60 * 1000;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(bar).toHaveAttribute('data-state', 'machine-on', { timeout: 20_000 });
+  await expect(bar).toContainText('It can start when the machine is off, or the next time you open Ramona.');
+  const update = bar.getByRole('button', { name: 'Update now' });
+  await expect(update).toBeDisabled();
+  // The machine runs on in the version it was started with.
+  const frames = await statusNumber(page, 'frames');
+  await expect.poll(() => statusNumber(page, 'frames')).toBeGreaterThan(frames);
+  expect(await buildOf(page)).toBe(first.build);
+
+  // Another window may not pull the version away from under it either.
+  const other = await page.context().newPage();
+  await other.goto(ownSite.appUrl);
+  const otherBar = other.locator('.update-notice');
+  await expect(otherBar).toHaveAttribute('data-state', 'ready', { timeout: 20_000 });
+  await otherBar.getByRole('button', { name: 'Update now' }).click();
+  await expect(otherBar).toContainText('Another window of Ramona has a machine on.');
+  expect(await buildOf(other)).toBe(first.build);
+  await other.close();
+
+  // With the machine off, the user agrees.
+  await page.getByRole('button', { name: 'Power off', exact: true }).click();
+  await expect(bar).toHaveAttribute('data-state', 'ready');
+  await update.click();
+  await expect(page.locator('meta[name="ramona-build"]')).toHaveAttribute('content', second.build, { timeout: 20_000 });
+  await expect(page.locator('html[data-app="started"]')).toBeAttached();
+  await expect(bar).toContainText('Ramona was updated.');
+  await bar.getByRole('link', { name: 'What’s new' }).click();
+  await expect(page.getByRole('heading', { name: "What's new", exact: true })).toBeFocused();
+  // What was stored is still there (requirement UPD-2): the machine is ready to start.
+  await page.goto(`${ownSite.appUrl}#/machine`);
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
+  await bar.getByRole('button', { name: 'Close' }).click();
+  await expect(bar).toBeHidden();
+  await page.reload();
+  await expect(page.locator('html[data-app="started"]')).toBeAttached();
+  await expect(bar).toBeHidden();
+});
+
 test('a stored copy that was cleared is stored again', async ({ page, ownSite, browserName }) => {
   const supported = await openAndStore(page, ownSite.appUrl);
   test.skip(!supported, `service workers are not available in ${browserName} as Playwright runs it`);

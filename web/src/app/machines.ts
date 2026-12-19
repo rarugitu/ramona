@@ -28,6 +28,32 @@ export interface MachineStatus {
   substituteVersions: string[];
 }
 
+/** How a Kickstart stands to a machine, as the ROM guide has it. */
+export type KickstartRole = 'default' | 'substitute' | 'optional';
+
+/** The stored ROMs that can be chosen for a machine, best first, each with its role in the core's table. */
+export function kickstartChoices(status: MachineStatus): { rom: RomFacts; role: KickstartRole }[] {
+  const { machine } = status;
+  const stored = [...(status.using === null ? [] : [status.using]), ...status.extras];
+  const found: { rom: RomFacts; role: KickstartRole }[] = [];
+  for (const [role, ids] of [['default', machine.preferred], ['substitute', machine.substitutes], ['optional', machine.optional]] as const) {
+    for (const id of ids) {
+      const rom = stored.find((candidate) => candidate.id === id);
+      if (rom !== undefined) found.push({ rom, role });
+    }
+  }
+  return found;
+}
+
+/**
+ * The ROM a machine starts on: the one that was chosen, if it is stored and
+ * the table names it for this machine, and otherwise the best there is.
+ * `null`: there is none.
+ */
+export function kickstartFor(status: MachineStatus, chosen: string | null): RomFacts | null {
+  return kickstartChoices(status).find((choice) => choice.rom.id === chosen)?.rom ?? status.using;
+}
+
 /** Works out whether a machine is ready, given the core's table and the stored ROMs. */
 export function machineStatus(
   machine: MachineInfo,

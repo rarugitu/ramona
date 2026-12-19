@@ -79,6 +79,24 @@ test('the test ROM is what its description says', () => {
   assert.deepEqual(testRomColour({ fire: true, lastKey: 0x20 }), [255, 187, 255]);
 });
 
+test('memory, television standard and drives can be chosen, as far as the machine offers them', async () => {
+  const core = await MachineCore.load(builtCore());
+  const chosen = core.start('a500', testRom(), 48_000, 4, { chipMemory: 256 * 1024, slowMemory: 0, video: 'ntsc' });
+  assert.ok(chosen.ok);
+  assert.equal(chosen.facts.video, 'ntsc');
+  assert.equal(chosen.facts.chipMemory, 256 * 1024);
+  assert.equal(chosen.facts.slowMemory, 0);
+  assert.equal(chosen.facts.drives, 4);
+  assert.equal(chosen.facts.clockHz, 7_159_090);
+  // `null` leaves a choice to the preset.
+  const preset = core.start('a500', testRom(), 48_000, 1, { chipMemory: null, slowMemory: null, video: null });
+  assert.ok(preset.ok);
+  assert.deepEqual([preset.facts.video, preset.facts.chipMemory, preset.facts.slowMemory], ['pal', 512 * 1024, 512 * 1024]);
+  // A size the machine does not offer is refused with a reason.
+  const refused = core.start('a500', testRom(), 48_000, 1, { chipMemory: 3 * 1024 * 1024 });
+  assert.equal(refused.ok, false);
+});
+
 test('the machine starts on the test ROM and shows its colour', async () => {
   const core = await MachineCore.load(builtCore());
   assert.match(core.version(), /^\d+\.\d+\.\d+/);
@@ -89,7 +107,7 @@ test('the machine starts on the test ROM and shows its colour', async () => {
   const result = core.start('a500', testRom(), 48_000, 1);
   assert.deepEqual(result, {
     ok: true,
-    facts: { preset: 'a500', frameWidth: WIDTH, frameHeight: HEIGHT, audioRate: 48_000, drives: 1, clockHz: 7_093_790 },
+    facts: { preset: 'a500', frameWidth: WIDTH, frameHeight: HEIGHT, audioRate: 48_000, drives: 1, clockHz: 7_093_790, video: 'pal', chipMemory: 512 * 1024, slowMemory: 512 * 1024 },
   });
   assert.equal(core.frame().length, WIDTH * HEIGHT * 4);
   assert.equal(core.status().length, STATUS_LEN);

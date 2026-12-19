@@ -7,7 +7,7 @@
 // the machine is on: by a click on the picture or by moving there with Tab.
 // Every key the Amiga has is then the machine's, Tab included, and the
 // browser does not act on it. The way out is one of Ramona's own shortcuts,
-// Control+Alt+K, or a click anywhere else; the hint below the picture says
+// Control+Alt+K or Control+Alt+O (the overlay), or a click anywhere else; the hint below the picture says
 // so, and it is tied to the screen element as its description. When the
 // focus leaves, every key that is down in the machine is let go.
 //
@@ -19,15 +19,22 @@
 //
 // # Gamepads
 //
-// SEAM (requirement IN-6, decision D42: planned for a later version): a
-// gamepad would be read once per picture with the Gamepad API and sent
-// with `sendJoystick`, the same call the joystick keys use. Nothing here
-// reads one yet.
+// Every gamepad the browser can lay out is the joystick in port 2, together
+// with the joystick keys (requirement IN-6, decision D42; the rules are in
+// `gamepad.ts`). Gamepads have no events for their buttons: while one is
+// connected and the machine runs, they are read once per picture of the
+// browser, and not at all otherwise. Browsers tell a page about a gamepad
+// only after one of its buttons was pressed while the page was in sight.
 
 import { rawCodes } from '../core/machine-json.ts';
 import { Observable } from './dom.ts';
 import { machineState, sendJoystick, sendKey, sendMouseButtons, sendMouseMove } from './emulator.ts';
-import { KeyboardInput, mouseButtonBits, mouseCounts, type KeyEffect, type Shortcut } from './input-map.ts';
+import { readPads, type PadSummary } from './gamepad.ts';
+import { KeyboardInput, mouseButtonBits, mouseCounts, type AppShortcut, type KeyEffect, type MachineKey } from './input-map.ts';
+import { layoutKeys } from './joystick-layouts.ts';
+import { functionKey, isModifier, RAW } from './key-strip.ts';
+import { keyboardReset, noteKeyUp, pressKey, toggleSticky } from './machine-keys.ts';
+import { shownArea } from './picture-area.ts';
 import { playSettings } from './play-settings.ts';
 import { prepareSound } from './sound.ts';
 import { coreState } from './state.ts';
@@ -41,11 +48,26 @@ export interface Capture {
 
 export const capture = new Observable<Capture>({ keyboard: false, mouse: false });
 
+/** The gamepads that are connected. */
+export const gamepads = new Observable<PadSummary>({ usable: [], unknown: [] });
+
+/** Carries out a shortcut that stands for a key of the machine. */
+export function sendMachineKey(key: MachineKey): void {
+  if (key === 'left-amiga') toggleSticky(RAW.leftAmiga);
+  else if (key === 'right-amiga') toggleSticky(RAW.rightAmiga);
+  else if (key === 'keyboard-reset') keyboardReset();
+  else pressKey(key === 'help' ? RAW.help : functionKey(Number(key.slice(1))));
+}
+
+export function isMachineKey(action: AppShortcut | MachineKey): action is MachineKey {
+  return action === 'help' || action === 'left-amiga' || action === 'right-amiga' || action === 'keyboard-reset' || /^f\d+$/.test(action);
+}
+
 export interface InputHost {
   /** The element that takes the focus for the machine. */
   screen: HTMLElement;
   canvas: HTMLCanvasElement;
-  onShortcut(action: Shortcut): void;
+  onShortcut(action: AppShortcut): void;
 }
 
 function machineIsOn(): boolean {
@@ -57,24 +79,42 @@ export function attachInput(host: InputHost): void {
   const { screen, canvas } = host;
   let keyboard: KeyboardInput | null = null;
 
+  // The joystick in port 2 is the joystick keys and the gamepads together.
+  let padBits = 0;
+  let sentBits = 0;
+  const sendStick = (): void => {
+    const bits = (keyboard?.stick ?? 0) | padBits;
+    if (bits === sentBits) return;
+    sentBits = bits;
+    sendJoystick(bits);
+  };
+
   const apply = (effects: readonly KeyEffect[]): void => {
     for (const effect of effects) {
-      if (effect.type === 'key') sendKey(effect.raw, effect.down);
-      else if (effect.type === 'joystick') sendJoystick(effect.bits);
+      if (effect.type === 'key') {
+        sendKey(effect.raw, effect.down);
+        if (!effect.down && !isModifier(effect.raw)) noteKeyUp(effect.raw);
+      } else if (effect.type === 'joystick') sendStick();
+      else if (isMachineKey(effect.action)) sendMachineKey(effect.action);
       else host.onShortcut(effect.action);
     }
   };
+  readGamepads((bits) => {
+    padBits = bits;
+    sendStick();
+  });
 
   // The table of keys is the core's. Until it is there, no key is taken.
   coreState.watch((state) => {
     if (state.status !== 'ready' || keyboard !== null) return;
     keyboard = new KeyboardInput(rawCodes(state.keys), {
       joystickKeys: playSettings.get().joystickKeys,
+      layout: layoutKeys(playSettings.get().joystickLayout, playSettings.get().joystickCustom),
       capsLockPerEvent: /Mac|iPhone|iPad/.test(navigator.platform),
     });
   });
   playSettings.watch((settings) => {
-    if (keyboard !== null) apply(keyboard.setJoystickKeys(settings.joystickKeys));
+    if (keyboard !== null) apply(keyboard.setJoystickKeys(settings.joystickKeys, layoutKeys(settings.joystickLayout, settings.joystickCustom)));
   });
 
   screen.addEventListener('keydown', (event) => {
@@ -105,6 +145,8 @@ export function attachInput(host: InputHost): void {
   // A machine that goes off lets go of the keyboard; one that comes on while
   // the screen has the focus takes it.
   machineState.watch(() => {
+    // A machine that has just started knows of no switch that is closed.
+    if (!machineIsOn()) sentBits = 0;
     const has = machineIsOn() && document.activeElement === screen;
     if (!has) release();
     if (capture.get().keyboard !== has) capture.set({ ...capture.get(), keyboard: has });
@@ -134,8 +176,9 @@ export function attachInput(host: InputHost): void {
   document.addEventListener('mousemove', (event) => {
     if (!locked()) return;
     const box = canvas.getBoundingClientRect();
-    const frameHeight = machineState.get().facts?.frameHeight ?? 284;
-    const { dx, dy } = mouseCounts(event.movementX, event.movementY, box.width, box.height, frameHeight);
+    const facts = machineState.get().facts;
+    const area = shownArea(facts?.video ?? 'pal', playSettings.get().showBorder, facts?.frameWidth ?? 736, facts?.frameHeight ?? 284);
+    const { dx, dy } = mouseCounts(event.movementX, event.movementY, box.width, box.height, area.height, area.width / 2);
     if (dx !== 0 || dy !== 0) sendMouseMove(dx, dy);
   });
   const buttons = (event: MouseEvent): void => {
@@ -150,4 +193,45 @@ export function attachInput(host: InputHost): void {
   canvas.addEventListener('contextmenu', (event) => {
     if (locked()) event.preventDefault();
   });
+}
+
+/**
+ * Follows the gamepads: says which are connected, and, while a machine runs,
+ * hands over the joystick switches they close, once per picture of the
+ * browser.
+ */
+function readGamepads(onBits: (bits: number) => void): void {
+  if (typeof navigator.getGamepads !== 'function') return;
+  let scheduled = false;
+  let connected = false;
+
+  const read = (): void => {
+    let pads: readonly (Gamepad | null)[];
+    try {
+      pads = navigator.getGamepads();
+    } catch {
+      // Refused to this page: there are none.
+      pads = [];
+    }
+    const { bits, summary } = readPads(pads);
+    connected = summary.usable.length > 0;
+    if (JSON.stringify(summary) !== JSON.stringify(gamepads.get())) gamepads.set(summary);
+    onBits(machineState.get().phase === 'running' ? bits : 0);
+  };
+  const follow = (): void => {
+    if (scheduled || !connected || machineState.get().phase !== 'running') return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      read();
+      follow();
+    });
+  };
+  const look = (): void => {
+    read();
+    follow();
+  };
+  window.addEventListener('gamepadconnected', look);
+  window.addEventListener('gamepaddisconnected', look);
+  machineState.watch(look);
 }

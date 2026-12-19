@@ -27,6 +27,7 @@
 // what the newer version wrote is still there when it runs again.
 
 import { Observable } from './dom.ts';
+import { DEFAULT_SESSION_SETTINGS, readSessionSettings, type SessionSettings } from './session-settings.ts';
 
 /**
  * How the picture is fitted into the space it has:
@@ -40,28 +41,29 @@ export type Scaling = 'sharp' | 'smooth' | 'whole';
 
 export const SCALINGS: readonly Scaling[] = ['sharp', 'smooth', 'whole'];
 
-export interface PlaySettings {
+export interface PlaySettings extends SessionSettings {
   /** The machine preset to start. */
   preset: string;
-  /** Whether the machine gets a second disk drive, DF1. */
-  secondDrive: boolean;
   /** From 0 to 1. */
   volume: number;
   muted: boolean;
-  /** Arrow keys and space bar are the joystick in port 2 (requirement IN-5: on to begin with). */
-  joystickKeys: boolean;
   scaling: Scaling;
+  /** Requirement PLAY-3: the border around the normal display window is shown as well. */
+  showBorder: boolean;
+  /** Requirement IN-2: the on-screen keys are shown below the picture. */
+  keyStrip: boolean;
   /** Requirement PLAY-5: the session pauses while the tab or window is hidden. */
   pauseWhenHidden: boolean;
 }
 
 export const DEFAULT_PLAY_SETTINGS: Readonly<PlaySettings> = {
+  ...DEFAULT_SESSION_SETTINGS,
   preset: 'a500',
-  secondDrive: false,
   volume: 0.8,
   muted: false,
-  joystickKeys: true,
   scaling: 'sharp',
+  showBorder: false,
+  keyStrip: false,
   pauseWhenHidden: true,
 };
 
@@ -112,13 +114,14 @@ export function readStoredSettings(text: string | null): { settings: PlaySetting
   return {
     status: 'read',
     settings: {
+      ...readSessionSettings(values),
       // The name of a preset: whether this version can start it is decided where it is used.
       preset: typeof preset === 'string' && /^[a-z0-9]{1,32}$/.test(preset) ? preset : defaults.preset,
-      secondDrive: flag('secondDrive'),
       volume: typeof volume === 'number' && Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : defaults.volume,
       muted: flag('muted'),
-      joystickKeys: flag('joystickKeys'),
       scaling: SCALINGS.includes(scaling as Scaling) ? (scaling as Scaling) : defaults.scaling,
+      showBorder: flag('showBorder'),
+      keyStrip: flag('keyStrip'),
       pauseWhenHidden: flag('pauseWhenHidden'),
     },
   };

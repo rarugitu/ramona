@@ -53,6 +53,19 @@ export interface RomInfo {
   fault: RomFault | null;
 }
 
+export type VideoStandard = 'pal' | 'ntsc';
+
+/** What can be chosen about a machine (requirement ADV-1). Sizes in bytes, smallest first. */
+export interface MachineOptions {
+  chipMemory: number[];
+  defaultChipMemory: number;
+  /** The first is 0: none. */
+  slowMemory: number[];
+  defaultSlowMemory: number;
+  maxDrives: number;
+  video: VideoStandard[];
+}
+
 /** One machine preset and the Kickstarts it uses. The lists hold identifiers of table entries, best first. */
 export interface MachineInfo {
   /** `a500`, `a500plus` or `a1200`. */
@@ -71,6 +84,8 @@ export interface MachineInfo {
   amigaForeverFile: string;
   /** Whether this version of the core can start the machine at all. */
   available: boolean;
+  /** What can be chosen about it, or `null` for a machine that cannot be started. */
+  options: MachineOptions | null;
 }
 
 export interface MachineList {
@@ -200,6 +215,33 @@ export function parseKnownRoms(json: string): KnownRom[] {
   return roms.map(readKnownRom);
 }
 
+function readSizes(record: Record<string, unknown>, key: string): number[] {
+  const value = record[key];
+  if (!Array.isArray(value)) throw new CoreFormatError(`"${key}" is not a list of sizes`);
+  return value.map((size: unknown) => readSize({ [key]: size }, key));
+}
+
+/** A television standard by the name the core gives it. */
+export function readVideo(record: Record<string, unknown>, key: string): VideoStandard {
+  const value = readString(record, key);
+  if (value !== 'pal' && value !== 'ntsc') throw new CoreFormatError(`"${key}" is not a television standard`);
+  return value;
+}
+
+function readOptions(value: unknown): MachineOptions | null {
+  // A core from before there was a choice leaves the field out.
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) throw new CoreFormatError('"options" is not an object');
+  return {
+    chipMemory: readSizes(value, 'chip_memory'),
+    defaultChipMemory: readSize(value, 'default_chip_memory'),
+    slowMemory: readSizes(value, 'slow_memory'),
+    defaultSlowMemory: readSize(value, 'default_slow_memory'),
+    maxDrives: readSize(value, 'max_drives'),
+    video: readNames(value, 'video').filter((name) => name === 'pal' || name === 'ntsc'),
+  };
+}
+
 /** Reads the answer of `ramona_machines`. */
 export function parseMachines(json: string): MachineList {
   const value = parseJson(json);
@@ -220,6 +262,7 @@ export function parseMachines(json: string): MachineList {
         amigaForeverFile: readString(machine, 'amiga_forever_file'),
         // A core from before machines could be started leaves the field out.
         available: machine['available'] === true,
+        options: readOptions(machine['options']),
       };
     }),
   };

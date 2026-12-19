@@ -16,6 +16,16 @@ import {
 const CHOSEN: PlaySettings = {
   preset: 'a500',
   secondDrive: true,
+  thirdDrive: true,
+  fourthDrive: false,
+  kickstart: 'kickstart-1.2-a500-33.180',
+  chipMemory: 1024 * 1024,
+  slowMemory: 0,
+  video: 'ntsc',
+  joystickLayout: 'custom',
+  joystickCustom: { up: 'KeyQ', down: 'KeyA', left: 'KeyO', right: 'KeyP', fire: 'Space' },
+  showBorder: true,
+  keyStrip: true,
   volume: 0.25,
   muted: true,
   joystickKeys: false,
@@ -27,9 +37,19 @@ test('the defaults are the safe ones', () => {
   assert.deepEqual(DEFAULT_PLAY_SETTINGS, {
     preset: 'a500',
     secondDrive: false,
+    thirdDrive: false,
+    fourthDrive: false,
+    kickstart: null,
+    chipMemory: null,
+    slowMemory: null,
+    video: 'pal',
     volume: 0.8,
     muted: false,
     joystickKeys: true,
+    joystickLayout: 'arrows-space',
+    joystickCustom: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', fire: 'Space' },
+    showBorder: false,
+    keyStrip: false,
     scaling: 'sharp',
     pauseWhenHidden: true,
   });
@@ -61,6 +81,15 @@ test('each value is checked by itself: a bad one falls back, the others are kept
     volume: 0.8,
     scaling: 'sharp',
     secondDrive: false,
+  });
+  assert.deepEqual(read({ ...CHOSEN, video: 'secam', chipMemory: -1, slowMemory: '512', kickstart: 13, joystickLayout: 'feet', joystickCustom: { up: 'KeyQ' } }), {
+    ...CHOSEN,
+    video: 'pal',
+    chipMemory: null,
+    slowMemory: null,
+    kickstart: null,
+    joystickLayout: 'arrows-space',
+    joystickCustom: DEFAULT_PLAY_SETTINGS.joystickCustom,
   });
   assert.equal(read({ volume: 7 }).volume, 1);
   assert.equal(read({ volume: -1 }).volume, 0);

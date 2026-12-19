@@ -391,7 +391,7 @@ function handle(message: ToWorker): void {
     case 'start': {
       halt();
       setAudioPort(message.audio);
-      const result = machine.start(message.preset, new Uint8Array(message.rom), message.audioRate, message.drives);
+      const result = machine.start(message.preset, new Uint8Array(message.rom), message.audioRate, message.drives, message.choice);
       if (!result.ok) {
         facts = null;
         post({ type: 'start-failed', error: result.error, message: result.message, status: statusCopy(machine) });

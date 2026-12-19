@@ -7,7 +7,7 @@ import { startEmulatorWatch } from './emulator.ts';
 import { collectDroppedFiles } from './file-drop.ts';
 import { importGames, startLibrary } from './library.ts';
 import { log } from './log.ts';
-import { offlineState, startOffline } from './offline.ts';
+import { offlineState, startOffline, watchForUpdates } from './offline.ts';
 import { parseRoute, routeHash, VIEWS, type Route, type ViewName } from './router.ts';
 import { startSaves } from './saves.ts';
 import { importFiles, startCore, startStore } from './state.ts';
@@ -18,6 +18,7 @@ import { helpView } from './views/help.ts';
 import { libraryView } from './views/library.ts';
 import { machineView, offerDroppedDisk } from './views/machine.ts';
 import { romsView } from './views/roms.ts';
+import { updateNoticeBar } from './views/update-notice.ts';
 import { offlineMessage, storageView } from './views/storage.ts';
 
 function buildFrame(root: HTMLElement): { main: HTMLElement; links: Map<ViewName, HTMLAnchorElement> } {
@@ -56,10 +57,12 @@ function buildFrame(root: HTMLElement): { main: HTMLElement; links: Map<ViewName
         { class: 'brand' },
         h('span', { class: 'brand-name' }, texts.app.name),
         ' ',
-        h('span', { class: 'brand-version' }, texts.app.preview(APP_VERSION)),
+        // Requirement UPD-3: the version, and what is new in it.
+        h('a', { class: 'brand-version', href: routeHash('help', 'whats-new') }, texts.app.preview(APP_VERSION)),
       ),
       h('nav', { 'aria-label': texts.app.mainNavigation, class: 'app-nav' }, list),
     ),
+    updateNoticeBar(),
     main,
     h(
       'footer',
@@ -181,6 +184,7 @@ function start(): void {
   startRouter(views, links);
   startDropTarget();
   startEmulatorWatch();
+  watchForUpdates();
   document.documentElement.dataset['app'] = 'started';
 
   // These run side by side; each reports its own result on the screen.

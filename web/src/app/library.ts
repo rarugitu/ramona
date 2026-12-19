@@ -67,7 +67,9 @@ import {
 } from './library-model.ts';
 import { LibraryStore, type ChangeSummary } from './library-store.ts';
 import { log } from './log.ts';
+import { kickstartFor } from './machines.ts';
 import { changePlaySettings, playSettings } from './play-settings.ts';
+import { driveCount, machineChoice, sameSession, sessionPart } from './session-settings.ts';
 import { MAX_IMPORT_FILES, type CandidateFile } from './rom-import.ts';
 import { parseRoute, routeHash } from './router.ts';
 import { prepareSound } from './sound.ts';
@@ -793,7 +795,7 @@ export async function playGame(id: string): Promise<PlayOutcome> {
     if (slot.name !== null) ejectDisk(drive);
   });
   playingGame.set(id);
-  changePlaySettings({ preset: game.machine, secondDrive: game.settings.secondDrive, joystickKeys: game.settings.joystickKeys });
+  changePlaySettings({ ...sessionPart(game.settings), preset: game.machine });
   if (parseRoute(window.location.hash).view !== 'machine') window.location.hash = routeHash('machine');
 
   const [first, second] = game.disks;
@@ -801,9 +803,10 @@ export async function playGame(id: string): Promise<PlayOutcome> {
   if (second !== undefined && game.settings.secondDrive && game.settings.spreadDisks) await insertGameDisk(1, second.id);
 
   const status = machineStatuses().find((candidate) => candidate.machine.id === game.machine);
-  const sha1 = status?.using == null || !status.machine.available ? null : storedRomSha1(status.using.id);
-  if (sha1 === null) return 'not-ready';
-  await startMachine(game.machine, sha1, game.settings.secondDrive ? 2 : 1);
+  const rom = status === undefined || !status.machine.available ? null : kickstartFor(status, game.settings.kickstart);
+  const sha1 = rom === null ? null : storedRomSha1(rom.id);
+  if (status === undefined || sha1 === null) return 'not-ready';
+  await startMachine(game.machine, sha1, driveCount(game.settings), machineChoice(game.settings, status.machine.options));
   return machineState.get().phase === 'off' ? 'not-ready' : 'started';
 }
 
@@ -813,9 +816,7 @@ playSettings.watch((settings) => {
   const game = gameById(playingGame.get());
   if (game === null) return;
   if (settings.preset !== game.machine) void setGameMachine(game.id, settings.preset);
-  if (settings.secondDrive !== game.settings.secondDrive || settings.joystickKeys !== game.settings.joystickKeys) {
-    void setGameSettings(game.id, { secondDrive: settings.secondDrive, joystickKeys: settings.joystickKeys });
-  }
+  if (!sameSession(settings, game.settings)) void setGameSettings(game.id, sessionPart(settings));
 });
 
 let lastPhase = machineState.get().phase;

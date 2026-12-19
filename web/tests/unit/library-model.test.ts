@@ -16,6 +16,7 @@ import {
   nextDiskOf,
   parseDiskName,
   planImport,
+  readGameSettings,
   searchGames,
   sortGames,
   splitDisk,
@@ -25,6 +26,7 @@ import {
   type PlanServices,
   type StoredGame,
 } from '../../src/app/library-model.ts';
+import { DEFAULT_SESSION_SETTINGS } from '../../src/app/session-settings.ts';
 
 function found(file: string, sha256: string, inner: string | null = null, volume: string | null = null): FoundDisk {
   return { file, inner, sha256, volume };
@@ -189,7 +191,7 @@ test('an import adds new games, and stores nothing that is there already', () =>
     title: 'Moon Rally',
     groupKey: 'moonrally',
     machine: 'a500',
-    settings: { secondDrive: false, joystickKeys: true, spreadDisks: true },
+    settings: { ...DEFAULT_SESSION_SETTINGS, spreadDisks: true },
     disks: [
       { id: 'id-2', sha256: 'a', name: 'Moon Rally (Disk 1 of 2).adf', number: 1, writeProtected: false },
       { id: 'id-3', sha256: 'b', name: 'Moon Rally (Disk 2 of 2).adf', number: 2, writeProtected: false },
@@ -357,4 +359,14 @@ test('the next disk of a game goes round, and passes over disks in other drives'
   assert.equal(nextDiskOf(set, 'd1', ['d2', 'd3']), null);
   assert.equal(nextDiskOf(game('g', 'Single', [disk('d1', 'a', '1.adf')]), 'd1'), null);
   assert.equal(nextDiskOf(game('g', 'Empty', []), null), null);
+});
+
+test('a game that an earlier version stored gets the settings that came later', () => {
+  assert.deepEqual(readGameSettings({ secondDrive: true, joystickKeys: false, spreadDisks: false }), {
+    ...DEFAULT_SESSION_SETTINGS,
+    secondDrive: true,
+    joystickKeys: false,
+    spreadDisks: false,
+  });
+  assert.deepEqual(readGameSettings({}), DEFAULT_GAME_SETTINGS);
 });

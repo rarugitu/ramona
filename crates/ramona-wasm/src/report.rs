@@ -72,7 +72,15 @@
 //!       "substitutes": [],
 //!       "optional": ["kick-1.2-33.180-a500"],
 //!       "amiga_forever_file": "amiga-os-130.rom",
-//!       "available": true
+//!       "available": true,
+//!       "options": {
+//!         "chip_memory": [262144, 524288],
+//!         "slow_memory": [0, 262144, 524288],
+//!         "default_chip_memory": 524288,
+//!         "default_slow_memory": 524288,
+//!         "max_drives": 4,
+//!         "video": ["pal", "ntsc"]
+//!       }
 //!     }
 //!   ]
 //! }
@@ -84,6 +92,8 @@
 //! the file to look for, in `amiga_forever_folder`, while the machine is not
 //! ready (requirement ROM-5). `available` says whether this version of the
 //! core can start the machine at all ([`crate::session::preset_config`]).
+//! `options` says what can be chosen about it ([`PresetOptions`]; sizes in
+//! bytes), and is `null` for a machine that cannot be started.
 //!
 //! # How this module is put together
 //!
@@ -96,6 +106,7 @@
 use ramona_rom::{KnownRom, Machine, RomFault, RomInfo, RomKind};
 
 use crate::json::JsonWriter;
+use crate::session::{PresetOptions, video_name};
 
 /// What a file turned out to be, in the terms of the JSON document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +169,8 @@ pub struct MachineDescription<'a> {
     pub amiga_forever_file: &'a str,
     /// Whether this version of the core can start the machine.
     pub available: bool,
+    /// What can be chosen about the machine, if it can be started.
+    pub options: Option<PresetOptions>,
 }
 
 /// One entry of the table of known Kickstart images.
@@ -202,6 +215,7 @@ pub fn describe_machine(machine: Machine) -> MachineDescription<'static> {
     let id = machine_name(machine);
     MachineDescription {
         available: crate::session::preset_config(&id).is_some(),
+        options: crate::session::preset_options(&id),
         id,
         name: machine.name(),
         kickstart: roms.kickstart,
@@ -366,10 +380,45 @@ pub fn machine_list_json(folder: &str, machines: &[MachineDescription<'_>]) -> S
             .string(machine.amiga_forever_file)
             .key("available")
             .boolean(machine.available)
-            .end_object();
+            .key("options");
+        match &machine.options {
+            Some(options) => write_options(&mut writer, options),
+            None => {
+                writer.null();
+            }
+        }
+        writer.end_object();
     }
     writer.end_array().end_object();
     writer.finish()
+}
+
+/// Writes what can be chosen about a machine as an object.
+fn write_options(writer: &mut JsonWriter, options: &PresetOptions) {
+    writer.begin_object();
+    for (key, sizes) in [
+        ("chip_memory", &options.chip_memory),
+        ("slow_memory", &options.slow_memory),
+    ] {
+        writer.key(key).begin_array();
+        for &bytes in sizes {
+            writer.number(size_as_u64(bytes));
+        }
+        writer.end_array();
+    }
+    writer
+        .key("default_chip_memory")
+        .number(size_as_u64(options.default_chip_memory))
+        .key("default_slow_memory")
+        .number(size_as_u64(options.default_slow_memory))
+        .key("max_drives")
+        .number(size_as_u64(options.max_drives))
+        .key("video")
+        .begin_array();
+    for &video in &options.video {
+        writer.string(video_name(video));
+    }
+    writer.end_array().end_object();
 }
 
 /// The JSON document for a table of known Kickstart images.
@@ -430,6 +479,8 @@ pub fn crc32_hex(crc32: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    use ramona_core::agnus::VideoStandard;
+
     use super::*;
 
     const SHA1: [u8; 20] = [
@@ -578,6 +629,14 @@ mod tests {
             optional: &["rom-c"],
             amiga_forever_file: "test.rom",
             available: true,
+            options: Some(PresetOptions {
+                chip_memory: vec![1024, 2048],
+                default_chip_memory: 2048,
+                slow_memory: vec![0, 512],
+                default_slow_memory: 0,
+                video: vec![VideoStandard::Pal, VideoStandard::Ntsc],
+                max_drives: 3,
+            }),
         };
         assert_eq!(
             machine_list_json("Some/Folder", &[machine]),
@@ -585,7 +644,9 @@ mod tests {
                 r#"{"amiga_forever_folder":"Some/Folder","machines":[{"id":"test","#,
                 r#""name":"Test machine","kickstart":"1.0","preferred":["rom-a","rom-b"],"#,
                 r#""substitutes":[],"optional":["rom-c"],"amiga_forever_file":"test.rom","#,
-                r#""available":true}]}"#
+                r#""available":true,"options":{"chip_memory":[1024,2048],"slow_memory":[0,512],"#,
+                r#""default_chip_memory":2048,"default_slow_memory":0,"max_drives":3,"#,
+                r#""video":["pal","ntsc"]}}]}"#
             )
         );
         assert_eq!(

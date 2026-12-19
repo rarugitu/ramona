@@ -73,9 +73,12 @@ export class Observable<T> {
     for (const watcher of this.#watchers) watcher(value);
   }
 
-  /** Calls `watcher` now and after every change. */
-  watch(watcher: (value: T) => void): void {
+  /** Calls `watcher` now and after every change. The answer ends that. */
+  watch(watcher: (value: T) => void): () => void {
     this.#watchers.add(watcher);
     watcher(this.#value);
+    return () => {
+      this.#watchers.delete(watcher);
+    };
   }
 }

@@ -118,8 +118,11 @@ test('the views are reached with the keyboard alone', async ({ page, browserName
   await expect(page).toHaveURL(/\/app\/$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
 
-  // From the top again: the navigation follows the skip link, in order.
+  // From the top again: the version, which leads to what is new in it, and
+  // the navigation follow the skip link, in order.
   await skip.focus();
+  await page.keyboard.press(next);
+  await expect(page.locator('a.brand-version')).toBeFocused();
   for (const view of VIEWS) {
     await page.keyboard.press(next);
     const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: view.link });

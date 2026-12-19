@@ -27,6 +27,7 @@ import {
   type InsertReport,
   type StartResult,
 } from './machine-json.ts';
+import type { VideoStandard } from './rom-json.ts';
 import { parseRestore, parseSave, type RestoreAnswer, type SaveAnswer } from './state-json.ts';
 
 interface MachineExports extends CoreExports {
@@ -37,6 +38,9 @@ interface MachineExports extends CoreExports {
     romLen: number,
     audioRate: number,
     drives: number,
+    chipMemory: number,
+    slowMemory: number,
+    video: number,
   ): bigint;
   ramona_machine_stop(): void;
   ramona_machine_run_frame(): number;
@@ -90,6 +94,16 @@ interface MachineExports extends CoreExports {
   ): number;
   ramona_state_load(statePtr: number, stateLen: number, romPtr: number, romLen: number, audioRate: number): bigint;
 }
+
+/** What was chosen about a machine, sizes in bytes; `null` leaves it to the preset. */
+export interface StartChoice {
+  chipMemory: number | null;
+  slowMemory: number | null;
+  video: VideoStandard | null;
+}
+
+/** The number that leaves a choice to the preset (`session::PRESET_DEFAULT` in the core). */
+const PRESET_DEFAULT = 0xffff_ffff;
 
 /** The original image of a disk that a saved state names, for a load. */
 export interface OfferedDisk {
@@ -200,10 +214,11 @@ export class MachineCore {
   }
 
   /**
-   * Builds the machine of a preset on a ROM image and turns it on. A machine
-   * that is on is turned off first; disks stay in their drives.
+   * Builds the machine of a preset on a ROM image and turns it on, with the
+   * memory and the television standard chosen. A machine that is on is
+   * turned off first; disks stay in their drives.
    */
-  start(preset: string, rom: Uint8Array, audioRate: number, drives: number): StartResult {
+  start(preset: string, rom: Uint8Array, audioRate: number, drives: number, choice: Partial<StartChoice> = {}): StartResult {
     return this.#run((exports) => {
       const name = this.#lend(exports, new TextEncoder().encode(preset));
       let image: Lent;
@@ -213,7 +228,7 @@ export class MachineCore {
         exports.ramona_free(name.ptr, name.len);
         throw error;
       }
-      const packed = exports.ramona_machine_start(name.ptr, name.len, image.ptr, image.len, audioRate, drives);
+      const packed = exports.ramona_machine_start(name.ptr, name.len, image.ptr, image.len, audioRate, drives, choice.chipMemory ?? PRESET_DEFAULT, choice.slowMemory ?? PRESET_DEFAULT, choice.video == null ? PRESET_DEFAULT : choice.video === 'ntsc' ? 1 : 0);
       exports.ramona_free(name.ptr, name.len);
       exports.ramona_free(image.ptr, image.len);
       return parseStart(takeText(exports, packed));

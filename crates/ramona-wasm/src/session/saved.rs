@@ -53,9 +53,7 @@
 //! a disk without an image.
 
 use ramona_core::floppy::{Disk, TrackContent};
-use ramona_core::machine::{
-    FRAME_HEIGHT, FRAME_WIDTH, Machine, MachineConfig, MachineError, Model,
-};
+use ramona_core::machine::{Machine, MachineConfig, MachineError, Model};
 use ramona_core::state::{self, ImageId, StateDisk, StateError, StateInfo};
 use ramona_disk::adf::{ADF_SIZE, TRACK_SIZE};
 use std::collections::BTreeSet;
@@ -306,14 +304,7 @@ impl Session {
 
         let machine = self.machine.as_ref().ok_or(RestoreError::NoMachine)?;
         Ok(Restored {
-            facts: MachineFacts {
-                preset: self.preset.clone(),
-                frame_width: FRAME_WIDTH,
-                frame_height: FRAME_HEIGHT,
-                audio_rate: machine.audio_rate(),
-                drives: machine.drives(),
-                clock_hz: machine.clock_hz(),
-            },
+            facts: MachineFacts::of(&self.preset, machine),
             built,
             disks,
         })
@@ -391,10 +382,7 @@ fn info_members(writer: &mut JsonWriter, info: &StateInfo) {
         .key("model")
         .string(preset_of(config.model))
         .key("video")
-        .string(match config.video {
-            ramona_core::agnus::VideoStandard::Pal => "pal",
-            ramona_core::agnus::VideoStandard::Ntsc => "ntsc",
-        })
+        .string(super::video_name(config.video))
         .key("chip_memory")
         .number(size(config.chip_memory))
         .key("slow_memory")
@@ -582,7 +570,8 @@ pub fn save_json(info: Option<&StateInfo>, bytes: usize) -> String {
 ///
 /// ```json
 /// {"ok":true,"built":false,"preset":"a500","frame_width":736,"frame_height":284,
-///  "audio_rate":48000,"drives":1,"clock_hz":7093790,
+///  "audio_rate":48000,"drives":1,"clock_hz":7093790,"video":"pal",
+///  "chip_memory":524288,"slow_memory":524288,
 ///  "disks":[{"name":"Game.adf","changed_tracks":2,"write_protected":false},null,null,null]}
 /// {"ok":false,"error":"missing-disk","message":"…","drive":0,
 ///  "needed":{"crc32":"0badf00d","len":901120},"given":null,
@@ -604,26 +593,13 @@ pub fn restore_json(result: &Result<Restored, RestoreError>) -> String {
     writer.begin_object();
     match result {
         Ok(restored) => {
-            let facts = &restored.facts;
             writer
                 .key("ok")
                 .boolean(true)
                 .key("built")
-                .boolean(restored.built)
-                .key("preset")
-                .string(&facts.preset)
-                .key("frame_width")
-                .number(size(facts.frame_width))
-                .key("frame_height")
-                .number(size(facts.frame_height))
-                .key("audio_rate")
-                .number(u64::from(facts.audio_rate))
-                .key("drives")
-                .number(size(facts.drives))
-                .key("clock_hz")
-                .number(u64::from(facts.clock_hz))
-                .key("disks")
-                .begin_array();
+                .boolean(restored.built);
+            restored.facts.write_members(&mut writer);
+            writer.key("disks").begin_array();
             for disk in &restored.disks {
                 match disk {
                     None => {

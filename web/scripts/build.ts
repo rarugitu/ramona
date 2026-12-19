@@ -199,12 +199,74 @@ async function buildSavesFormat(): Promise<HelpPage> {
   return { title: titleLine[1] as string, html: app.html };
 }
 
-/** Hands the converted documents to the app's bundle as the modules `virtual:rom-guide` and `virtual:saves-format`. */
-function guidePlugin(guide: Guide, savesFormat: HelpPage): esbuild.Plugin {
+/** A section of a help page, for the list of contents: its title and the anchor of its route. */
+type HelpSections = { title: string; anchor: string }[];
+
+/** The pages of `web/docs/` that the app shows in Help, besides the description of the file of saves. */
+interface HelpPages {
+  /** `help.md`: getting started, importing, controls, troubleshooting, legal notes (requirement DOC-3). */
+  help: HelpPage & { sections: HelpSections };
+  /** `changelog.md`: what changed in each version (requirement UPD-3). */
+  changelog: HelpPage;
+  /** `notices.md`, and the texts of the licences it names (requirement DOC-1). */
+  notices: HelpPage & { licences: { name: string; text: string }[] };
+}
+
+/** Ids of Help that the app itself gives out, as `guide-<id>`: no document may have a section of that name. */
+const HELP_ANCHORS = ['rom-guide', 'saves-format', 'keyboard', 'whats-new', 'about', 'notices'];
+
+/**
+ * Converts one of the documents. `#x` leads to the route `#/help/x`, which
+ * must exist in `known`, and `view:x` to the view x.
+ */
+async function buildHelpPage(file: string, prefix: string, known: readonly string[]): Promise<HelpPage & { sections: HelpSections }> {
+  const source = (await fs.readFile(path.join(webDir, 'docs', file), 'utf8')).replace(/\r\n?/g, '\n');
+  const titleLine = /^# (.+)\n/.exec(source);
+  if (titleLine === null) fail(`web/docs/${file} does not start with a title.`);
+  const page = renderMarkdown(source.slice(titleLine[0].length), {
+    headingOffset: 1,
+    idPrefix: `guide-${prefix}`,
+    resolveLink: (href) => {
+      const view = /^view:(library|machine|roms|storage|help)$/.exec(href)?.[1];
+      if (view !== undefined) return { href: `#/${view}`, external: false };
+      if (href.startsWith('#')) {
+        if (!known.includes(href.slice(1))) fail(`web/docs/${file} links to ${href}, which Help does not have.`);
+        return { href: `#/help/${href.slice(1)}`, external: false };
+      }
+      return { href, external: true };
+    },
+  });
+  const sections = page.headings.filter((heading) => heading.level === 2).map((heading) => ({ title: heading.text, anchor: `${prefix}${heading.slug}` }));
+  return { title: titleLine[1] as string, html: page.html, sections };
+}
+
+async function buildHelpPages(version: string, guide: Guide): Promise<HelpPages> {
+  step('Converting the help pages of web/docs');
+  const known = [...HELP_ANCHORS, ...guide.sections.map((section) => section.anchor)];
+  const [help, changelog, notices] = await Promise.all([
+    buildHelpPage('help.md', 'start-', known),
+    buildHelpPage('changelog.md', 'new-', known),
+    buildHelpPage('notices.md', 'notice-', known),
+  ]);
+  // Requirement UPD-3: the version that is built must be described.
+  if (!changelog.sections.some((section) => section.title === `Version ${version}`)) fail(`web/docs/changelog.md has no section "Version ${version}".`);
+  const licence = async (name: string, file: string): Promise<{ name: string; text: string }> => ({ name, text: (await fs.readFile(file, 'utf8')).trimEnd() });
+  const licences = await Promise.all([
+    licence('MIT License: Ramona', path.join(repoDir, 'LICENSE')),
+    licence('Apache License, Version 2.0', path.join(webDir, 'docs', 'licences', 'apache-2.0.txt')),
+    licence('MIT License', path.join(webDir, 'docs', 'licences', 'mit.txt')),
+    licence('LLVM exception to the Apache License', path.join(webDir, 'docs', 'licences', 'llvm-exception.txt')),
+    licence('Unicode License V3', path.join(webDir, 'docs', 'licences', 'unicode-3.0.txt')),
+  ]);
+  return { help, changelog, notices: { ...notices, licences } };
+}
+
+/** Hands the converted documents to the app's bundle as the modules `virtual:rom-guide`, `virtual:saves-format` and `virtual:help-pages`. */
+function guidePlugin(guide: Guide, savesFormat: HelpPage, pages: HelpPages): esbuild.Plugin {
   return {
     name: 'ramona-help-pages',
     setup(build) {
-      build.onResolve({ filter: /^virtual:(rom-guide|saves-format)$/ }, (args) => ({ path: args.path.slice('virtual:'.length), namespace: 'ramona-virtual' }));
+      build.onResolve({ filter: /^virtual:(rom-guide|saves-format|help-pages)$/ }, (args) => ({ path: args.path.slice('virtual:'.length), namespace: 'ramona-virtual' }));
       build.onLoad({ filter: /^rom-guide$/, namespace: 'ramona-virtual' }, () => ({
         loader: 'js',
         contents: [
@@ -216,6 +278,12 @@ function guidePlugin(guide: Guide, savesFormat: HelpPage): esbuild.Plugin {
       build.onLoad({ filter: /^saves-format$/, namespace: 'ramona-virtual' }, () => ({
         loader: 'js',
         contents: [`export const title = ${JSON.stringify(savesFormat.title)};`, `export const html = ${JSON.stringify(savesFormat.html)};`].join('\n'),
+      }));
+      build.onLoad({ filter: /^help-pages$/, namespace: 'ramona-virtual' }, () => ({
+        loader: 'js',
+        contents: Object.entries(pages)
+          .map(([name, page]) => `export const ${name} = ${JSON.stringify(page)};`)
+          .join('\n'),
       }));
     },
   };
@@ -276,7 +344,7 @@ function hashedName(stem: string, extension: string, content: Uint8Array): strin
 
 type Files = Map<string, Uint8Array>;
 
-async function buildApp(version: string, core: Uint8Array, guide: Guide, savesFormat: HelpPage, icon: Uint8Array): Promise<Files> {
+async function buildApp(version: string, core: Uint8Array, guide: Guide, savesFormat: HelpPage, pages: HelpPages, icon: Uint8Array): Promise<Files> {
   step('Building the app');
   // Files are named after their content. `index.html` names the script and
   // the style sheet, and the script names the core, the emulation worker
@@ -298,7 +366,7 @@ async function buildApp(version: string, core: Uint8Array, guide: Guide, savesFo
       __WORKER_FILE__: JSON.stringify(workerFile),
       __WORKLET_FILE__: JSON.stringify(workletFile),
     },
-    plugins: [guidePlugin(guide, savesFormat)],
+    plugins: [guidePlugin(guide, savesFormat, pages)],
   });
   const scriptFile = hashedName('app', 'js', script);
   const css = await minifyCss('app/app.css');
@@ -398,9 +466,10 @@ const version = await readVersion();
 const core = await buildCore();
 const guide = await buildGuide();
 const savesFormat = await buildSavesFormat();
+const helpPages = await buildHelpPages(version, guide);
 const icon = await fs.readFile(path.join(srcDir, 'site', 'icon.svg'));
 
-const app = await buildApp(version, core, guide, savesFormat, icon);
+const app = await buildApp(version, core, guide, savesFormat, helpPages, icon);
 const storageTest = await buildStorageTest(icon);
 const site = await buildSite(version, guide, icon);
 

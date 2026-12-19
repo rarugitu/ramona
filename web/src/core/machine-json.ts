@@ -2,7 +2,7 @@
 // start, of a disk that was offered and of an export, the table of keys, and
 // the status block. The other side is `crates/ramona-wasm/src/session.rs`.
 
-import { CoreFormatError, isRecord, parseJson, readNames, readSize, readString } from './rom-json.ts';
+import { CoreFormatError, isRecord, parseJson, readNames, readSize, readString, readVideo, type VideoStandard } from './rom-json.ts';
 
 /** What the shell needs to know about a machine that has started. */
 export interface MachineFacts {
@@ -16,6 +16,26 @@ export interface MachineFacts {
   drives: number;
   /** Clock periods of the processor per second. */
   clockHz: number;
+  video: VideoStandard;
+  /** Bytes of chip memory. */
+  chipMemory: number;
+  /** Bytes of slow memory. */
+  slowMemory: number;
+}
+
+/** Reads the facts of a machine out of the answer to a start or to a load. */
+export function readFacts(value: Record<string, unknown>): MachineFacts {
+  return {
+    preset: readString(value, 'preset'),
+    frameWidth: readSize(value, 'frame_width'),
+    frameHeight: readSize(value, 'frame_height'),
+    audioRate: readSize(value, 'audio_rate'),
+    drives: readSize(value, 'drives'),
+    clockHz: readSize(value, 'clock_hz'),
+    video: readVideo(value, 'video'),
+    chipMemory: readSize(value, 'chip_memory'),
+    slowMemory: readSize(value, 'slow_memory'),
+  };
 }
 
 /** Why a machine did not start, in the core's words. */
@@ -34,17 +54,7 @@ export function parseStart(json: string): StartResult {
   if (value['ok'] !== true) {
     return { ok: false, error: readString(value, 'error'), message: readString(value, 'message') };
   }
-  return {
-    ok: true,
-    facts: {
-      preset: readString(value, 'preset'),
-      frameWidth: readSize(value, 'frame_width'),
-      frameHeight: readSize(value, 'frame_height'),
-      audioRate: readSize(value, 'audio_rate'),
-      drives: readSize(value, 'drives'),
-      clockHz: readSize(value, 'clock_hz'),
-    },
-  };
+  return { ok: true, facts: readFacts(value) };
 }
 
 /** Something that was left out when a disk file was read, with the core's reason in one sentence. */

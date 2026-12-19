@@ -56,6 +56,7 @@
 
 import { STATUS_LEN } from '../core/machine-json.ts';
 import type { ExportReport, InsertReport, MachineFacts } from '../core/machine-json.ts';
+import type { StartChoice } from '../core/machine-core.ts';
 import type { StateFailure, StateInfo } from '../core/state-json.ts';
 import type { SpeedSample } from './pacing.ts';
 
@@ -129,6 +130,8 @@ export type ToWorker =
       rom: ArrayBuffer;
       audioRate: number;
       drives: number;
+      /** Memory and television standard, as far as they are chosen. */
+      choice: StartChoice;
       /** Where the sound goes, or `null` to make none. */
       audio: MessagePort | null;
     }

@@ -14,7 +14,7 @@
 //! | `ramona_version() -> packed` | The version of the core, as UTF-8 text. |
 //! | `ramona_identify_rom(ptr, len) -> packed` | Examines the `len` bytes at `ptr`; a JSON document. |
 //! | `ramona_known_roms() -> packed` | The built-in table of Kickstart images; a JSON document. |
-//! | `ramona_machines() -> packed` | The machine presets and the Kickstarts they use; a JSON document. |
+//! | `ramona_machines() -> packed` | The machine presets, the Kickstarts they use and what can be chosen about them; a JSON document. |
 //! | `ramona_key_map() -> packed` | The Amiga keys and the host keys that act as them; a JSON document. |
 //! | `ramona_last_panic() -> packed` | The message of the panic that stopped this instance, or empty. |
 //!
@@ -31,7 +31,7 @@
 //!
 //! | Export | Meaning |
 //! |---|---|
-//! | `ramona_machine_start(preset_ptr, preset_len, rom_ptr, rom_len, audio_rate, drives) -> packed` | Builds the machine of a preset (`a500`) on a ROM image and turns it on; a JSON document with its facts or the error. |
+//! | `ramona_machine_start(preset_ptr, preset_len, rom_ptr, rom_len, audio_rate, drives, chip_memory, slow_memory, video) -> packed` | Builds the machine of a preset (`a500`) on a ROM image, with the memory (in bytes) and the television standard (0 PAL, 1 NTSC) asked for, each the preset's own if the number is the largest there is, and turns it on; a JSON document with its facts or the error. |
 //! | `ramona_machine_stop()` | Turns the machine off. Disks stay in their drives. |
 //! | `ramona_machine_run_frame() -> i32` | Runs to the start of the next field: 1 a field ended, 0 none did, -1 the machine is off. |
 //! | `ramona_machine_frame() -> lent` | The last completed field: 736 by 284 pixels of four bytes, red, green, blue, alpha. |

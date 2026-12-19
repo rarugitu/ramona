@@ -26,8 +26,10 @@ import {
   togglePause,
   type DriveSlot,
 } from '../emulator.ts';
-import { attachInput, capture } from '../input.ts';
+import { attachInput, capture, isMachineKey, sendMachineKey } from '../input.ts';
 import type { Shortcut } from '../input-map.ts';
+import { driveCount, machineChoice } from '../session-settings.ts';
+import { quitToLibrary } from '../session.ts';
 import {
   changeSets,
   diskAsFile,
@@ -45,7 +47,7 @@ import {
 } from '../library.ts';
 import { compareNames, diskPlace } from '../library-model.ts';
 import type { MachineStatus as RomStatus } from '../machines.ts';
-import { changePlaySettings, playSettings, SCALINGS, type Scaling } from '../play-settings.ts';
+import { changePlaySettings, playSettings, type Scaling } from '../play-settings.ts';
 import { fullScreenSupported, isFullScreen, Screen, toggleFullScreen } from '../screen.ts';
 import { setSoundVolume, soundReport, soundState } from '../sound.ts';
 import { continueGame, quickLoad, quickSave, stateRecords, undoLoad } from '../saves.ts';
@@ -53,6 +55,9 @@ import { singleState } from '../saves-model.ts';
 import { coreState, storedRomSha1 } from '../state.ts';
 import { texts } from '../texts.ts';
 import { checkbox, currentStatuses, download, missingHint, section, statusLine, viewFrame, viewLink, watchMachines, type View } from './common.ts';
+import { keyStripView } from './key-strip-view.ts';
+import { overlayView } from './overlay.ts';
+import { machineFields, playControls, startRom } from './play-fields.ts';
 import { quickControls, savesPanel } from './saves-panel.ts';
 
 const t = texts.machine;
@@ -69,9 +74,10 @@ function chosenStatus(): RomStatus | null {
 
 function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   const hintId = uniqueId('machine-hint');
-  const canvas = h('canvas', { class: 'screen-picture', width: '736', height: '568' });
+  const canvas = h('canvas', { class: 'screen-picture', width: '640', height: '512' });
   const note = h('p', { class: 'screen-note' });
   const saves = quickControls();
+  let screen: Screen | null = null;
   const screenElement = h(
     'div',
     { class: 'screen', tabindex: '0', role: 'application', 'aria-label': t.screenLabel, 'aria-describedby': hintId },
@@ -79,12 +85,15 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     note,
     saves.toast,
   );
-  const frame = h('div', { class: 'screen-frame' }, screenElement);
+  // The frame is what fills the display in full screen: the stage with the
+  // picture and the overlay over it, and the on-screen keys below.
+  const stage = h('div', { class: 'screen-stage' }, screenElement);
+  const frame = h('div', { class: 'screen-frame' }, stage);
 
-  let screen: Screen | null = null;
+  const strip = keyStripView(() => screen?.fit());
   let screenProblem: string | null = null;
   try {
-    screen = new Screen(canvas, frame, recycleFrame);
+    screen = new Screen(canvas, frame, recycleFrame, () => strip.offsetHeight);
   } catch (error) {
     screenProblem = error instanceof Error ? error.message : String(error);
   }
@@ -95,27 +104,27 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   // apply, so that the focus never sits on something that vanished.
   const start = button(t.start, () => {
     const status = chosenStatus();
-    if (status === null || status.using === null) return;
+    const settings = playSettings.get();
+    const rom = startRom(status, settings);
+    if (status === null || rom === null) return;
     // The ROM is found by the checksum it is stored under.
-    const sha1 = storedRomSha1(status.using.id);
+    const sha1 = storedRomSha1(rom.id);
     if (sha1 === null) return;
-    void startMachine(status.machine.id, sha1, playSettings.get().secondDrive ? 2 : 1);
+    void startMachine(status.machine.id, sha1, driveCount(settings), machineChoice(settings, status.machine.options));
     screenElement.focus();
   });
   const pause = button(t.pause, () => togglePause(), { class: 'secondary' });
   const reset = button(t.reset, () => resetMachine(), { class: 'secondary' });
   const powerCycle = button(t.powerCycle, () => powerCycleMachine(), { class: 'secondary' });
   const powerOff = button(t.powerOff, () => powerOffMachine(), { class: 'secondary' });
-  const fullScreen = button(
-    t.fullScreen,
-    () => {
-      toggleFullScreen(frame);
-      // In full screen only the picture is there: the keyboard goes with it,
-      // and Control+Alt+F or Esc lead back.
-      screenElement.focus();
-    },
-    { class: 'secondary' },
-  );
+  const quit = button(t.quit, () => void quitToLibrary(), { class: 'secondary' });
+  const switchFullScreen = (): void => {
+    toggleFullScreen(frame);
+    // In full screen only the picture and its overlay are there: the
+    // keyboard goes with the picture, and Control+Alt+F or Esc lead back.
+    screenElement.focus();
+  };
+  const fullScreen = button(t.fullScreen, switchFullScreen, { class: 'secondary' });
   fullScreen.hidden = !fullScreenSupported(frame);
   const controls = h(
     'div',
@@ -125,6 +134,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     reset,
     powerCycle,
     powerOff,
+    quit,
     fullScreen,
   );
 
@@ -204,15 +214,16 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     const core = coreState.get();
     const status = chosenStatus();
     const on = state.phase === 'running' || state.phase === 'paused';
-    const ready = status !== null && status.using !== null && status.machine.available;
+    const rom = startRom(status, playSettings.get());
 
-    start.disabled = state.phase !== 'off' || !ready;
+    start.disabled = state.phase !== 'off' || rom === null;
     start.textContent = state.phase === 'starting' ? t.starting : t.start;
     pause.disabled = !on;
     pause.textContent = state.phase === 'paused' ? t.resume : t.pause;
     reset.disabled = !on;
     powerCycle.disabled = !on;
     powerOff.disabled = !on;
+    quit.disabled = !on;
 
     statusRow.dataset['phase'] = state.phase;
     screenElement.dataset['phase'] = state.phase;
@@ -225,7 +236,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     // Why there is nothing to start, if so (requirement ROM-5).
     if (core.status === 'loading') setChildren(needs, h('p', {}, t.coreLoading));
     else if (core.status === 'failed') setChildren(needs, h('p', {}, t.coreMissing));
-    else if (status !== null && status.using === null && status.machine.available && state.phase === 'off') {
+    else if (status !== null && rom === null && status.machine.available && state.phase === 'off') {
       setChildren(
         needs,
         h('p', {}, t.needsRom(status.machine.name, texts.machines.kickstart(status.machine.kickstart))),
@@ -276,8 +287,8 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   machineState.watch((state) => {
     noteOwner();
     // A machine that starts says how large its picture is.
-    const next = state.facts === null ? '' : `${state.facts.frameWidth}x${state.facts.frameHeight}`;
-    if (state.facts !== null && next !== size) picture?.setFrameSize(state.facts.frameWidth, state.facts.frameHeight);
+    const next = state.facts === null ? '' : `${state.facts.frameWidth}x${state.facts.frameHeight} ${state.facts.video}`;
+    if (state.facts !== null && next !== size) picture?.setFrameSize(state.facts.frameWidth, state.facts.frameHeight, state.facts.video);
     if (state.phase === 'off' && size !== '') picture?.clear();
     size = state.phase === 'off' ? '' : next;
     refresh();
@@ -289,14 +300,16 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   soundReport.watch(refreshSound);
 
   let lastScaling: Scaling | null = null;
-  let lastPreset = '';
+  let lastStart = '';
   playSettings.watch((settings) => {
     if (settings.scaling !== lastScaling) picture?.setScaling(settings.scaling);
     lastScaling = settings.scaling;
+    picture?.setBorder(settings.showBorder);
     setSoundVolume(settings.volume, settings.muted);
     refreshSound();
-    if (settings.preset !== lastPreset) refresh();
-    lastPreset = settings.preset;
+    const start = `${settings.preset} ${settings.kickstart ?? ''}`;
+    if (start !== lastStart) refresh();
+    lastStart = start;
   });
 
   const onFullScreenChange = (): void => {
@@ -304,15 +317,25 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     fullScreen.textContent = full ? t.leaveFullScreen : t.fullScreen;
     frame.dataset['full'] = String(full);
     picture?.fit();
+    overlay.onFullScreenChange();
   };
-  document.addEventListener('fullscreenchange', onFullScreenChange);
-  document.addEventListener('webkitfullscreenchange', onFullScreenChange);
-
   const onShortcut = (action: Shortcut): void => {
+    if (isMachineKey(action)) {
+      sendMachineKey(action);
+      return;
+    }
     switch (action) {
       case 'release':
-        // The focus goes to the control a keyboard user most likely wants next.
-        (pause.disabled ? start : pause).focus();
+        // The focus goes to the control a keyboard user most likely wants
+        // next. In full screen that is in the overlay.
+        if (isFullScreen(frame) && !pause.disabled) overlay.toggleFocus();
+        else (pause.disabled ? start : pause).focus();
+        break;
+      case 'overlay':
+        overlay.toggleFocus();
+        break;
+      case 'key-strip':
+        changePlaySettings({ keyStrip: !playSettings.get().keyStrip });
         break;
       case 'pause':
         if (machineState.get().phase === 'running') pauseMachine();
@@ -346,6 +369,12 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     }
   };
   attachInput({ screen: screenElement, canvas, onShortcut });
+  const overlay = overlayView({ frame, stage, screen: screenElement, toggleFullScreen: switchFullScreen, onShortcut });
+  stage.append(overlay.element);
+  frame.append(strip);
+
+  document.addEventListener('fullscreenchange', onFullScreenChange);
+  document.addEventListener('webkitfullscreenchange', onFullScreenChange);
 
   let hadKeyboard = false;
   capture.watch((state) => {
@@ -370,7 +399,9 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     captured,
     swapNote,
     h('p', { class: 'hint', id: hintId }, t.keyboardHint),
+    h('p', { class: 'hint' }, t.overlayHint),
     h('p', { class: 'hint' }, t.shortcutsHint),
+    h('p', {}, viewLink('help', t.keyboardMapLink, 'keyboard', 'plain')),
   );
   panel.classList.add('machine-screen');
   return { panel, onShow: () => picture?.fit() };
@@ -384,7 +415,13 @@ function modelPanel(): HTMLElement {
   const choices = h('div', { class: 'choices' });
   const kickstart = h('p', { class: 'model-kickstart' });
   const locked = h('p', { class: 'hint' }, t.modelLocked);
-  const second = checkbox(t.secondDrive, (checked) => changePlaySettings({ secondDrive: checked }));
+  const fields = machineFields({
+    key: 'model',
+    get: () => playSettings.get(),
+    change: changePlaySettings,
+    status: chosenStatus,
+    locked: () => machineState.get().phase !== 'off',
+  });
   const unavailable = h('p', { class: 'hint' });
 
   const refresh = (): void => {
@@ -427,12 +464,13 @@ function modelPanel(): HTMLElement {
       input.checked = input.value === settings.preset;
       input.disabled = !off || status?.machine.available !== true;
     }
-    const chosen = statuses.find((status) => status.machine.id === settings.preset);
+    const found = statuses.find((status) => status.machine.id === settings.preset);
+    // With the Kickstart a start would use, which may be one the user chose.
+    const chosen = found === undefined ? undefined : { ...found, using: startRom(found, settings) ?? found.using };
     setChildren(kickstart, chosen === undefined ? null : statusLine(chosen), chosen === undefined ? null : missingHint(chosen));
     kickstart.hidden = chosen === undefined;
 
-    second.input.checked = settings.secondDrive;
-    second.input.disabled = !off;
+    fields.refresh();
     locked.hidden = off;
   };
   watchMachines(refresh);
@@ -444,8 +482,9 @@ function modelPanel(): HTMLElement {
     unavailable,
     h('fieldset', { class: 'plain' }, h('legend', {}, t.modelLegend), choices),
     kickstart,
-    second.row,
+    fields.element,
     locked,
+    h('p', { class: 'hint' }, t.checkRom),
     h('p', {}, viewLink('roms', t.goToRoms, undefined, 'plain')),
   );
 }
@@ -782,15 +821,16 @@ export function offerDroppedDisk(file: File): void {
 }
 
 function drivesPanel(): HTMLElement {
-  const first = driveBlock(0);
-  const second = driveBlock(1);
-  offerToFirstDrive = first.offer;
+  const blocks = [0, 1, 2, 3].map((drive) => driveBlock(drive));
+  offerToFirstDrive = blocks[0]?.offer ?? null;
   const playing = h('p', { class: 'drive-playing' });
 
-  // DF1 is shown when the user asked for it, and while a running machine has it.
+  // A drive after DF0 is shown when the user asked for it, and while a running machine has it.
   const refresh = (): void => {
-    const connected = machineStatus.get()?.drives[1]?.connected === true;
-    second.element.hidden = !playSettings.get().secondDrive && !connected;
+    const wanted = driveCount(playSettings.get());
+    blocks.forEach((block, drive) => {
+      block.element.hidden = drive >= wanted && machineStatus.get()?.drives[drive]?.connected !== true && drive > 0;
+    });
     const game = gameById(playingGame.get());
     playing.textContent = game === null ? '' : t.playing(game.title);
     playing.hidden = game === null;
@@ -800,46 +840,14 @@ function drivesPanel(): HTMLElement {
   playingGame.watch(refresh);
   games.watch(refresh);
 
-  return section(t.drivesHeading, h('p', {}, t.drivesIntro), playing, first.element, second.element);
+  return section(t.drivesHeading, h('p', {}, t.drivesIntro), playing, ...blocks.map((block) => block.element));
 }
 
 // ---------------------------------------------------------------------------
 // Sound and controls
 
 function settingsPanel(): HTMLElement {
-  const volumeId = uniqueId('machine-volume');
-  const volume = h('input', { type: 'range', id: volumeId, min: '0', max: '100', step: '1' });
-  volume.addEventListener('input', () => changePlaySettings({ volume: Number(volume.value) / 100 }));
-  const mute = checkbox(t.mute, (checked) => changePlaySettings({ muted: checked }));
-  const joystick = checkbox(t.joystickKeys, (checked) => changePlaySettings({ joystickKeys: checked }));
-  const hidden = checkbox(t.pauseWhenHidden, (checked) => changePlaySettings({ pauseWhenHidden: checked }));
-
-  const scalingId = uniqueId('machine-scaling');
-  const scaling = h(
-    'select',
-    { id: scalingId },
-    ...SCALINGS.map((value) => h('option', { value }, t.scalingOption[value])),
-  );
-  scaling.addEventListener('change', () => changePlaySettings({ scaling: scaling.value as Scaling }));
-
-  playSettings.watch((settings) => {
-    const percent = String(Math.round(settings.volume * 100));
-    if (volume.value !== percent) volume.value = percent;
-    mute.input.checked = settings.muted;
-    joystick.input.checked = settings.joystickKeys;
-    hidden.input.checked = settings.pauseWhenHidden;
-    scaling.value = settings.scaling;
-  });
-
-  return section(
-    t.settingsHeading,
-    h('p', { class: 'field' }, h('label', { for: volumeId }, t.volume), volume),
-    mute.row,
-    joystick.row,
-    h('p', { class: 'hint' }, t.joystickHint),
-    h('p', { class: 'field' }, h('label', { for: scalingId }, t.scaling), scaling),
-    hidden.row,
-  );
+  return section(t.settingsHeading, playControls().element);
 }
 
 export function machineView(): View {

@@ -42,6 +42,10 @@
 // copied to Chip memory and go out by DMA in the same way. The data of the
 // sectors is `testTrackData`, so a test can look for it in a disk image.
 //
+// The fifth variant does something else altogether: it switches interlace on
+// and shows green in every long field and red in every short one, so that
+// the weaving of the two can be seen row by row.
+//
 // # The instructions
 //
 // Encoded by hand from the instruction formats of Motorola's "M68000
@@ -310,7 +314,38 @@ function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null): 
   return p.words;
 }
 
+/** The colours of the fifth variant, as red, green and blue. */
+export const LONG_FIELD_COLOUR = [0, 255, 0] as const;
+export const SHORT_FIELD_COLOUR = [255, 0, 0] as const;
+
+/** The fifth variant: an interlaced picture whose two fields have different colours. */
+function interlaceProgram(): number[] {
+  const p = new Program();
+  // LEA $DFF000,A0            the custom chip registers
+  p.put(0x41f9, 0x00df, 0xf000);
+  // MOVE.W #$0204,$0100(A0)   BPLCON0: COLOR, and LACE (bit 2; HRM Appendix B). No bit-planes.
+  p.put(0x317c, 0x0204, 0x0100);
+  const loop = p.here;
+  // MOVE.W $0004(A0),D0       VPOSR: bit 15 is LOF, set in a long field. The
+  //                           move sets the N flag from it.
+  p.put(0x3028, 0x0004);
+  // BMI.S long
+  const long = p.branchForward(0x6b);
+  // MOVE.W #$0F00,$0180(A0)   COLOR00: red
+  p.put(0x317c, 0x0f00, 0x0180);
+  // BRA.S loop
+  p.branch(BRA, loop);
+  p.land(long);
+  // MOVE.W #$00F0,$0180(A0)   COLOR00: green
+  p.put(0x317c, 0x00f0, 0x0180);
+  // BRA.S loop
+  p.branch(BRA, loop);
+  return p.words;
+}
+
 export interface TestRomOptions {
+  /** Show an interlaced picture: green long fields, red short ones. Nothing else of the program runs then. */
+  interlace?: boolean;
   /** Play a square wave on audio channel 0. */
   sound?: boolean;
   /**
@@ -331,7 +366,7 @@ export function testRom(options: TestRomOptions = {}): Uint8Array<ArrayBuffer> {
   view.setUint32(0, 0x00c1_0000);
   view.setUint32(4, ROM_BASE + ENTRY);
   const diskWrite = options.diskWrite === 'standard' ? 'standard' : options.diskWrite === true ? 'pattern' : null;
-  const words = program(options.sound === true, diskWrite);
+  const words = options.interlace === true ? interlaceProgram() : program(options.sound === true, diskWrite);
   if (ENTRY + 2 * words.length > TRACK_IN_ROM) throw new Error('the program runs into the words of the track');
   words.forEach((word, index) => view.setUint16(ENTRY + 2 * index, word));
   if (diskWrite === 'standard') standardTrack().forEach((word, index) => view.setUint16(TRACK_IN_ROM + 2 * index, word));

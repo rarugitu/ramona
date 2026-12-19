@@ -2,7 +2,7 @@
 // which files it needs, the answer to a save, and the answer to a load.
 // The other side is `crates/ramona-wasm/src/session/saved.rs`.
 
-import type { MachineFacts } from './machine-json.ts';
+import { readFacts, type MachineFacts } from './machine-json.ts';
 import { CoreFormatError, isRecord, parseJson, readSize, readString } from './rom-json.ts';
 
 /**
@@ -156,14 +156,7 @@ export function parseRestore(json: string): RestoreAnswer {
   return {
     ok: true,
     built: record['built'] === true,
-    facts: {
-      preset: readString(record, 'preset'),
-      frameWidth: readSize(record, 'frame_width'),
-      frameHeight: readSize(record, 'frame_height'),
-      audioRate: readSize(record, 'audio_rate'),
-      drives: readSize(record, 'drives'),
-      clockHz: readSize(record, 'clock_hz'),
-    },
+    facts: readFacts(record),
     disks: disks.map((disk: unknown): RestoredDisk | null => {
       if (disk === null) return null;
       if (!isRecord(disk)) throw new CoreFormatError('a disk after a load is not an object');

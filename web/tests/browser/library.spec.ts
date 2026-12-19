@@ -8,6 +8,7 @@ import { deflateRawSync, gzipSync } from 'node:zlib';
 
 import type { Download, Locator, Page } from '@playwright/test';
 
+import { DEFAULT_PLAY_SETTINGS } from '../../src/app/play-settings.ts';
 import { diskBytes, DISK_SIZE, dmsLikeBytes, namedDisk, TRACK_SIZE } from '../disks.ts';
 import { testRomColour, testTrackData } from '../test-rom.ts';
 import { storedZip } from '../zip.ts';
@@ -775,7 +776,7 @@ test('settings are kept across visits, and the settings of a newer version are l
   const storedText = (): Promise<string | null> => page.evaluate(() => localStorage.getItem('ramona.play-settings'));
   expect(JSON.parse((await storedText()) ?? '{}')).toEqual({
     version: 1,
-    values: { preset: 'a500', secondDrive: true, volume: 0.3, muted: true, joystickKeys: false, scaling: 'whole', pauseWhenHidden: false },
+    values: { ...DEFAULT_PLAY_SETTINGS, secondDrive: true, volume: 0.3, muted: true, joystickKeys: false, scaling: 'whole', pauseWhenHidden: false },
   });
 
   await page.reload();

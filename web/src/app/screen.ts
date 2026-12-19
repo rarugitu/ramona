@@ -11,25 +11,13 @@
 //
 // A television shows a field in every second line of its picture. Without
 // interlace the machine draws the same lines in every field, so each row is
-// simply shown twice as high. With interlace, a long field holds the lines
-// that lie above those of the short field that follows (Amiga Hardware
-// Reference Manual, chapter 3, "Interlaced and Non-Interlaced Modes"), and
-// the last two fields are woven into one picture of twice the rows: the
-// long field in rows 0, 2, 4…, the short one in rows 1, 3, 5….
+// simply shown twice as high. With interlace, the last two fields are woven
+// into one picture of twice the rows (`weaveFields` in `picture-area.ts`).
 //
-// # Proportions
+// # What is shown, and its proportions
 //
-// The picture is shown 1.347 times as wide as it is high. The figure comes
-// from the television standard the machine was made for, not from any
-// monitor's settings: a PAL picture is 4 wide and 3 high and has 575 visible
-// lines, each of which is visible for 52 microseconds. Square pixels would
-// therefore take 575 × 4/3 pixels per 52 µs, which is 14.74 million a
-// second. The machine makes high-resolution pixels at four times its colour
-// clock of 3,546,895 Hz (HRM chapter 3 and Appendix B: a high-resolution
-// pixel is 70 ns), 14.19 million a second. Each is therefore
-// 14.74 / 14.19 = 1.039 times as wide as it is high, where "high" is one
-// line of the whole 575-line picture, half a row of a field. 736 pixels by
-// 568 half-rows give 736 × 1.039 : 568 = 1.347.
+// Normally the normal display window, without the border around it; see
+// `picture-area.ts` for both standards' numbers and where they come from.
 //
 // # Scaling
 //
@@ -40,10 +28,12 @@
 // of emulation.
 
 import { STATUS_LEN, statusField } from '../core/machine-json.ts';
+import type { VideoStandard } from '../core/rom-json.ts';
+import { belongTogether, PIXEL_ASPECTS, shownArea, weaveFields, type Area } from './picture-area.ts';
 import type { Scaling } from './play-settings.ts';
 
-/** How much wider a high-resolution pixel is than half a row is high: see above. */
-export const PIXEL_ASPECT = ((575 * 4) / 3 / 52e-6) / (4 * 3_546_895);
+/** How much wider a high-resolution pixel is than half a row is high, on a PAL machine. */
+export const PIXEL_ASPECT = PIXEL_ASPECTS.pal;
 
 /** The most the picture is enlarged before it is reduced to its final size. */
 const MAX_PRESCALE = 4;
@@ -52,7 +42,7 @@ const MAX_PRESCALE = 4;
  * The share of the window's height the picture may take when it is not full
  * screen. In the smallest window the app is designed for, 1024 by 768, three
  * quarters are 576 CSS pixels: just enough for the picture's 568 rows at one
- * to one.
+ * to one, its border included.
  */
 const WINDOW_SHARE = 0.75;
 
@@ -71,7 +61,7 @@ export interface Fit {
 }
 
 /**
- * Fits a picture of `frameWidth` by `frameHeight` rows into a space of
+ * Fits a picture of `frameWidth` pixels by `frameHeight` rows into a space of
  * `spaceWidth` by `spaceHeight` CSS pixels on a display with `ratio`
  * pixels per CSS pixel. No browser interface is used, so this is tested
  * under Node.
@@ -83,6 +73,7 @@ export function fitPicture(
   spaceHeight: number,
   ratio: number,
   scaling: Scaling,
+  pixelAspect: number = PIXEL_ASPECT,
 ): Fit {
   const rows = frameHeight * 2;
   if (scaling === 'whole') {
@@ -93,7 +84,7 @@ export function fitPicture(
     }
     // Too little room for even one to one: fit it like the other kinds.
   }
-  const aspect = (frameWidth * PIXEL_ASPECT) / rows;
+  const aspect = (frameWidth * pixelAspect) / rows;
   const cssWidth = Math.max(1, Math.floor(Math.min(spaceWidth, spaceHeight * aspect)));
   const cssHeight = Math.max(1, Math.round(cssWidth / aspect));
   return { cssWidth, cssHeight, width: Math.round(cssWidth * ratio), height: Math.round(cssHeight * ratio) };
@@ -106,6 +97,9 @@ export class Screen {
   readonly #recycle: (buffer: ArrayBuffer) => void;
   #frameWidth = 736;
   #frameHeight = 284;
+  #video: VideoStandard = 'pal';
+  #border = false;
+  readonly #reserved: () => number;
   #scaling: Scaling = 'sharp';
   #current: Field | null = null;
   #previous: Field | null = null;
@@ -123,9 +117,11 @@ export class Screen {
   /**
    * `frame` is the element whose width, and in full screen whose height,
    * the picture has to fit into. `recycle` takes the buffers the screen has
-   * no more use for.
+   * no more use for. `reserved` says how much of the frame's height other
+   * things need in full screen.
    */
-  constructor(canvas: HTMLCanvasElement, frame: HTMLElement, recycle: (buffer: ArrayBuffer) => void) {
+  constructor(canvas: HTMLCanvasElement, frame: HTMLElement, recycle: (buffer: ArrayBuffer) => void, reserved: () => number = () => 0) {
+    this.#reserved = reserved;
     const context = canvas.getContext('2d', { alpha: false });
     if (context === null) throw new Error('This browser gives the page no canvas to draw on.');
     this.#canvas = canvas;
@@ -143,9 +139,10 @@ export class Screen {
   }
 
   /** The size of the fields that will arrive. Forgets the fields of another machine. */
-  setFrameSize(width: number, height: number): void {
+  setFrameSize(width: number, height: number, video: VideoStandard = 'pal'): void {
     this.#frameWidth = width;
     this.#frameHeight = height;
+    this.#video = video;
     this.clear();
     this.fit();
   }
@@ -154,6 +151,18 @@ export class Screen {
     if (scaling === this.#scaling) return;
     this.#scaling = scaling;
     this.fit();
+  }
+
+  /** Whether the border around the normal display window is shown. */
+  setBorder(border: boolean): void {
+    if (border === this.#border) return;
+    this.#border = border;
+    this.fit();
+  }
+
+  /** The part of the frame buffer that is shown. */
+  get area(): Area {
+    return shownArea(this.#video, this.#border, this.#frameWidth, this.#frameHeight);
   }
 
   /** A field arrived: the picture, with the status block behind it. */
@@ -183,15 +192,17 @@ export class Screen {
     const frame = this.#frame;
     const full = isFullScreen(frame);
     const spaceWidth = frame.clientWidth;
-    const spaceHeight = full ? frame.clientHeight : Math.max(160, window.innerHeight * WINDOW_SHARE);
+    const spaceHeight = full ? Math.max(1, frame.clientHeight - this.#reserved()) : Math.max(160, window.innerHeight * WINDOW_SHARE);
     if (spaceWidth <= 0) return;
+    const area = this.area;
     const fit = fitPicture(
-      this.#frameWidth,
-      this.#frameHeight,
+      area.width,
+      area.height,
       spaceWidth,
       spaceHeight,
       window.devicePixelRatio || 1,
       this.#scaling,
+      PIXEL_ASPECTS[this.#video],
     );
     const canvas = this.#canvas;
     if (canvas.width !== fit.width || canvas.height !== fit.height) {
@@ -200,6 +211,7 @@ export class Screen {
     }
     canvas.style.width = `${fit.cssWidth}px`;
     canvas.style.height = `${fit.cssHeight}px`;
+    canvas.dataset['area'] = `${area.x},${area.y},${area.width},${area.height}`;
     this.#invalidate();
   }
 
@@ -235,19 +247,14 @@ export class Screen {
     const height = this.#frameHeight;
     const bytes = width * height * 4;
     const previous = this.#previous;
-    if (current.interlace && previous !== null && previous.interlace && previous.longFrame !== current.longFrame) {
+    if (previous !== null && belongTogether(current, previous)) {
       const canvas = this.#sourceCanvas('woven', height * 2);
       if (this.#woven === null || this.#woven.width !== width || this.#woven.height !== height * 2) {
         this.#woven = new ImageData(width, height * 2);
       }
       const long = new Uint8Array(current.longFrame ? current.buffer : previous.buffer, 0, bytes);
       const short = new Uint8Array(current.longFrame ? previous.buffer : current.buffer, 0, bytes);
-      const woven = this.#woven.data;
-      const row = width * 4;
-      for (let y = 0; y < height; y += 1) {
-        woven.set(long.subarray(y * row, (y + 1) * row), 2 * y * row);
-        woven.set(short.subarray(y * row, (y + 1) * row), (2 * y + 1) * row);
-      }
+      weaveFields(long, short, width * 4, height, this.#woven.data);
       canvas.getContext('2d')?.putImageData(this.#woven, 0, 0);
       return canvas;
     }
@@ -268,18 +275,23 @@ export class Screen {
       return;
     }
     const source = this.#source(current);
-    const timesX = width / source.width;
-    const timesY = height / source.height;
+    const area = this.area;
+    // A woven picture has two rows for each row of a field.
+    const double = source.height / this.#frameHeight;
+    const from = { x: area.x, y: area.y * double, width: area.width, height: area.height * double };
+    const timesX = width / from.width;
+    const timesY = height / from.height;
+    this.#canvas.dataset['woven'] = String(double === 2);
     if (this.#scaling === 'smooth') {
       context.imageSmoothingEnabled = true;
-      context.drawImage(source, 0, 0, width, height);
+      context.drawImage(source, from.x, from.y, from.width, from.height, 0, 0, width, height);
     } else if (Number.isInteger(timesX) && Number.isInteger(timesY)) {
       context.imageSmoothingEnabled = false;
-      context.drawImage(source, 0, 0, width, height);
+      context.drawImage(source, from.x, from.y, from.width, from.height, 0, 0, width, height);
     } else {
       const enlarged = (this.#enlarged ??= document.createElement('canvas'));
-      const wide = source.width * Math.min(MAX_PRESCALE, Math.max(1, Math.ceil(timesX)));
-      const high = source.height * Math.min(MAX_PRESCALE, Math.max(1, Math.ceil(timesY)));
+      const wide = from.width * Math.min(MAX_PRESCALE, Math.max(1, Math.ceil(timesX)));
+      const high = from.height * Math.min(MAX_PRESCALE, Math.max(1, Math.ceil(timesY)));
       if (enlarged.width !== wide || enlarged.height !== high) {
         enlarged.width = wide;
         enlarged.height = high;
@@ -287,7 +299,7 @@ export class Screen {
       const large = enlarged.getContext('2d');
       if (large !== null) {
         large.imageSmoothingEnabled = false;
-        large.drawImage(source, 0, 0, wide, high);
+        large.drawImage(source, from.x, from.y, from.width, from.height, 0, 0, wide, high);
         context.imageSmoothingEnabled = true;
         context.drawImage(enlarged, 0, 0, width, height);
       }
@@ -310,14 +322,24 @@ export function isFullScreen(element: HTMLElement): boolean {
   return (page.fullscreenElement ?? page.webkitFullscreenElement ?? null) === element;
 }
 
+export function somethingFillsTheScreen(): boolean {
+  const page = document as FullScreenDocument;
+  return (page.fullscreenElement ?? page.webkitFullscreenElement ?? null) !== null;
+}
+
+/** Ends full screen, if anything fills the display. */
+export function leaveFullScreen(): void {
+  const page = document as FullScreenDocument;
+  if (!somethingFillsTheScreen()) return;
+  if (typeof page.exitFullscreen === 'function') void page.exitFullscreen().catch(() => undefined);
+  else page.webkitExitFullscreen?.();
+}
+
 /** Makes an element fill the display, or ends that. Call this from a click or a key press. */
 export function toggleFullScreen(element: HTMLElement): void {
-  const page = document as FullScreenDocument;
   const candidate = element as FullScreenElement;
-  if (isFullScreen(element)) {
-    if (typeof page.exitFullscreen === 'function') void page.exitFullscreen().catch(() => undefined);
-    else page.webkitExitFullscreen?.();
-  } else if (typeof candidate.requestFullscreen === 'function') {
+  if (isFullScreen(element)) leaveFullScreen();
+  else if (typeof candidate.requestFullscreen === 'function') {
     void candidate.requestFullscreen().catch(() => undefined);
   } else {
     candidate.webkitRequestFullscreen?.();

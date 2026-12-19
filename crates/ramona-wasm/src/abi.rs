@@ -200,7 +200,10 @@ pub extern "C" fn ramona_key_map() -> u64 {
 /// the UTF-8 text at `preset_ptr` (`a500`), the ROM image is the `rom_len`
 /// bytes at `rom_ptr`; both buffers stay with the host. `audio_rate` is in
 /// samples per second and `drives` is the number of floppy drives, 1 to 4.
-/// A machine that is on is turned off first; disks stay in their drives.
+/// `chip_memory` and `slow_memory` are sizes in bytes, `video` is 0 for PAL
+/// and 1 for NTSC; the largest number (`session::PRESET_DEFAULT`) leaves any
+/// of the three as the preset has it. `ramona_machines` lists the choices. A
+/// machine that is on is turned off first; disks stay in their drives.
 ///
 /// Returns a packed JSON document: the facts of the machine, or the error
 /// (see `session::start_json`).
@@ -219,13 +222,21 @@ pub unsafe extern "C" fn ramona_machine_start(
     rom_len: usize,
     audio_rate: u32,
     drives: u32,
+    chip_memory: u32,
+    slow_memory: u32,
+    video: u32,
 ) -> u64 {
     // SAFETY: the caller's contract is the contract of `host_text`.
     let preset = unsafe { host_text(preset_ptr, preset_len, "ramona_machine_start: preset") };
     // SAFETY: the caller's contract is the contract of `host_bytes`. The
     // bytes are copied here, before anything else happens.
     let rom = unsafe { host_bytes(rom_ptr, rom_len, "ramona_machine_start: ROM") }.to_vec();
-    let result = with_session(|session| session.start(&preset, rom, audio_rate, drives as usize));
+    let result =
+        session::MachineChoice::from_numbers(chip_memory, slow_memory, video).and_then(|choice| {
+            with_session(|session| {
+                session.start_with(&preset, rom, audio_rate, drives as usize, choice)
+            })
+        });
     give(session::start_json(&preset, &result))
 }
 

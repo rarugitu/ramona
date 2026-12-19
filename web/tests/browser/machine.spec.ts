@@ -541,7 +541,7 @@ test('a file dropped on the Machine view goes into DF0, and a second drive can b
   // The model cannot be changed under a running machine.
   await expect(second).toBeDisabled();
   await expect(page.locator('label.choice[data-machine="a500"] input')).toBeDisabled();
-  await expect(page.locator('#view-machine')).toContainText('The model and its drives can be changed while the machine is off.');
+  await expect(page.locator('#view-machine')).toContainText('All of this can be changed while the machine is off.');
   await page.getByRole('button', { name: 'Eject the disk in DF1' }).click();
   await expect(page.locator('.light[data-drive="1"]')).toHaveText('DF1: empty');
   await expect(df0.locator('.drive-disk')).toHaveText('Disk: Dropped.adf');
@@ -639,16 +639,16 @@ test('full screen and the captured mouse, where the browser allows them', async 
   await startMachine(page);
   await expectPicture(page, testRomColour());
 
-  // The picture keeps its proportions: 1.347 wide for 1 high (see screen.ts).
+  // The picture keeps its proportions: 1.299 wide for 1 high without the border (see picture-area.ts).
   const box = await page.locator('canvas.screen-picture').boundingBox();
   expect(box).not.toBeNull();
-  expect((box?.width ?? 0) / (box?.height ?? 1)).toBeGreaterThan(1.34);
-  expect((box?.width ?? 0) / (box?.height ?? 1)).toBeLessThan(1.355);
+  expect((box?.width ?? 0) / (box?.height ?? 1)).toBeGreaterThan(1.29);
+  expect((box?.width ?? 0) / (box?.height ?? 1)).toBeLessThan(1.31);
   // Whole-number steps: every pixel of the machine is a whole number of the display's.
   await page.getByRole('combobox', { name: 'Picture' }).selectOption('whole');
-  // (The frame is 736 pixels by 284 rows; a row is two pixels high.)
+  // (640 pixels by 256 rows are shown; a row is two pixels high.)
   const steps = (): Promise<number[]> =>
-    page.locator('canvas.screen-picture').evaluate((canvas: HTMLCanvasElement) => [canvas.width / 736, canvas.height / 568]);
+    page.locator('canvas.screen-picture').evaluate((canvas: HTMLCanvasElement) => [canvas.width / 640, canvas.height / 512]);
   await expect.poll(async () => Number.isInteger((await steps())[0])).toBe(true);
   const [across, down] = await steps();
   expect(across).toBeGreaterThanOrEqual(1);

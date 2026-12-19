@@ -8,6 +8,7 @@
 // (LIB-11): there is no list of titles, and nothing is looked up.
 
 import type { InspectedSkip } from '../core/disk-json.ts';
+import { DEFAULT_SESSION_SETTINGS, readSessionSettings, type SessionSettings } from './session-settings.ts';
 
 // ---------------------------------------------------------------------------
 // The records
@@ -55,16 +56,17 @@ function holdsImage(disk: GameDisk, sha256: string): boolean {
 }
 
 /** What is remembered per game (requirement LIB-9), as far as this version has it. */
-export interface GameSettings {
-  /** The machine gets a second disk drive, DF1. */
-  secondDrive: boolean;
-  /** Arrow keys and space bar are the joystick. */
-  joystickKeys: boolean;
+export interface GameSettings extends SessionSettings {
   /** Requirement DISK-8: the game starts with its disks spread across the drives. */
   spreadDisks: boolean;
 }
 
-export const DEFAULT_GAME_SETTINGS: GameSettings = { secondDrive: false, joystickKeys: true, spreadDisks: true };
+export const DEFAULT_GAME_SETTINGS: GameSettings = { ...DEFAULT_SESSION_SETTINGS, spreadDisks: true };
+
+/** The settings of a stored game. A game that was stored by an earlier version lacks those that came later. */
+export function readGameSettings(stored: Readonly<Record<string, unknown>>): GameSettings {
+  return { ...readSessionSettings(stored), spreadDisks: stored['spreadDisks'] !== false };
+}
 
 /** The machine a new game starts on (requirement LIB-13, as far as this version goes). */
 export const DEFAULT_MACHINE = 'a500';

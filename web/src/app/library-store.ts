@@ -24,7 +24,7 @@
 
 import type { TrackChange, TrackForm } from '../emu/disk-changes.ts';
 import { finished, request, STORES } from './database.ts';
-import type { StoredDisk, StoredGame } from './library-model.ts';
+import { readGameSettings, type StoredDisk, type StoredGame } from './library-model.ts';
 
 /** One changed track as it is stored. */
 export interface StoredTrack {
@@ -101,7 +101,8 @@ export class LibraryStore {
 
   async listGames(): Promise<StoredGame[]> {
     const transaction = this.#database.transaction(STORES.games, 'readonly');
-    return (await request(transaction.objectStore(STORES.games).getAll())) as StoredGame[];
+    const games = (await request(transaction.objectStore(STORES.games).getAll())) as StoredGame[];
+    return games.map((game) => ({ ...game, settings: readGameSettings({ ...game.settings }) }));
   }
 
   /**

@@ -7,9 +7,10 @@
 // not change keeps its elements, and the focus is put back on the control
 // it was on. So a key press or a click never throws the user to the top.
 //
-// No game has a picture of its own yet: a screenshot from the user's play
-// is requirement LIB-12, for a later version. Until then every game shows
-// the same neutral placeholder, drawn by the style sheet.
+// The picture of a game is from the user's own play: the one that was taken
+// with its latest save state, the resume point included (requirement
+// LIB-12). Until there is one the game shows a neutral placeholder, drawn
+// by the style sheet.
 
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { driveSlots } from '../emulator.ts';
@@ -48,9 +49,13 @@ import {
 } from '../library-model.ts';
 import type { ChangeSummary } from '../library-store.ts';
 import { MAX_IMPORT_FILES } from '../rom-import.ts';
-import { continueGame, exportSaves, stateRecords } from '../saves.ts';
+import { continueGame, exportSaves, statePicture, stateRecords } from '../saves.ts';
 import { coreState, startCore, storeProblem } from '../state.ts';
+import type { SessionSettings } from '../session-settings.ts';
+import { drawPicture, PICTURE_HEIGHT, PICTURE_WIDTH } from '../state-picture.ts';
 import { texts } from '../texts.ts';
+import type { MachineStatus } from '../machines.ts';
+import { joystickFields, machineFields } from './play-fields.ts';
 import { checkbox, currentStatuses, download, machineSummaryList, section, viewFrame, viewLink, watchMachines, type View } from './common.ts';
 
 const t = texts.library;
@@ -201,6 +206,13 @@ function reportPanel(): HTMLElement {
 // One game
 
 /** What the grid needs to know besides the games themselves. */
+interface SavedSummary {
+  count: number;
+  resume: string | null;
+  /** The latest state that has a picture. */
+  picture: { id: string; createdAt: string } | null;
+}
+
 interface Surroundings {
   changes: ReadonlyMap<string, ChangeSummary>;
   /** By the identity of a disk: the drive it is in. */
@@ -208,10 +220,12 @@ interface Surroundings {
   /** By the checksum of an image: the volume name on it, if it has one. */
   volumes: ReadonlyMap<string, string>;
   /** By the identity of a game: how many save states it has, and when its resume point was written, if it has one. */
-  states: ReadonlyMap<string, { count: number; resume: string | null }>;
+  states: ReadonlyMap<string, SavedSummary>;
   /** The titles of the other games, for merging. */
   others: { id: string; title: string }[];
   machines: { id: string; name: string; available: boolean }[];
+  /** The machine of the game, for its details. */
+  status: MachineStatus | null;
 }
 
 /** Which game is open, and what it is showing besides its details. */
@@ -431,18 +445,21 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   machine.value = game.machine;
   machine.addEventListener('change', () => void setGameMachine(game.id, machine.value));
 
-  const second = checkbox(t.secondDrive, (checked) => void setGameSettings(game.id, { secondDrive: checked }));
-  second.input.checked = game.settings.secondDrive;
-  keyed(second.input, `${key}:second`);
+  const source = {
+    key,
+    get: () => game.settings,
+    change: (part: Partial<SessionSettings>) => void setGameSettings(game.id, part),
+    status: () => around.status,
+    locked: () => false,
+  };
+  const setup = machineFields(source);
   const spread = checkbox(t.spreadDisks, (checked) => void setGameSettings(game.id, { spreadDisks: checked }));
   spread.input.checked = game.settings.spreadDisks;
   spread.input.disabled = !game.settings.secondDrive || game.disks.length < 2;
   const spreadHintId = uniqueId('game-spread-hint');
   spread.input.setAttribute('aria-describedby', spreadHintId);
   keyed(spread.input, `${key}:spread`);
-  const joystick = checkbox(t.joystickKeys, (checked) => void setGameSettings(game.id, { joystickKeys: checked }));
-  joystick.input.checked = game.settings.joystickKeys;
-  keyed(joystick.input, `${key}:joystick`);
+  const joystick = joystickFields(source);
 
   // Merging (requirement LIB-4).
   const mergeId = uniqueId('game-merge');
@@ -564,10 +581,10 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
       { class: 'plain' },
       h('legend', {}, t.settingsLegend),
       h('p', { class: 'field' }, h('label', { for: machineId }, t.machineLabel), machine),
-      second.row,
+      setup.element,
       spread.row,
       h('p', { class: 'hint', id: spreadHintId }, t.spreadHint),
-      joystick.row,
+      joystick.element,
     ),
     h('h4', {}, t.disksHeading),
     h('ol', { class: 'game-disks' }, ...game.disks.map((disk, index) => diskItem(game, disk, index, around))),
@@ -581,6 +598,28 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
     h('p', { class: 'buttons' }, remove),
     removeConfirm,
   );
+}
+
+/** The pictures as drawn, by state and time of saving: a redraw of the card does not read them again. */
+const pictures = new Map<string, HTMLElement>();
+
+/** The picture of a state, or the neutral placeholder. It says nothing that the text beside it does not. */
+function gamePicture(state: { id: string; createdAt: string } | null): HTMLElement {
+  const placeholder = h('div', { class: 'game-picture', 'aria-hidden': 'true' }, h('span', {}));
+  if (state === null) return placeholder;
+  const key = `${state.id}@${state.createdAt}`;
+  const known = pictures.get(key);
+  if (known !== undefined) return known;
+  const canvas = h('canvas', { width: String(PICTURE_WIDTH), height: String(PICTURE_HEIGHT) });
+  const element = h('div', { class: 'game-picture', 'aria-hidden': 'true' }, canvas);
+  element.dataset['drawn'] = 'false';
+  void statePicture(state.id).then(async (file) => {
+    if (file !== null && (await drawPicture(canvas, file))) element.dataset['drawn'] = 'true';
+    // Not there after all: the placeholder.
+    else element.replaceChildren(h('span', {}));
+  });
+  pictures.set(key, element);
+  return element;
 }
 
 let announceRemoved: (text: string) => void = () => undefined;
@@ -621,8 +660,7 @@ function card(game: StoredGame, around: Surroundings): HTMLElement {
   const element = h(
     'li',
     { class: 'game' },
-    // The same neutral picture for every game, drawn by the style sheet.
-    h('div', { class: 'game-picture', 'aria-hidden': 'true' }, h('span', {})),
+    gamePicture(saved?.picture ?? null),
     h('h3', { class: 'game-title' }, game.title),
     h(
       'p',
@@ -698,11 +736,12 @@ function gamesPanel(): HTMLElement {
 
     const volumes = new Map(storedDisks.get().flatMap((disk) => (disk.volume === null ? [] : [[disk.sha256, t.volume(disk.volume)] as const])));
 
-    const states = new Map<string, { count: number; resume: string | null }>();
+    const states = new Map<string, SavedSummary>();
     for (const record of stateRecords.get()) {
-      const entry = states.get(record.owner) ?? { count: 0, resume: null };
+      const entry = states.get(record.owner) ?? { count: 0, resume: null, picture: null };
       entry.count += 1;
       if (record.kind === 'resume') entry.resume = record.createdAt;
+      if (record.picture && record.createdAt > (entry.picture?.createdAt ?? '')) entry.picture = { id: record.id, createdAt: record.createdAt };
       states.set(record.owner, entry);
     }
 
@@ -713,14 +752,22 @@ function gamesPanel(): HTMLElement {
 
     const elements = shown.map((game) => {
       const open = view.open === game.id;
-      const around: Surroundings = { changes, drives, volumes, machines, states, others: open ? titles.filter((other) => other.id !== game.id) : [] };
+      const around: Surroundings = {
+        changes,
+        drives,
+        volumes,
+        machines,
+        states,
+        others: open ? titles.filter((other) => other.id !== game.id) : [],
+        status: open ? (currentStatuses().find((status) => status.machine.id === game.machine) ?? null) : null,
+      };
       const signature = JSON.stringify([
         game,
         open,
         machines,
         game.disks.map((disk) => [changes.get(disk.id) ?? null, drives.get(disk.id) ?? null, volumes.get(disk.sha256) ?? null]),
         states.get(game.id) ?? null,
-        open ? [view.asking, view.note, around.others] : null,
+        open ? [view.asking, view.note, around.others, around.status] : null,
       ]);
       const before = drawn.get(game.id);
       if (before !== undefined && before.signature === signature) return before.element;
@@ -728,6 +775,9 @@ function gamesPanel(): HTMLElement {
       drawn.set(game.id, { signature, element });
       return element;
     });
+    for (const key of [...pictures.keys()]) {
+      if (![...states.values()].some((entry) => entry.picture !== null && key === `${entry.picture.id}@${entry.picture.createdAt}`)) pictures.delete(key);
+    }
     for (const id of [...drawn.keys()]) {
       if (!shown.some((game) => game.id === id)) drawn.delete(id);
     }

@@ -29,6 +29,20 @@ export const storageState = new Observable<StorageState>({
   asking: false,
 });
 
+/**
+ * Whether to recommend installing Ramona (requirement DATA-7): the data is
+ * not protected, and this is not the installed app already. Alike for every
+ * browser: see the seam for open question Q3 below.
+ */
+export function adviseInstalling(protection: Protection, installed: boolean): boolean {
+  return !installed && (protection === 'not-asked' || protection === 'declined');
+}
+
+/** Whether Ramona runs as an installed app, in a window of its own. */
+export function runsInstalled(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
+}
+
 let askedInThisSession = false;
 
 function manager(): StorageManager | null {
