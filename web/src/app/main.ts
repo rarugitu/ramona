@@ -2,6 +2,7 @@
 // the storage and the offline copy in motion.
 
 import { APP_VERSION } from './build-info.ts';
+import { startDataWatch } from './data-watch.ts';
 import { append, h } from './dom.ts';
 import { startEmulatorWatch } from './emulator.ts';
 import { collectDroppedFiles } from './file-drop.ts';
@@ -14,6 +15,7 @@ import { importFiles, startCore, startStore } from './state.ts';
 import { refreshStorageState } from './storage-status.ts';
 import { texts } from './texts.ts';
 import type { View } from './views/common.ts';
+import { goneNotice } from './views/data-notices.ts';
 import { helpView } from './views/help.ts';
 import { libraryView } from './views/library.ts';
 import { machineView, offerDroppedDisk } from './views/machine.ts';
@@ -63,6 +65,7 @@ function buildFrame(root: HTMLElement): { main: HTMLElement; links: Map<ViewName
       h('nav', { 'aria-label': texts.app.mainNavigation, class: 'app-nav' }, list),
     ),
     updateNoticeBar(),
+    goneNotice(),
     main,
     h(
       'footer',
@@ -192,6 +195,7 @@ function start(): void {
   void startStore()
     // The saved states after the library: they are kept with its games.
     .then((database) => (database === null ? undefined : startLibrary(database).then(() => startSaves(database))))
+    .then(startDataWatch)
     .then(refreshStorageState);
   void startOffline();
 }

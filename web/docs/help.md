@@ -11,6 +11,17 @@ To see whether a Kickstart works, no disk is needed: press "Start" on the Machin
 
 Old games can contain flashing images and patterns. If you are sensitive to them, take care: Ramona shows what the game draws and does not soften it.
 
+## Installing Ramona
+
+Ramona works in a browser tab, and installing it is optional. An installed Ramona has its own icon and its own window without the browser's bars, and it starts without a network like the page does.
+
+- **Chrome:** press the install button at the right end of the address bar, or open Chrome's menu and choose "Install page as app" under "Cast, save and share". Other browsers that are built like Chrome have a similar entry in their menu. The app uses the same storage as the tab: your ROMs, games and saves are there.
+- **Safari on a Mac:** choose "Add to Dock" in the File menu. It needs macOS Sonoma or later.
+
+**In Safari the app in the Dock has its own storage.** It does not receive what Ramona stored in a Safari tab: ROMs and games have to be added again in the app. So if you want Ramona in the Dock, add it there first and your files afterwards. Saves can be carried over: "Export saves" on the [Storage view](view:storage) of the tab, then "Import saves" in the app.
+
+To remove the app, use the browser's own way of removing web apps. If you are asked whether to delete its data as well, that means your ROMs, games and saves: export the saves first if you want to keep them.
+
 ## Importing games
 
 Ramona reads ADF files, which are images of Amiga disks, ADZ files, which are compressed ADF files, and ZIP archives that contain ADF files. Other formats are left out, and the report after an import says which files and why.
@@ -18,15 +29,31 @@ Ramona reads ADF files, which are images of Amiga disks, ADZ files, which are co
 - The disks of one game are put together by their file names, such as "Game (Disk 1 of 2).adf". If that goes wrong, open the details of a game: disks can be moved, split off, and games merged.
 - Ramona keeps copies in this browser. Your own files are not changed and are not needed again.
 - What a game writes to a disk is stored beside the image, and the image stays as it was. "Restore original disk" deletes what was written.
-- Each game remembers its own machine, Kickstart, memory, drives and joystick keys. They are in the details of the game.
+- Each game remembers its own machine, Kickstart, memory, drives and controls. They are in the details of the game.
+
+## Your library
+
+Press "Details" on a game for everything about it.
+
+- **Picture:** a game shows the picture of its latest save. Under "Details" you can choose the picture of another save, or a picture file of your own, and go back to the automatic one. During play, "Use the picture on the screen" under "Saves" takes what you see.
+- **Favourites and notes:** mark a game with "Favourite", and "Show favourites only" hides the rest. Your note for a game, such as which key starts it, is found by the search and shown under "Controls" during play.
+- **A setup of your own:** "Save this setup" at the end of the [Machine view](view:machine) makes a new entry of the machine, the controls and the disks in the first two drives as they are now. The new entry has disks of its own, so the two do not mix.
+- **Screenshots:** "Save a screenshot" above the picture, and under "Saves" in the overlay, saves the picture as a PNG file.
+
+## Unrecognised ROMs
+
+If a file looks like a Kickstart ROM and Ramona does not know it, the report on the [ROMs view](view:roms) shows its size and its SHA-1 checksum. You can keep it, and then choose it under "Kickstart" on the Machine view or in the details of a game. Ramona never chooses such a ROM by itself, and cannot say whether a machine works with it.
 
 ## Controls
 
-- The mouse is in port 1 and the joystick in port 2, both at once.
+- The mouse is in port 1 and the joystick in port 2, both at once. "Controller port 1" and "Controller port 2" under "Sound, controls and picture" change that: each port can have the mouse, the keys, a gamepad, both as one joystick, or nothing.
 - Click the picture to play with the mouse. Esc gives the mouse back.
 - The joystick is on the arrow keys with the space bar as the fire button. Other layouts, and keys of your own choice, are under "Sound, controls and picture" on the Machine view.
-- A gamepad is the joystick too. Connect it and press one of its buttons: browsers report a gamepad only then.
+- A gamepad is the joystick too. Connect it and press one of its buttons: browsers report a gamepad only then. "Buttons of the gamepad" says what each button does.
+- Many games jump with "up". "One more key for up" puts it on a key of your choice, and a button of the gamepad can be "up" as well.
+- A game remembers its controls. "Controls" in the overlay shows how the game you play is controlled now.
 - During play, move the pointer to the lower part of the picture, or touch the picture, for the overlay with pause, saves, disks and settings.
+- The lights below the picture show which disk drive is working, in full screen too.
 
 The [keyboard map and the shortcuts](#keyboard) have a section of their own.
 
@@ -45,6 +72,11 @@ The [keyboard map and the shortcuts](#keyboard) have a section of their own.
 **It runs too slowly.** The speed is shown below the picture. Close other busy tabs and programs, and keep the device out of its energy-saving mode.
 
 **Games or saves are gone.** They are kept in this browser, on this device, for this address. A private window, another browser and another device each have a storage of their own. The [Storage view](view:storage) says whether the browser has agreed to keep the data, and "Export saves" makes a copy outside the browser.
+
+- If Ramona finds that something is missing, it says at the next start what it was. If the browser cleared everything, nothing is left that could tell, and the library is simply empty.
+- Add the Kickstart again, then import the same disk images again. Saves that are still in the browser return to their games.
+- If you have an exported file, use "Import saves" on the Storage view.
+- Ramona reminds you in the library when several saves are in no exported file. The Storage view has the switch for it.
 
 **Something else is wrong.** "Copy diagnostics" on this page copies a text that helps with a report. Nothing is sent by itself.
 

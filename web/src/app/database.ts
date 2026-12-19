@@ -3,7 +3,7 @@
 // of machines, and small settings (IndexedDB; constraint A6 in PRD
 // section 9).
 //
-// Layout of the database `ramona`, version 3:
+// Layout of the database `ramona`, version 4:
 //
 // | Store | Key | Holds | Since |
 // |---|---|---|---|
@@ -20,6 +20,7 @@
 // | `state-pictures` | the state's `id` | the small picture of each saved state, a PNG file | 3 |
 // | `load-undo` | `last` | the machine and the disks as they were before the last load of a state | 3 |
 // | `waiting-saves` | `id` | imported saves whose game is not in the library | 3 |
+// | `game-pictures` | the game's `id` | the picture the user chose for a game, a PNG or JPEG file | 4 |
 //
 // `rom-store.ts`, `library-store.ts` and `saves-store.ts` describe the
 // records. Bytes are
@@ -31,7 +32,7 @@
 // version it had.
 
 export const DATABASE_NAME = 'ramona';
-export const DATABASE_VERSION = 3;
+export const DATABASE_VERSION = 4;
 
 export const STORES = {
   romMeta: 'rom-meta',
@@ -47,6 +48,7 @@ export const STORES = {
   statePictures: 'state-pictures',
   loadUndo: 'load-undo',
   waitingSaves: 'waiting-saves',
+  gamePictures: 'game-pictures',
 } as const;
 
 /** Brings a database from `oldVersion` to {@link DATABASE_VERSION}. Each step only adds. */
@@ -70,6 +72,9 @@ export function upgrade(database: IDBDatabase, oldVersion: number): void {
     if (!has(STORES.statePictures)) database.createObjectStore(STORES.statePictures);
     if (!has(STORES.loadUndo)) database.createObjectStore(STORES.loadUndo);
     if (!has(STORES.waitingSaves)) database.createObjectStore(STORES.waitingSaves, { keyPath: 'id' });
+  }
+  if (oldVersion < 4) {
+    if (!has(STORES.gamePictures)) database.createObjectStore(STORES.gamePictures);
   }
 }
 

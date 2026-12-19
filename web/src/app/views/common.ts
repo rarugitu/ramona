@@ -90,6 +90,14 @@ export function statusLine(status: MachineStatus): HTMLElement {
   );
 }
 
+/** In place of "Ready, with …" when the user chose a ROM that the table does not list (requirement ROM-11). */
+export function unrecognisedLine(romName: string): HTMLElement[] {
+  return [
+    h('span', { class: 'status' }, h('span', { class: 'status-mark', 'aria-hidden': 'true' }, '?'), texts.machines.startsOn(romName)),
+    h('span', { class: 'hint' }, texts.machines.startsOnHint),
+  ];
+}
+
 /** Where to find the missing ROM: the Amiga Forever file name and folder (requirement ROM-5). */
 export function missingHint(status: MachineStatus): HTMLElement | null {
   if (status.using !== null) return null;

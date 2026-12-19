@@ -13,7 +13,8 @@
 //
 // While "joystick keys" are on, the keys of the chosen layout (see
 // `joystick-layouts.ts`: the arrow keys and the space bar to begin with) are
-// a joystick in controller port 2, and do not reach the Amiga keyboard. This
+// a joystick, in controller port 2 unless the user changed that (see
+// `ports.ts`), and do not reach the Amiga keyboard. This
 // is on to begin with (requirement IN-5: "mouse in port 1, joystick in port
 // 2, both active at once"); with it off, they are keys of the Amiga again.
 //
@@ -31,11 +32,6 @@
 import { JOYSTICK_KEYS, type JoystickKeys } from './joystick-layouts.ts';
 
 export { JOYSTICK, JOYSTICK_KEYS } from './joystick-layouts.ts';
-
-/** The controller port of the joystick: port 2, which the core counts as 1. */
-export const JOYSTICK_PORT = 1;
-/** The controller port of the mouse: port 1, which the core counts as 0. */
-export const MOUSE_PORT = 0;
 
 /** What Ramona itself does. */
 export type AppShortcut = 'release' | 'pause' | 'fullscreen' | 'joystick' | 'mute' | 'disk' | 'quick-save' | 'quick-load' | 'undo-load' | 'overlay' | 'key-strip';

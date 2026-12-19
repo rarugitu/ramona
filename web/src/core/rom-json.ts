@@ -91,6 +91,8 @@ export interface MachineInfo {
 export interface MachineList {
   /** The folder of an Amiga Forever installation that holds the ROM files. */
   amigaForeverFolder: string;
+  /** The sizes in bytes a ROM image must have for any machine to start on it. */
+  romSizes: number[];
   machines: MachineInfo[];
 }
 
@@ -250,6 +252,7 @@ export function parseMachines(json: string): MachineList {
   if (!Array.isArray(machines)) throw new CoreFormatError('"machines" is not a list');
   return {
     amigaForeverFolder: readString(value, 'amiga_forever_folder'),
+    romSizes: readSizes(value, 'rom_sizes'),
     machines: machines.map((machine: unknown): MachineInfo => {
       if (!isRecord(machine)) throw new CoreFormatError('a machine is not an object');
       return {

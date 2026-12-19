@@ -31,7 +31,7 @@ import type { StateFailure } from '../core/state-json.ts';
 import type { FromWorker, LoadDisk, LoadedState, SavedState, ToWorker } from '../emu/protocol.ts';
 import { CORE_FILE, WORKER_FILE } from './build-info.ts';
 import { Observable } from './dom.ts';
-import { JOYSTICK_PORT, MOUSE_PORT } from './input-map.ts';
+import type { Port } from './ports.ts';
 import { log } from './log.ts';
 import { playSettings } from './play-settings.ts';
 import type { MachineChoice } from './session-settings.ts';
@@ -544,18 +544,18 @@ export function sendKey(raw: number, down: boolean): void {
   if (isOn()) send({ type: 'key', raw, down });
 }
 
-/** The joystick in port 2. */
-export function sendJoystick(bits: number): void {
-  if (isOn()) send({ type: 'joystick', port: JOYSTICK_PORT, bits });
+/** The switches of the joystick in a controller port. */
+export function sendJoystick(port: Port, bits: number): void {
+  if (isOn()) send({ type: 'joystick', port, bits });
 }
 
-/** The mouse in port 1 moved, in counts. */
-export function sendMouseMove(dx: number, dy: number): void {
-  if (machineState.get().phase === 'running') send({ type: 'mouse-move', port: MOUSE_PORT, dx, dy });
+/** The mouse in a controller port moved, in counts. */
+export function sendMouseMove(port: Port, dx: number, dy: number): void {
+  if (machineState.get().phase === 'running') send({ type: 'mouse-move', port, dx, dy });
 }
 
-export function sendMouseButtons(bits: number): void {
-  if (isOn()) send({ type: 'mouse-buttons', port: MOUSE_PORT, bits });
+export function sendMouseButtons(port: Port, bits: number): void {
+  if (isOn()) send({ type: 'mouse-buttons', port, bits });
 }
 
 /** A number for one insertion of a disk, never used twice in a visit. */

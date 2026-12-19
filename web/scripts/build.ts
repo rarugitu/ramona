@@ -33,6 +33,7 @@ import * as esbuild from 'esbuild';
 
 import { formatBytes } from '../src/shared/format.ts';
 import { brokenInternalLinks, renderMarkdown, type LinkTarget } from '../src/shared/markdown.ts';
+import { iconPng } from './lib/app-icon.ts';
 import { composeWorker, makeAppVersion, sha256 } from './lib/app-version.ts';
 
 const webDir = path.resolve(import.meta.dirname, '..');
@@ -373,8 +374,24 @@ async function buildApp(version: string, core: Uint8Array, guide: Guide, savesFo
   const cssFile = hashedName('app', 'css', css);
   const iconFile = hashedName('icon', 'svg', icon);
 
+  // What an installed app needs (requirement OFF-6): the web app manifest
+  // and the icon in fixed sizes. The manifest keeps its plain name, because
+  // a browser looks for changes of an installed app at that address.
+  const drawing = new TextDecoder().decode(icon);
+  const pictures = {
+    icon192: iconPng(drawing, 192, false),
+    icon512: iconPng(drawing, 512, false),
+    iconMaskable: iconPng(drawing, 512, true),
+    touchIcon: iconPng(drawing, 180, true),
+  };
+  const stems = { icon192: 'icon-192', icon512: 'icon-512', iconMaskable: 'icon-maskable-512', touchIcon: 'icon-touch-180' };
+  const pictureFile = (name: keyof typeof pictures): string => hashedName(stems[name], 'png', pictures[name]);
+  const names = { icon: iconFile, icon192: pictureFile('icon192'), icon512: pictureFile('icon512'), iconMaskable: pictureFile('iconMaskable'), touchIcon: pictureFile('touchIcon') };
+  const manifestFile = 'manifest.webmanifest';
+  const webManifest = fillTemplate(await fs.readFile(path.join(srcDir, 'app', manifestFile), 'utf8'), names);
+
   const template = await fs.readFile(path.join(srcDir, 'app', 'index.html'), 'utf8');
-  const index = fillTemplate(template, { js: scriptFile, css: cssFile, icon: iconFile }, ['build']);
+  const index = fillTemplate(template, { js: scriptFile, css: cssFile, manifest: manifestFile, ...names }, ['build']);
 
   const files: Files = new Map([
     ['index.html', text(index)],
@@ -384,6 +401,8 @@ async function buildApp(version: string, core: Uint8Array, guide: Guide, savesFo
     [workerFile, worker],
     [workletFile, worklet],
     [iconFile, icon],
+    [manifestFile, text(webManifest)],
+    ...(Object.keys(pictures) as (keyof typeof pictures)[]).map((name): [string, Uint8Array] => [pictureFile(name), pictures[name]]),
   ]);
   const app = makeAppVersion(files, version);
 

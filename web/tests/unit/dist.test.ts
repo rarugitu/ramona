@@ -160,8 +160,34 @@ test('the first load stays far below the limit', () => {
   assert.ok(appBytes < 1024 * 1024, `the app is ${appBytes} bytes`);
 });
 
+test('the web app manifest and its icons are complete, relative, and part of the offline copy', () => {
+  // Requirement OFF-6. What a browser needs to offer the installation.
+  const manifest = JSON.parse(read('app/manifest.webmanifest')) as { name: string; description: string; start_url: string; scope: string; display: string; id?: string; icons: { src: string; sizes: string; type: string; purpose: string }[] };
+  assert.equal(manifest.name, 'Ramona');
+  assert.equal(manifest.description, 'An Amiga emulator for your web browser.');
+  assert.equal(manifest.display, 'standalone');
+  // Relative to the manifest, so that the app can lie in any folder; without an `id`, which would be taken from the root of the host.
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
+  assert.equal(manifest.id, undefined);
+  const stored = parseBuildManifest(JSON.parse(read('app/build-manifest.json'))).files.map((file) => file.path);
+  assert.ok(stored.includes('manifest.webmanifest'));
+  for (const icon of manifest.icons) {
+    assert.ok(stored.includes(icon.src), `${icon.src} is not in the offline copy`);
+    if (icon.type !== 'image/png') continue;
+    const png = readFileSync(path.join(distDir, 'app', icon.src));
+    assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes, icon.src);
+  }
+  for (const [size, purpose] of [['192x192', 'any'], ['512x512', 'any'], ['512x512', 'maskable']]) {
+    assert.ok(manifest.icons.some((icon) => icon.sizes === size && icon.purpose === purpose && icon.type === 'image/png'), `${size} ${purpose}`);
+  }
+  const touch = /<link rel="apple-touch-icon" href="([^"]+)">/.exec(read('app/index.html'))?.[1] ?? '';
+  assert.ok(stored.includes(touch), 'the icon for the Dock and the home screen');
+});
+
 test('nothing copyrighted and nothing unexpected is in the build', () => {
   for (const file of files) {
-    assert.match(file, /\.(html|js|css|wasm|svg|json|webmanifest)$|^\.nojekyll$/, file);
+    assert.match(file, /\.(html|js|css|wasm|svg|json|webmanifest)$|^app\/icon-[a-z0-9-]+\.[0-9a-f]{10}\.png$|^\.nojekyll$/, file);
   }
 });

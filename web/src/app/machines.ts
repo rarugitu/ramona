@@ -15,6 +15,18 @@ export interface RomFacts {
   name: string;
   /** The machine presets the ROM serves. */
   machines: readonly string[];
+  /** The checksum of the file, where it is known. */
+  sha1?: string;
+  /** `false`: the table does not list the ROM. It can be chosen, and is never chosen by the app (requirement ROM-11). */
+  inTable?: boolean;
+}
+
+/**
+ * The identifier of a ROM that the table does not list: made from its
+ * checksum, so that it stays the same wherever the file is added again.
+ */
+export function unrecognisedId(sha1: string): string {
+  return `sha1:${sha1}`;
 }
 
 export interface MachineStatus {
@@ -24,14 +36,19 @@ export interface MachineStatus {
   using: RomFacts | null;
   /** Other stored ROMs for this machine. */
   extras: RomFacts[];
+  /** Stored ROMs that the table does not list. Ramona cannot say whether the machine works with them. */
+  unrecognised: RomFacts[];
   /** Kickstart versions accepted in place of the default, such as "3.0". */
   substituteVersions: string[];
 }
 
-/** How a Kickstart stands to a machine, as the ROM guide has it. */
-export type KickstartRole = 'default' | 'substitute' | 'optional';
+/** How a Kickstart stands to a machine, as the ROM guide has it. `unrecognised`: the table says nothing about it. */
+export type KickstartRole = 'default' | 'substitute' | 'optional' | 'unrecognised';
 
-/** The stored ROMs that can be chosen for a machine, best first, each with its role in the core's table. */
+/**
+ * The stored ROMs that can be chosen for a machine, best first, each with
+ * its role in the core's table. Those the table does not list come last.
+ */
 export function kickstartChoices(status: MachineStatus): { rom: RomFacts; role: KickstartRole }[] {
   const { machine } = status;
   const stored = [...(status.using === null ? [] : [status.using]), ...status.extras];
@@ -42,16 +59,27 @@ export function kickstartChoices(status: MachineStatus): { rom: RomFacts; role: 
       if (rom !== undefined) found.push({ rom, role });
     }
   }
+  for (const rom of status.unrecognised) {
+    if (!found.some((choice) => choice.rom === rom)) found.push({ rom, role: 'unrecognised' });
+  }
   return found;
+}
+
+/** The stored choice of a Kickstart as one of those on offer, or `null` if none was chosen or it is not stored. */
+export function chosenKickstart(status: MachineStatus, chosen: string | null): { rom: RomFacts; role: KickstartRole } | null {
+  if (chosen === null) return null;
+  // A ROM can enter the table in a later version of Ramona: a choice by its checksum still finds it.
+  return kickstartChoices(status).find(({ rom }) => rom.id === chosen || (rom.sha1 !== undefined && unrecognisedId(rom.sha1) === chosen)) ?? null;
 }
 
 /**
  * The ROM a machine starts on: the one that was chosen, if it is stored and
- * the table names it for this machine, and otherwise the best there is.
- * `null`: there is none.
+ * can be chosen for this machine, and otherwise the best the table names
+ * for it. `null`: there is none. A ROM that the table does not list is
+ * never taken by itself.
  */
 export function kickstartFor(status: MachineStatus, chosen: string | null): RomFacts | null {
-  return kickstartChoices(status).find((choice) => choice.rom.id === chosen)?.rom ?? status.using;
+  return chosenKickstart(status, chosen)?.rom ?? status.using;
 }
 
 /** Works out whether a machine is ready, given the core's table and the stored ROMs. */
@@ -77,7 +105,9 @@ export function machineStatus(
     if (version !== undefined && !substituteVersions.includes(version)) substituteVersions.push(version);
   }
 
-  return { machine, ready: using !== null, using, extras, substituteVersions };
+  // A stored ROM without a machine was kept as unrecognised by an earlier version, whose table did not list it yet.
+  const unrecognised = stored.filter((rom) => rom.inTable === false || rom.machines.length === 0);
+  return { machine, ready: using !== null, using, extras, unrecognised, substituteVersions };
 }
 
 export function allMachineStatuses(
@@ -86,4 +116,9 @@ export function allMachineStatuses(
   stored: readonly RomFacts[],
 ): MachineStatus[] {
   return machines.map((machine) => machineStatus(machine, table, stored));
+}
+
+/** The machines a game could be tried on instead: those this version has, with a Kickstart to start on (requirement LIB-13). */
+export function otherMachines(statuses: readonly MachineStatus[], current: string): MachineStatus[] {
+  return statuses.filter((status) => status.machine.id !== current && status.machine.available && status.using !== null);
 }

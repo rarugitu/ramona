@@ -14,8 +14,8 @@ import {
   layoutKeys,
   readCustomKeys,
 } from '../../src/app/joystick-layouts.ts';
-import { kickstartChoices, kickstartFor, machineStatus, type RomFacts } from '../../src/app/machines.ts';
-import { DEFAULT_SESSION_SETTINGS, driveCount, drivesOf, machineChoice, sameSession, sessionPart } from '../../src/app/session-settings.ts';
+import { kickstartChoices, kickstartFor, machineStatus, otherMachines, type RomFacts } from '../../src/app/machines.ts';
+import { changedSession, controlsPart, DEFAULT_SESSION_SETTINGS, driveCount, drivesOf, machineChoice, sameSession, sessionPart } from '../../src/app/session-settings.ts';
 import { Core } from '../../src/core/core.ts';
 import { parseKnownRoms, parseMachines, type MachineOptions } from '../../src/core/rom-json.ts';
 import { builtCore } from './helpers.ts';
@@ -112,4 +112,25 @@ test('a key has one meaning in a layout of the user’s own', () => {
   for (const bad of [null, 'x', {}, { ...first, up: 5 }, { ...first, up: 'ArrowDown' }, { ...first, up: 'Escape' }, { ...first, up: '<b>' }]) {
     assert.deepEqual(readCustomKeys(bad), DEFAULT_CUSTOM_KEYS);
   }
+});
+
+test('only what changed in a session is written to its game', () => {
+  const before = { ...DEFAULT_SESSION_SETTINGS };
+  assert.deepEqual(changedSession(before, { ...before, joystickCustom: { ...before.joystickCustom } }), {});
+  const now = { ...before, secondDrive: true, port1: 'none' as const };
+  assert.deepEqual(changedSession(before, now), { secondDrive: true, port1: 'none' });
+  assert.deepEqual(controlsPart({ secondDrive: true, port1: 'none', joystickUpKey: null }), { port1: 'none', joystickUpKey: null });
+});
+
+test('another machine is offered only where this version has one that can start (requirement LIB-13)', async () => {
+  const core = await Core.load(builtCore());
+  const a500 = parseMachines(await core.machines()).machines.find((machine) => machine.id === 'a500');
+  assert.ok(a500 !== undefined);
+  const rom: RomFacts = { id: a500.preferred[0] ?? '', name: 'A ROM', machines: [] };
+  const ready = machineStatus(a500, [], [rom]);
+  const other = machineStatus({ ...a500, id: 'other' }, [], [rom]);
+  assert.deepEqual(otherMachines([ready, other], 'a500').map((status) => status.machine.id), ['other']);
+  assert.deepEqual(otherMachines([ready], 'a500'), []);
+  assert.deepEqual(otherMachines([ready, machineStatus({ ...a500, id: 'other', available: false }, [], [rom])], 'a500'), []);
+  assert.deepEqual(otherMachines([ready, machineStatus({ ...a500, id: 'other' }, [], [])], 'a500'), []);
 });

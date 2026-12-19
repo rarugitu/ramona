@@ -179,6 +179,37 @@ export class Screen {
     this.#invalidate();
   }
 
+  /** A copy of the latest field, its border included, or `null` while the machine is off. */
+  field(): { pixels: ArrayBuffer; width: number; height: number } | null {
+    if (this.#current === null) return null;
+    return {
+      pixels: this.#current.buffer.slice(0, this.#frameWidth * this.#frameHeight * 4),
+      width: this.#frameWidth,
+      height: this.#frameHeight,
+    };
+  }
+
+  /**
+   * The picture as it is shown now, for a file (requirement PLAY-9): the
+   * same part of it, at the machine's own size with every line of a field
+   * twice as high, whatever the size on the screen. `null` while the machine
+   * is off.
+   */
+  picture(): HTMLCanvasElement | null {
+    if (this.#current === null) return null;
+    const source = this.#source(this.#current);
+    const area = this.area;
+    const double = source.height / this.#frameHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = area.width;
+    canvas.height = area.height * 2;
+    const context = canvas.getContext('2d');
+    if (context === null) return null;
+    context.imageSmoothingEnabled = false;
+    context.drawImage(source, area.x, area.y * double, area.width, area.height * double, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
   /** Forgets the fields and shows black: the machine is off. */
   clear(): void {
     // The buffers are not handed back: the worker has no use for those of a machine that is off.

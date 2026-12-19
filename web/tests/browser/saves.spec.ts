@@ -1117,8 +1117,8 @@ test('storage made by the version before save states is kept: its games, disks a
       }),
   );
   expect(kept).toEqual({
-    version: 3,
-    stores: ['disk-changes', 'disk-changes-meta', 'disk-data', 'disk-meta', 'games', 'load-undo', 'rom-data', 'rom-meta', 'settings', 'state-data', 'state-pictures', 'states', 'waiting-saves'],
+    version: 4,
+    stores: ['disk-changes', 'disk-changes-meta', 'disk-data', 'disk-meta', 'game-pictures', 'games', 'load-undo', 'rom-data', 'rom-meta', 'settings', 'state-data', 'state-pictures', 'states', 'waiting-saves'],
     setting: 'kept',
   });
   expect(await storedCounts(page)).toMatchObject({ games: 1, 'disk-meta': 1, 'disk-data': 1, 'disk-changes': 1, 'disk-changes-meta': 1, states: 0 });

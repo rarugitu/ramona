@@ -10,6 +10,7 @@ import { diskBytes } from '../disks.ts';
 import { LONG_FIELD_COLOUR, SHORT_FIELD_COLOUR, testRomColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors, watchRequests } from './helpers.ts';
+import { screenshots } from './library-helpers.ts';
 import { expectPicture, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
 
 const overlay = (page: Page): Locator => page.locator('.overlay');
@@ -221,11 +222,20 @@ test('in full screen the overlay and the Amiga keys are there, and the question 
   await openMachineWithTestRom(page, installHooks, coreFacts, { diskWrite: true });
   await page.goto(page.url().replace(/#.*/, '#/library'));
   await addGames(page, [{ name: 'Saver.adf', bytes: diskBytes(21) }]);
-  await page.getByRole('button', { name: 'Play Saver', exact: true }).click();
-  await expect(status(page)).toHaveAttribute('data-phase', 'running');
-  // Saved before the game writes to its disk, so that a load will take that back.
+  // Saved before the machine writes to the disk, so that a load will take that back. It writes as soon as
+  // there is a disk, so the disk goes in and the machine is saved while it is paused.
+  await page.goto(page.url().replace(/#.*/, '#/machine'));
+  await startMachine(page);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(status(page)).toHaveAttribute('data-phase', 'paused');
+  const drive = page.locator('.drive[data-drive="0"]');
+  await drive.locator('.drive-library select').selectOption({ index: 1 });
+  await drive.locator('.drive-library button').click();
+  await expect(drive.locator('.drive-disk')).toContainText('Saver.adf');
   await page.getByRole('button', { name: 'Quick save', exact: true }).click();
   await expect(page.locator('#save-status')).toHaveAttribute('data-saves', '1');
+  await expect(drive).toHaveAttribute('data-changed', 'false');
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
   await expect(page.locator('.drive[data-drive="0"]')).toHaveAttribute('data-changed', 'true', { timeout: 20_000 });
   await expect(page.locator('.drive[data-drive="0"]')).toHaveAttribute('data-unsaved', 'false', { timeout: 20_000 });
 
@@ -239,6 +249,19 @@ test('in full screen the overlay and the Amiga keys are there, and the question 
   const place = await overlay(page).boundingBox();
   const size = page.viewportSize();
   expect((place?.y ?? 0) + (place?.height ?? 0)).toBeLessThanOrEqual((size?.height ?? 0) + 1);
+
+  // Requirement DISK-4: the lights of the drives are in sight here too, below the picture and not over it.
+  const lights = page.locator('.screen-lights');
+  await expect(lights.locator('[data-light="0"]')).toHaveText(/^DF0: (idle|working, track \d+)$/);
+  await expect(lights.locator('[data-light="1"]')).toBeHidden();
+  await expect
+    .poll(async () => {
+      const row = await lights.boundingBox();
+      const picture = await page.locator('canvas.screen-picture').boundingBox();
+      return row !== null && picture !== null && picture.y + picture.height <= row.y + 1 && row.y + row.height <= (size?.height ?? 0) + 1;
+    })
+    .toBe(true);
+  await screenshots(page, 'full-screen');
 
   // The keys take their room from the picture, not from under it.
   await page.keyboard.press('Control+Alt+KeyE');
@@ -551,7 +574,7 @@ test('the keyboard map is drawn from the core’s table, in Help and in the over
   await page.goto(page.url().replace(/#.*/, '#/machine'));
   await startMachine(page);
   await page.keyboard.press('Control+Alt+KeyO');
-  await bar(page, 'Keyboard').click();
+  await bar(page, 'Controls').click();
   await expect(overlay(page).locator('.map-key')).toHaveCount(96);
   // The overlay does not reach beyond the picture: it scrolls.
   const inside = await page.evaluate(() => {

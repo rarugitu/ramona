@@ -71,6 +71,16 @@ export function readGameSettings(stored: Readonly<Record<string, unknown>>): Gam
 /** The machine a new game starts on (requirement LIB-13, as far as this version goes). */
 export const DEFAULT_MACHINE = 'a500';
 
+/** Which picture the user chose for a game; its bytes are in the store `game-pictures`. */
+export interface ChosenPicture {
+  /** `moment`: a picture of the machine (requirement LIB-12). `cover`: a picture from a file of the user's (LIB-16). */
+  kind: 'moment' | 'cover';
+  /** When it was chosen, as an ISO 8601 time. */
+  setAt: string;
+  /** The saved state the moment was taken from, with the time it was saved; `null` for the machine during play and for covers. */
+  state: { id: string; createdAt: string } | null;
+}
+
 /** A library entry: a game and its disks. */
 export interface StoredGame {
   id: string;
@@ -90,6 +100,12 @@ export interface StoredGame {
   /** ISO 8601 times. */
   addedAt: string;
   lastPlayedAt: string | null;
+  /** The picture the user chose. Without one, the picture of the latest saved state stands for the game. */
+  picture?: ChosenPicture;
+  /** Requirement LIB-15: one of the user's favourites. */
+  favourite?: boolean;
+  /** Requirement LIB-15: what the user wrote down about the game. */
+  note?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -351,6 +367,13 @@ export interface PlanServices {
    * left out, every disk gets a new identity.
    */
   diskId?(sha256: string): string | null;
+  /** The machine for games whose files say that they need the AGA chipset, if this version has one (requirement LIB-13). */
+  agaMachine?: string | null;
+}
+
+/** Whether the names of a game's files carry the marker of games for the AGA chipset. */
+export function saysAga(names: readonly string[]): boolean {
+  return names.some((name) => /(^|[^A-Za-z0-9])AGA([^A-Za-z0-9]|$)/i.test(name));
 }
 
 /**
@@ -418,7 +441,7 @@ export function planImport(existing: readonly StoredGame[], proposed: readonly P
       id: services.newId(),
       title: plan.title,
       groupKey: plan.groupKey,
-      machine: DEFAULT_MACHINE,
+      machine: services.agaMachine != null && saysAga(plan.disks.flatMap((disk) => [disk.name, disk.source])) ? services.agaMachine : DEFAULT_MACHINE,
       settings: { ...DEFAULT_GAME_SETTINGS },
       disks: plan.disks.map(makeDisk),
       addedAt: services.now().toISOString(),
@@ -463,6 +486,52 @@ export function cleanTitle(text: string): string | null {
   return title === '' ? null : title;
 }
 
+/** The most characters a note can have. */
+export const MAX_NOTE = 2000;
+
+/** A note as it is stored: its lines stay, and the space around it goes. */
+export function cleanNote(text: string): string {
+  return text.replace(/\r\n?/g, '\n').trim().slice(0, MAX_NOTE).trim();
+}
+
+/** What is on the Machine view, for an entry of its own in the library (requirement ADV-5). */
+export interface Setup {
+  title: string;
+  machine: string;
+  settings: SessionSettings;
+  /** The disk in each drive, DF0 first, or `null` for an empty one. */
+  drives: readonly (GameDisk | null)[];
+  /** The other disks of the game in DF0: the entry needs them for the swaps. */
+  others: readonly GameDisk[];
+}
+
+/**
+ * The library entry for a setup, or `null` if there is no disk in DF0: an
+ * entry starts with its first disk. Its disks are disks of their own, so that
+ * what the machine writes to one entry stays out of the other. `copies`
+ * names, for each, the disk it was made from.
+ */
+export function entryOfSetup(setup: Setup, services: PlanServices): { game: StoredGame; copies: { from: string; to: GameDisk }[] } | null {
+  const title = cleanTitle(setup.title);
+  const [first, second] = setup.drives;
+  if (title === null || first === null || first === undefined) return null;
+  const inDrives = setup.drives.filter((disk) => disk !== null);
+  const others = setup.others.filter((disk) => !inDrives.some((own) => own.id === disk.id));
+  const copies = [...inDrives, ...others].map((disk) => ({ from: disk.id, to: { ...disk, id: services.newId() } }));
+  const game: StoredGame = {
+    id: services.newId(),
+    title,
+    // The next import must not put disks into it because of their names.
+    groupKey: null,
+    machine: setup.machine,
+    settings: { ...setup.settings, spreadDisks: second !== null && second !== undefined },
+    disks: copies.map((copy) => copy.to),
+    addedAt: services.now().toISOString(),
+    lastPlayedAt: null,
+  };
+  return { game, copies };
+}
+
 /** The game with one disk moved to another place in its order. */
 export function moveDisk(game: StoredGame, diskId: string, to: number): StoredGame {
   const from = game.disks.findIndex((disk) => disk.id === diskId);
@@ -501,14 +570,24 @@ export function splitDisk(game: StoredGame, diskId: string, services: PlanServic
 /**
  * Merges `source` into `target`: its disks go behind the target's. A disk
  * whose image the target already has is not added again; it is returned in
- * `dropped`, because what was written to it has no place to go.
+ * `dropped`, because what was written to it has no place to go. A picture the
+ * user chose for the source comes along if the target has none.
  */
 export function mergeGames(target: StoredGame, source: StoredGame): { merged: StoredGame; dropped: GameDisk[] } {
   const dropped = source.disks.filter((disk) => disk.blank !== true && target.disks.some((own) => holdsImage(own, disk.sha256)));
   const added = source.disks.filter((disk) => !dropped.includes(disk));
   const played = [target.lastPlayedAt, source.lastPlayedAt].filter((time) => time !== null).sort();
+  const picture = target.picture ?? source.picture;
+  const note = [target.note, source.note].filter((text) => text !== undefined && text !== '').join('\n');
   return {
-    merged: { ...target, disks: [...target.disks, ...added], lastPlayedAt: played.at(-1) ?? null },
+    merged: {
+      ...target,
+      disks: [...target.disks, ...added],
+      lastPlayedAt: played.at(-1) ?? null,
+      ...(picture === undefined ? {} : { picture }),
+      ...(note === '' ? {} : { note: cleanNote(note) }),
+      ...(target.favourite === true || source.favourite === true ? { favourite: true } : {}),
+    },
     dropped,
   };
 }
@@ -532,14 +611,14 @@ export function sortGames(games: readonly StoredGame[], sort: Sort): StoredGame[
 
 /**
  * The games that a search finds: every word of the query has to be in the
- * title or in the name of one of the disks, whatever the case. An empty
+ * title, in the name of one of the disks or in the note, whatever the case. An empty
  * query finds everything.
  */
 export function searchGames(games: readonly StoredGame[], query: string): StoredGame[] {
   const words = query.toLowerCase().split(/\s+/).filter((word) => word !== '');
   if (words.length === 0) return [...games];
   return games.filter((game) => {
-    const text = [game.title, ...game.disks.map((disk) => disk.name)].join('\n').toLowerCase();
+    const text = [game.title, ...game.disks.map((disk) => disk.name), game.note ?? ''].join('\n').toLowerCase();
     return words.every((word) => text.includes(word));
   });
 }

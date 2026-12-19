@@ -11,8 +11,10 @@ import {
   deleteRom,
   importFiles,
   importState,
+  keepRom,
   knownRomTable,
   lastReport,
+  machineList,
   shownRoms,
   startCore,
   storedRoms,
@@ -152,7 +154,9 @@ function verdict(entry: ImportEntry): { label: string; detail: string } {
     case 'unrecognised': {
       const facts = t.detail.unrecognised(outcome.size, outcome.sha1);
       const fault = outcome.fault === null ? null : faultText(outcome.fault);
-      return { label: t.verdict.unrecognised, detail: fault === null ? facts : `${fault} ${facts}` };
+      const unusable =
+        outcome.unusable === null ? null : outcome.unusable === 'size' ? t.detail.unusableSize(machineList()?.romSizes ?? []) : t.detail.unusableSwapped;
+      return { label: t.verdict.unrecognised, detail: [fault, facts, unusable].filter((part) => part !== null).join(' ') };
     }
     case 'not-a-rom':
       return { label: t.verdict.notARom, detail: t.detail.notARom };
@@ -164,12 +168,14 @@ function verdict(entry: ImportEntry): { label: string; detail: string } {
       return { label: t.verdict.unknownKind, detail: t.detail.unknownKind };
     case 'unreadable':
       return { label: t.verdict.failed, detail: t.detail.unreadable };
+    case 'changed':
+      return { label: t.verdict.failed, detail: t.detail.changed };
     case 'failed':
       return { label: t.verdict.failed, detail: t.detail.failed(outcome.reason) };
   }
 }
 
-function reportTable(caption: string, entries: ImportEntry[], className: string): HTMLElement | null {
+function reportTable(caption: string, entries: ImportEntry[], className: string, keep: (entry: ImportEntry) => void): HTMLElement | null {
   if (entries.length === 0) return null;
   return h(
     'table',
@@ -196,7 +202,14 @@ function reportTable(caption: string, entries: ImportEntry[], className: string)
           {},
           h('th', { scope: 'row', class: 'file-name' }, entry.name),
           h('td', {}, label),
-          h('td', { class: 'detail' }, detail),
+          h(
+            'td',
+            { class: 'detail' },
+            detail,
+            entry.outcome.status === 'unrecognised' && entry.outcome.unusable === null
+              ? h('p', { class: 'buttons keep-rom' }, button(t.keep, () => keep(entry), { class: 'secondary', 'aria-label': t.keepNamed(entry.name) }))
+              : null,
+          ),
         );
         row.dataset['status'] = entry.outcome.status;
         return row;
@@ -210,6 +223,20 @@ function reportPanel(): HTMLElement {
   const summary = h('p', { role: 'status', class: 'report-summary' });
   const tables = h('div', {});
   const heading = h('h2', { tabindex: '-1' }, t.reportHeading);
+  // What became of "Keep it anyway". The focus goes here: the button is gone by then.
+  const announce = h('p', { role: 'status', tabindex: '-1', class: 'hint announce' });
+  let keeping = false;
+  const keep = (entry: ImportEntry): void => {
+    if (keeping) return;
+    keeping = true;
+    announce.textContent = t.keeping;
+    announce.focus();
+    void keepRom(entry).then((kept) => {
+      keeping = false;
+      const { outcome } = lastReport.get()?.entries.find((other) => other.name === entry.name) ?? entry;
+      announce.textContent = kept && 'rom' in outcome ? t.keptNow(outcome.rom.name) : t.keepFailed;
+    });
+  };
 
   lastReport.watch((report: ImportReport | null) => {
     if (report === null) {
@@ -217,6 +244,7 @@ function reportPanel(): HTMLElement {
       tables.replaceChildren();
       return;
     }
+    if (!keeping) announce.textContent = '';
     const examined = report.entries.length;
     summary.textContent =
       examined === 0
@@ -225,13 +253,14 @@ function reportPanel(): HTMLElement {
     setChildren(
       tables,
       report.truncated ? h('p', { class: 'problem' }, t.reportTruncated(MAX_IMPORT_FILES)) : null,
-      reportTable(t.reportKeptHeading, report.entries.filter((entry) => isKept(entry.outcome)), 'report-kept'),
-      reportTable(t.reportLeftOutHeading, report.entries.filter((entry) => !isKept(entry.outcome)), 'report-left-out'),
+      reportTable(t.reportKeptHeading, report.entries.filter((entry) => isKept(entry.outcome)), 'report-kept', keep),
+      reportTable(t.reportLeftOutHeading, report.entries.filter((entry) => !isKept(entry.outcome)), 'report-left-out', keep),
+      report.entries.some((entry) => entry.outcome.status === 'unrecognised' && entry.outcome.unusable === null) ? h('p', { class: 'hint' }, t.keepHint) : null,
     );
-    heading.scrollIntoView({ block: 'nearest' });
+    if (!keeping) heading.scrollIntoView({ block: 'nearest' });
   });
 
-  return h('section', { class: 'panel', id: 'import-report' }, heading, summary, tables);
+  return h('section', { class: 'panel', id: 'import-report' }, heading, summary, announce, tables);
 }
 
 function statusPanel(): HTMLElement {
@@ -298,6 +327,7 @@ function storedPanel(): HTMLElement {
       t.storedSize(rom.stored.size),
       Number.isNaN(date.getTime()) ? null : t.storedAdded(date.toLocaleDateString()),
       rom.inTable ? null : t.storedNotInTable,
+      rom.inTable ? null : t.storedSha1(rom.sha1),
     ].filter((fact) => fact !== null);
     const actions = h('div', { class: 'buttons' });
 

@@ -8,16 +8,19 @@
 // it was on. So a key press or a click never throws the user to the top.
 //
 // The picture of a game is from the user's own play: the one that was taken
-// with its latest save state, the resume point included (requirement
-// LIB-12). Until there is one the game shows a neutral placeholder, drawn
-// by the style sheet.
+// with its latest save state, the resume point included, or the one the user
+// chose (requirement LIB-12). Until there is one the game shows a neutral
+// placeholder, drawn by the style sheet.
 
+import { noteExport } from '../data-watch.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { driveSlots } from '../emulator.ts';
 import { collectPickedFiles } from '../file-drop.ts';
+import { isChosenState, useAutomaticPicture, useCover, useStatePicture } from '../game-picture.ts';
 import {
   addBlankDisk,
   changeSets,
+  chosenPicture,
   diskAsFile,
   games,
   importGames,
@@ -32,13 +35,16 @@ import {
   renameGame,
   restoreOriginal,
   setDiskProtected,
+  setFavourite,
   setGameMachine,
+  setGameNote,
   setGameSettings,
   splitGameDisk,
   storedDisks,
 } from '../library.ts';
 import {
   compareNames,
+  MAX_NOTE,
   searchGames,
   sortGames,
   SORTS,
@@ -49,12 +55,13 @@ import {
 } from '../library-model.ts';
 import type { ChangeSummary } from '../library-store.ts';
 import { MAX_IMPORT_FILES } from '../rom-import.ts';
-import { continueGame, exportSaves, statePicture, stateRecords } from '../saves.ts';
+import { continueGame, exportSaves, stateLabel, statePicture, stateRecords, statesOf } from '../saves.ts';
 import { coreState, startCore, storeProblem } from '../state.ts';
 import type { SessionSettings } from '../session-settings.ts';
 import { drawPicture, PICTURE_HEIGHT, PICTURE_WIDTH } from '../state-picture.ts';
 import { texts } from '../texts.ts';
 import type { MachineStatus } from '../machines.ts';
+import { exportReminder } from './data-notices.ts';
 import { joystickFields, machineFields } from './play-fields.ts';
 import { checkbox, currentStatuses, download, machineSummaryList, section, viewFrame, viewLink, watchMachines, type View } from './common.ts';
 
@@ -237,7 +244,12 @@ const view = {
   note: '',
   sort: 'name' as Sort,
   query: '',
+  /** Only the favourites are shown. */
+  favourites: false,
 };
+
+/** Notes that were typed and are not stored yet, by game: a redraw of the card keeps them. */
+const noteDrafts = new Map<string, string>();
 
 let redraw: () => void = () => undefined;
 /**
@@ -427,6 +439,27 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   });
   const renameButton = keyed(button(t.rename, () => void rename(), { class: 'secondary' }), `${key}:rename`);
 
+  // What the user writes down about the game (requirement LIB-15).
+  const noteId = uniqueId('game-note');
+  const noteHintId = uniqueId('game-note-hint');
+  const note = keyed(h('textarea', { id: noteId, rows: '3', maxlength: String(MAX_NOTE), 'aria-describedby': noteHintId }), `${key}:note`);
+  note.value = noteDrafts.get(game.id) ?? game.note ?? '';
+  note.addEventListener('input', () => noteDrafts.set(game.id, note.value));
+  const storeNote = keyed(
+    button(
+      t.noteStore,
+      () => {
+        focusTarget.next = `${key}:note-store`;
+        void setGameNote(game.id, note.value).then((done) => {
+          if (done) noteDrafts.delete(game.id);
+          say(done ? t.noteStored : t.noteFailed);
+        });
+      },
+      { class: 'secondary' },
+    ),
+    `${key}:note-store`,
+  );
+
   // Machine and how the game starts (requirement LIB-9).
   const machineId = uniqueId('game-machine');
   const machine = keyed(
@@ -561,6 +594,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
         void exportSaves(game.id).then((file) => {
           if (file.ok) {
             download(file.name, file.data);
+            noteExport(game.id);
             say(texts.storage.exported(file.name, file.states, file.disks));
           } else say(file.reason === 'nothing' ? texts.storage.exportNothing : texts.storage.exportFailed(file.message));
         });
@@ -576,6 +610,8 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
     { class: 'game-details' },
     h('p', { class: 'field' }, h('label', { for: titleId }, t.titleLabel), title, renameButton),
     h('p', { class: 'hint game-note', role: 'status' }, view.note),
+    h('p', { class: 'field game-own' }, h('label', { for: noteId }, t.noteLabel), note, storeNote),
+    h('p', { class: 'hint', id: noteHintId }, t.noteHint),
     h(
       'fieldset',
       { class: 'plain' },
@@ -590,6 +626,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
     h('ol', { class: 'game-disks' }, ...game.disks.map((disk, index) => diskItem(game, disk, index, around))),
     h('p', { class: 'buttons' }, blank),
     h('p', { class: 'hint' }, t.addBlankHint),
+    ...pictureFields(game, around),
     h('h4', {}, t.savesHeading),
     h('p', { class: 'game-saves' }, t.savesFacts(withStates, withChanges)),
     h('p', { class: 'buttons' }, exportButton),
@@ -600,26 +637,91 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   );
 }
 
-/** The pictures as drawn, by state and time of saving: a redraw of the card does not read them again. */
+/** The pictures a game can have, each one a button (requirement LIB-12). */
+function pictureFields(game: StoredGame, around: Surroundings): HTMLElement[] {
+  const saved = around.states.get(game.id);
+  const choices: HTMLElement[] = [];
+  const choice = (key: string, label: string, source: PictureSource, used: boolean, act: () => Promise<boolean>): void => {
+    const control = keyed(
+      button(
+        '',
+        () => {
+          if (used) return;
+          focusTarget.next = `${game.id}:${key}`;
+          void act().then((done) => say(done ? t.pictureChanged : texts.saves.pictureFailed));
+        },
+        { class: 'picture-choice', 'aria-label': label, 'aria-pressed': String(used) },
+      ),
+      `${game.id}:${key}`,
+    );
+    const canvas = h('canvas', { width: String(PICTURE_WIDTH), height: String(PICTURE_HEIGHT), 'aria-hidden': 'true' });
+    void source.read().then((file) => (file === null ? false : drawPicture(canvas, file)));
+    control.append(canvas, h('span', {}, label));
+    choices.push(h('li', {}, control));
+  };
+  const chosen = chosenSource(game);
+  if (saved?.picture != null) choice('picture-automatic', t.pictureAutomatic, stateSource(saved.picture), chosen === null, () => useAutomaticPicture(game.id));
+  const records = statesOf(game.id).filter((record) => record.picture);
+  if (chosen !== null && !records.some((record) => isChosenState(game, record))) choice('picture-chosen', game.picture?.kind === 'cover' ? t.pictureCover : t.pictureChosen, chosen, true, () => Promise.resolve(true));
+  for (const record of records) choice(`picture-${record.id}`, stateLabel(record), stateSource(record), isChosenState(game, record), () => useStatePicture(record.id));
+  // A picture from a file of the user's (requirement LIB-16).
+  const input = h('input', { type: 'file', class: 'visually-hidden', accept: 'image/png,image/jpeg,image/webp,image/gif', 'aria-label': t.coverFileNamed(game.title), 'aria-hidden': 'true', tabindex: '-1' });
+  input.dataset['picker'] = 'cover';
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file === undefined) return;
+    void useCover(game.id, file).then((done) => say(done ? t.pictureChanged : t.coverFailed));
+  });
+  const fromFile = keyed(button(t.coverFile, () => input.click(), { class: 'secondary', 'aria-label': t.coverFileNamed(game.title) }), `${game.id}:cover`);
+  return [
+    h('h4', {}, t.pictureHeading),
+    h('p', { class: 'hint' }, t.pictureHint),
+    choices.length === 0 ? h('p', { class: 'hint' }, t.pictureNone) : h('ul', { class: 'picture-choices' }, ...choices),
+    h('p', { class: 'buttons' }, fromFile, input),
+    h('p', { class: 'hint' }, t.coverHint),
+  ];
+}
+
+/** Where a picture of a card comes from, with a key that changes whenever the picture does. */
+interface PictureSource {
+  key: string;
+  read: () => Promise<Uint8Array<ArrayBuffer> | null>;
+}
+
+function stateSource(state: { id: string; createdAt: string }): PictureSource {
+  return { key: `${state.id}@${state.createdAt}`, read: () => statePicture(state.id) };
+}
+
+function chosenSource(game: StoredGame): PictureSource | null {
+  return game.picture === undefined ? null : { key: `${game.id}@chosen@${game.picture.setAt}`, read: () => chosenPicture(game.id) };
+}
+
+/** The pictures as drawn: a redraw of the card does not read them again. */
 const pictures = new Map<string, HTMLElement>();
 
-/** The picture of a state, or the neutral placeholder. It says nothing that the text beside it does not. */
-function gamePicture(state: { id: string; createdAt: string } | null): HTMLElement {
+/** A picture, or the neutral placeholder. It says nothing that the text beside it does not. */
+function gamePicture(source: PictureSource | null): HTMLElement {
   const placeholder = h('div', { class: 'game-picture', 'aria-hidden': 'true' }, h('span', {}));
-  if (state === null) return placeholder;
-  const key = `${state.id}@${state.createdAt}`;
+  if (source === null) return placeholder;
+  const key = source.key;
   const known = pictures.get(key);
   if (known !== undefined) return known;
   const canvas = h('canvas', { width: String(PICTURE_WIDTH), height: String(PICTURE_HEIGHT) });
   const element = h('div', { class: 'game-picture', 'aria-hidden': 'true' }, canvas);
   element.dataset['drawn'] = 'false';
-  void statePicture(state.id).then(async (file) => {
+  void source.read().then(async (file) => {
     if (file !== null && (await drawPicture(canvas, file))) element.dataset['drawn'] = 'true';
     // Not there after all: the placeholder.
     else element.replaceChildren(h('span', {}));
   });
   pictures.set(key, element);
   return element;
+}
+
+/** What stands for a game: what the user chose, or else the latest state that has a picture (requirement LIB-12). */
+function pictureOf(game: StoredGame, saved: SavedSummary | undefined): PictureSource | null {
+  return chosenSource(game) ?? (saved?.picture == null ? null : stateSource(saved.picture));
 }
 
 let announceRemoved: (text: string) => void = () => undefined;
@@ -657,10 +759,23 @@ function card(game: StoredGame, around: Surroundings): HTMLElement {
     `${game.id}:details`,
   );
 
+  const favourite = game.favourite === true;
+  const star = keyed(
+    button(
+      favourite ? `★ ${t.favourite}` : `☆ ${t.favourite}`,
+      () => {
+        focusTarget.next = `${game.id}:favourite`;
+        void setFavourite(game.id, !favourite);
+      },
+      { class: 'secondary', 'aria-label': t.favouriteNamed(game.title), 'aria-pressed': String(favourite) },
+    ),
+    `${game.id}:favourite`,
+  );
+
   const element = h(
     'li',
     { class: 'game' },
-    gamePicture(saved?.picture ?? null),
+    gamePicture(pictureOf(game, saved)),
     h('h3', { class: 'game-title' }, game.title),
     h(
       'p',
@@ -676,12 +791,14 @@ function card(game: StoredGame, around: Surroundings): HTMLElement {
         .filter((fact) => fact !== null)
         .join(' · '),
     ),
-    h('p', { class: 'buttons' }, play, start, toggle),
+    game.note === undefined || open ? null : h('p', { class: 'game-own-note' }, game.note),
+    h('p', { class: 'buttons' }, play, start, toggle, star),
     open ? details(game, around) : null,
   );
   element.dataset['game'] = game.title;
   element.dataset['open'] = String(open);
   element.dataset['states'] = String(saved?.count ?? 0);
+  element.dataset['picture'] = game.picture?.kind ?? (saved?.picture == null ? 'none' : 'automatic');
   return element;
 }
 
@@ -693,6 +810,11 @@ function gamesPanel(): HTMLElement {
   const search = keyed(h('input', { type: 'search', id: searchId, autocomplete: 'off' }), 'search');
   const sortId = uniqueId('library-sort');
   const sort = h('select', { id: sortId }, ...SORTS.map((value) => h('option', { value }, t.sortOption[value])));
+  // Requirement LIB-15. The switch is there once there is a favourite.
+  const onlyFavourites = checkbox(t.favouritesOnly, (checked) => {
+    view.favourites = checked;
+    redraw();
+  });
   const count = h('p', { class: 'hint library-count', role: 'status' });
   const removedNote = h('p', { class: 'hint', role: 'status' });
   const list = h('ul', { class: 'games' });
@@ -701,12 +823,14 @@ function gamesPanel(): HTMLElement {
     { class: 'library-tools' },
     h('p', { class: 'field' }, h('label', { for: searchId }, t.search), search),
     h('p', { class: 'field' }, h('label', { for: sortId }, t.sort), sort),
+    onlyFavourites.row,
   );
   const empty = h(
     'div',
     { class: 'library-empty' },
     h('h3', {}, t.emptyHeading),
     ...t.empty.map((paragraph) => h('p', {}, paragraph)),
+    h('p', {}, t.emptyGone, ' ', viewLink('help', t.emptyGoneLink, 'start-troubleshooting', 'plain')),
     h('p', { class: 'buttons' }, viewLink('roms', t.goToRoms), viewLink('machine', t.goToMachine)),
   );
   const loading = h('p', { class: 'hint' }, t.loading);
@@ -726,7 +850,11 @@ function gamesPanel(): HTMLElement {
     list.hidden = all.length === 0;
     if (view.open !== null && !all.some((game) => game.id === view.open)) view.open = null;
 
-    const shown = sortGames(searchGames(all, view.query), view.sort);
+    const anyFavourite = all.some((game) => game.favourite === true);
+    if (!anyFavourite) view.favourites = false;
+    onlyFavourites.row.hidden = !anyFavourite;
+    onlyFavourites.input.checked = view.favourites;
+    const shown = sortGames(searchGames(all, view.query), view.sort).filter((game) => !view.favourites || game.favourite === true);
     count.textContent = all.length === 0 ? '' : shown.length === 0 ? t.noneFound : t.shown(shown.length, all.length);
 
     const changes = new Map(changeSets.get().map((entry) => [entry.diskId, entry]));
@@ -748,7 +876,7 @@ function gamesPanel(): HTMLElement {
     const active = document.activeElement;
     const before = active instanceof HTMLElement && panel.contains(active) ? active : null;
     const beforeKey = before?.dataset['key'] ?? null;
-    const typed = before instanceof HTMLInputElement && before.type === 'text' ? { value: before.value, at: before.selectionStart } : null;
+    const typed = (before instanceof HTMLInputElement && before.type === 'text') || before instanceof HTMLTextAreaElement ? { value: before.value, at: before.selectionStart } : null;
 
     const elements = shown.map((game) => {
       const open = view.open === game.id;
@@ -767,7 +895,7 @@ function gamesPanel(): HTMLElement {
         machines,
         game.disks.map((disk) => [changes.get(disk.id) ?? null, drives.get(disk.id) ?? null, volumes.get(disk.sha256) ?? null]),
         states.get(game.id) ?? null,
-        open ? [view.asking, view.note, around.others, around.status] : null,
+        open ? [view.asking, view.note, around.others, around.status, statesOf(game.id).map((record) => [record.id, record.createdAt, stateLabel(record)])] : null,
       ]);
       const before = drawn.get(game.id);
       if (before !== undefined && before.signature === signature) return before.element;
@@ -775,8 +903,9 @@ function gamesPanel(): HTMLElement {
       drawn.set(game.id, { signature, element });
       return element;
     });
+    const wanted = new Set(all.map((game) => pictureOf(game, states.get(game.id))?.key));
     for (const key of [...pictures.keys()]) {
-      if (![...states.values()].some((entry) => entry.picture !== null && key === `${entry.picture.id}@${entry.picture.createdAt}`)) pictures.delete(key);
+      if (!wanted.has(key)) pictures.delete(key);
     }
     for (const id of [...drawn.keys()]) {
       if (!shown.some((game) => game.id === id)) drawn.delete(id);
@@ -805,7 +934,7 @@ function gamesPanel(): HTMLElement {
       const again = before.isConnected ? before : find(beforeKey);
       const fallback = find(`${(beforeKey ?? '').split(':')[0]}:details`) ?? find('search') ?? document.getElementById('view-library-title');
       (again ?? fallback)?.focus();
-      if (typed !== null && again instanceof HTMLInputElement && again !== before) {
+      if (typed !== null && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement) && again !== before) {
         again.value = typed.value;
         again.setSelectionRange(typed.at, typed.at);
       }
@@ -834,5 +963,5 @@ function gamesPanel(): HTMLElement {
 }
 
 export function libraryView(): View {
-  return viewFrame('library', t.heading, addPanel(), reportPanel(), gamesPanel(), section(t.machinesHeading, machineSummaryList(false)));
+  return viewFrame('library', t.heading, exportReminder(), addPanel(), reportPanel(), gamesPanel(), section(t.machinesHeading, machineSummaryList(false)));
 }

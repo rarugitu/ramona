@@ -1,5 +1,6 @@
 // What a session is started and played with: the machine's configuration
-// (requirement ADV-1) and the keys of the joystick (IN-4). The play settings
+// (requirement ADV-1), what is in its controller ports (IN-7) and the keys
+// of the joystick (IN-4). The play settings
 // hold one set of these, and every game of the library remembers its own
 // (LIB-9).
 //
@@ -8,9 +9,10 @@
 // a stored choice that the core does not offer is treated as not chosen.
 
 import type { MachineOptions, VideoStandard } from '../core/rom-json.ts';
-import { DEFAULT_CUSTOM_KEYS, JOYSTICK_LAYOUTS, readCustomKeys, type CustomKeys, type JoystickLayout } from './joystick-layouts.ts';
+import { assignable, DEFAULT_CUSTOM_KEYS, JOYSTICK_LAYOUTS, readCustomKeys, type CustomKeys, type JoystickLayout } from './joystick-layouts.ts';
+import { DEFAULT_PAD_ACTIONS, DEFAULT_PORTS, readPadActions, readPorts, type PadAction, type PortSettings } from './ports.ts';
 
-export interface SessionSettings {
+export interface SessionSettings extends PortSettings {
   /** The machine gets a second disk drive, DF1. */
   secondDrive: boolean;
   /** A third one, DF2. The drives form a chain: it needs the second. */
@@ -24,11 +26,15 @@ export interface SessionSettings {
   /** Bytes of slow memory, or `null` for the preset's. */
   slowMemory: number | null;
   video: VideoStandard;
-  /** The keys of the joystick layout move the joystick in port 2 (requirement IN-5: on to begin with). */
+  /** The keys of the joystick layout move the joystick (requirement IN-5: on to begin with), if a port has one that uses them. */
   joystickKeys: boolean;
   joystickLayout: JoystickLayout;
   /** The user's own layout, for `custom`. */
   joystickCustom: CustomKeys;
+  /** One more key for "up", or `null`. */
+  joystickUpKey: string | null;
+  /** What the buttons of a gamepad do, by their number in the standard layout. */
+  padActions: readonly PadAction[];
 }
 
 export const DEFAULT_SESSION_SETTINGS: Readonly<SessionSettings> = {
@@ -39,9 +45,12 @@ export const DEFAULT_SESSION_SETTINGS: Readonly<SessionSettings> = {
   chipMemory: null,
   slowMemory: null,
   video: 'pal',
+  ...DEFAULT_PORTS,
   joystickKeys: true,
   joystickLayout: 'arrows-space',
   joystickCustom: DEFAULT_CUSTOM_KEYS,
+  joystickUpKey: null,
+  padActions: DEFAULT_PAD_ACTIONS,
 };
 
 /** Reads stored settings. Each value is checked by itself; one that is missing or of the wrong kind gives its default. */
@@ -52,6 +61,7 @@ export function readSessionSettings(values: Readonly<Record<string, unknown>>): 
   const size = (value: unknown): number | null => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null);
   const kickstart = values['kickstart'];
   const layout = values['joystickLayout'] as JoystickLayout;
+  const upKey = values['joystickUpKey'];
   return {
     secondDrive: flag('secondDrive'),
     thirdDrive: flag('thirdDrive'),
@@ -60,9 +70,12 @@ export function readSessionSettings(values: Readonly<Record<string, unknown>>): 
     chipMemory: size(values['chipMemory']),
     slowMemory: size(values['slowMemory']),
     video: values['video'] === 'ntsc' ? 'ntsc' : 'pal',
+    ...readPorts(values),
     joystickKeys: flag('joystickKeys'),
     joystickLayout: JOYSTICK_LAYOUTS.includes(layout) ? layout : defaults.joystickLayout,
     joystickCustom: readCustomKeys(values['joystickCustom']),
+    joystickUpKey: typeof upKey === 'string' && assignable(upKey) ? upKey : null,
+    padActions: readPadActions(values['padActions']),
   };
 }
 
@@ -75,6 +88,20 @@ export function sessionPart(settings: SessionSettings): SessionSettings {
 
 export function sameSession(a: SessionSettings, b: SessionSettings): boolean {
   return JSON.stringify(sessionPart(a)) === JSON.stringify(sessionPart(b));
+}
+
+/** The settings of the session that differ between two sets. */
+export function changedSession(before: SessionSettings, now: SessionSettings): Partial<SessionSettings> {
+  const names = Object.keys(DEFAULT_SESSION_SETTINGS) as (keyof SessionSettings)[];
+  return Object.fromEntries(names.filter((name) => JSON.stringify(before[name]) !== JSON.stringify(now[name])).map((name) => [name, now[name]]));
+}
+
+/** What can change while a machine runs: the ports, the keys of the joystick and the buttons of a gamepad. */
+const CONTROLS = ['port1', 'port2', 'joystickKeys', 'joystickLayout', 'joystickCustom', 'joystickUpKey', 'padActions'] as const satisfies readonly (keyof SessionSettings)[];
+
+/** The controls among some settings. */
+export function controlsPart(settings: Partial<SessionSettings>): Partial<SessionSettings> {
+  return Object.fromEntries(CONTROLS.filter((name) => settings[name] !== undefined).map((name) => [name, settings[name]]));
 }
 
 /** How many drives the machine gets. */

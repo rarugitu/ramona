@@ -26,6 +26,7 @@ import {
   togglePause,
   type DriveSlot,
 } from '../emulator.ts';
+import { screenshotFile, setPictureSource } from '../game-picture.ts';
 import { attachInput, capture, isMachineKey, sendMachineKey } from '../input.ts';
 import type { Shortcut } from '../input-map.ts';
 import { driveCount, machineChoice } from '../session-settings.ts';
@@ -40,13 +41,16 @@ import {
   insertFile,
   insertGameDisk,
   insertNextDisk,
+  playGame,
   playingGame,
   restoreOriginal,
+  saveSetup,
   setDiskProtected,
+  setGameMachine,
   storing,
 } from '../library.ts';
 import { compareNames, diskPlace } from '../library-model.ts';
-import type { MachineStatus as RomStatus } from '../machines.ts';
+import { chosenKickstart, otherMachines, type MachineStatus as RomStatus } from '../machines.ts';
 import { changePlaySettings, playSettings, type Scaling } from '../play-settings.ts';
 import { fullScreenSupported, isFullScreen, Screen, toggleFullScreen } from '../screen.ts';
 import { setSoundVolume, soundReport, soundState } from '../sound.ts';
@@ -54,7 +58,7 @@ import { continueGame, quickLoad, quickSave, stateRecords, undoLoad } from '../s
 import { singleState } from '../saves-model.ts';
 import { coreState, storedRomSha1 } from '../state.ts';
 import { texts } from '../texts.ts';
-import { checkbox, currentStatuses, download, missingHint, section, statusLine, viewFrame, viewLink, watchMachines, type View } from './common.ts';
+import { checkbox, currentStatuses, download, missingHint, section, statusLine, unrecognisedLine, viewFrame, viewLink, watchMachines, type View } from './common.ts';
 import { keyStripView } from './key-strip-view.ts';
 import { overlayView } from './overlay.ts';
 import { machineFields, playControls, startRom } from './play-fields.ts';
@@ -67,6 +71,14 @@ function chosenStatus(): RomStatus | null {
   const statuses = currentStatuses();
   const chosen = playSettings.get().preset;
   return statuses.find((status) => status.machine.id === chosen) ?? null;
+}
+
+/** Hands the picture on the screen to the browser as a file, and says so. */
+async function takeScreenshot(): Promise<string> {
+  const file = await screenshotFile();
+  if (file === null) return t.screenshotFailed;
+  download(file.name, file.data);
+  return t.screenshotSaved(file.name);
 }
 
 // ---------------------------------------------------------------------------
@@ -90,15 +102,23 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   const stage = h('div', { class: 'screen-stage' }, screenElement);
   const frame = h('div', { class: 'screen-frame' }, stage);
 
+  // In full screen the status line of the page is out of sight, so the drives
+  // have their lights below the picture there (requirement DISK-4).
+  const fullLights = [0, 1, 2, 3].map((drive) => h('span', { class: 'light', 'data-light': String(drive) }));
+  const fullLightsRow = h('p', { class: 'screen-lights', role: 'group', 'aria-label': t.driveLightsLabel }, ...fullLights);
+
   const strip = keyStripView(() => screen?.fit());
   let screenProblem: string | null = null;
   try {
-    screen = new Screen(canvas, frame, recycleFrame, () => strip.offsetHeight);
+    screen = new Screen(canvas, frame, recycleFrame, () => strip.offsetHeight + fullLightsRow.offsetHeight);
   } catch (error) {
     screenProblem = error instanceof Error ? error.message : String(error);
   }
   const picture = screen;
-  if (picture !== null) setFrameSink((buffer) => picture.push(buffer));
+  if (picture !== null) {
+    setFrameSink((buffer) => picture.push(buffer));
+    setPictureSource(picture);
+  }
 
   // Controls. They stay in place and are switched off when they do not
   // apply, so that the focus never sits on something that vanished.
@@ -126,6 +146,36 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   };
   const fullScreen = button(t.fullScreen, switchFullScreen, { class: 'secondary' });
   fullScreen.hidden = !fullScreenSupported(frame);
+  // Requirement PLAY-9.
+  const screenshot = button(t.screenshot, () => void takeScreenshot().then((said) => (shotNote.textContent = said)), { class: 'secondary', id: 'machine-screenshot' });
+  const shotNote = h('p', { role: 'status', class: 'hint shot-note' });
+  saves.group.append(screenshot);
+  // Requirement LIB-13: a game that does not start may want another machine.
+  const tryOther = h('div', { class: 'try-other', id: 'machine-try-other' });
+  let shownOthers = '';
+  const refreshOthers = (): void => {
+    const game = gameById(playingGame.get());
+    const others = game === null ? [] : otherMachines(currentStatuses(), game.machine);
+    const next = JSON.stringify([game?.id, others.map((status) => status.machine.id)]);
+    tryOther.hidden = game === null || others.length === 0;
+    if (next === shownOthers) return;
+    shownOthers = next;
+    setChildren(
+      tryOther,
+      ...(game === null || others.length === 0
+        ? []
+        : [
+            h('p', { class: 'hint' }, t.tryOther(game.title)),
+            h(
+              'p',
+              { class: 'buttons' },
+              ...others.map((status) =>
+                button(t.tryOn(status.machine.name), () => void setGameMachine(game.id, status.machine.id).then(() => playGame(game.id)), { class: 'secondary' }),
+              ),
+            ),
+          ]),
+    );
+  };
   const controls = h(
     'div',
     { class: 'buttons', role: 'group', 'aria-label': t.controlsLabel },
@@ -170,13 +220,15 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     const status = machineStatus.get();
     const on = status?.on === true;
     light(powerLight, !on ? 'off' : status.powerLed ? 'on' : 'dim', t.powerLight(!on ? 'off' : status.powerLed ? 'on' : 'dim'));
-    driveLights.forEach((element, index) => {
-      const drive: DriveStatus | undefined = status?.drives[index];
-      element.hidden = drive === undefined || !drive.connected;
-      if (drive === undefined) return;
-      const state = !drive.hasDisk && !drive.motor ? 'empty' : drive.motor ? 'busy' : 'idle';
-      light(element, drive.motor ? 'on' : 'off', t.driveLight(index, state, drive.cylinder));
-    });
+    for (const lights of [driveLights, fullLights]) {
+      lights.forEach((element, index) => {
+        const drive: DriveStatus | undefined = status?.drives[index];
+        element.hidden = drive === undefined || !drive.connected;
+        if (drive === undefined) return;
+        const state = !drive.hasDisk && !drive.motor ? 'empty' : drive.motor ? 'busy' : 'idle';
+        light(element, drive.motor ? 'on' : 'off', t.driveLight(index, state, drive.cylinder));
+      });
+    }
   };
 
   const refreshSpeed = (): void => {
@@ -224,6 +276,8 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     powerCycle.disabled = !on;
     powerOff.disabled = !on;
     quit.disabled = !on;
+    screenshot.disabled = !on;
+    refreshOthers();
 
     statusRow.dataset['phase'] = state.phase;
     screenElement.dataset['phase'] = state.phase;
@@ -280,6 +334,8 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     lastOwner = playingGame.get() ?? driveSlots.get().find((slot) => slot.disk !== null)?.disk?.gameId ?? null;
   };
   playingGame.watch(noteOwner);
+  playingGame.watch(refreshOthers);
+  games.watch(refreshOthers);
   driveSlots.watch(noteOwner);
   stateRecords.watch(() => refresh());
 
@@ -371,7 +427,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   attachInput({ screen: screenElement, canvas, onShortcut });
   const overlay = overlayView({ frame, stage, screen: screenElement, toggleFullScreen: switchFullScreen, onShortcut });
   stage.append(overlay.element);
-  frame.append(strip);
+  frame.append(fullLightsRow, strip);
 
   document.addEventListener('fullscreenchange', onFullScreenChange);
   document.addEventListener('webkitfullscreenchange', onFullScreenChange);
@@ -398,6 +454,8 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     saves.status,
     captured,
     swapNote,
+    shotNote,
+    tryOther,
     h('p', { class: 'hint', id: hintId }, t.keyboardHint),
     h('p', { class: 'hint' }, t.overlayHint),
     h('p', { class: 'hint' }, t.shortcutsHint),
@@ -485,15 +543,20 @@ function modelPanel(): HTMLElement {
     const found = statuses.find((status) => status.machine.id === settings.preset);
     // With the Kickstart a start would use, which may be one the user chose.
     const chosen = found === undefined ? undefined : { ...found, using: startRom(found, settings) ?? found.using };
-    setChildren(kickstart, chosen === undefined ? null : statusLine(chosen), chosen === undefined ? null : missingHint(chosen));
+    const unknown = found === undefined ? undefined : chosenKickstart(found, settings.kickstart);
+    if (chosen !== undefined && unknown?.role === 'unrecognised') setChildren(kickstart, ...unrecognisedLine(unknown.rom.name));
+    else setChildren(kickstart, chosen === undefined ? null : statusLine(chosen), chosen === undefined ? null : missingHint(chosen));
     kickstart.hidden = chosen === undefined;
 
     fields.refresh();
     locked.hidden = off;
+    const playing = gameById(playingGame.get());
+    locked.textContent = playing === null ? t.modelLocked : t.modelLockedGame(playing.title);
   };
   watchMachines(refresh);
   machineState.watch(refresh);
   playSettings.watch(refresh);
+  playingGame.watch(refresh);
 
   return section(
     t.modelHeading,
@@ -868,9 +931,58 @@ function settingsPanel(): HTMLElement {
   return section(t.settingsHeading, playControls().element);
 }
 
+// ---------------------------------------------------------------------------
+// The setup as an entry of the library (requirement ADV-5)
+
+function setupPanel(): HTMLElement {
+  const id = uniqueId('setup-title');
+  const title = h('input', { type: 'text', id, maxlength: '120', autocomplete: 'off' });
+  const said = h('p', { class: 'hint', role: 'status' });
+  const needsDisk = h('p', { class: 'hint' }, t.setupNeedsDisk);
+  /** The title as proposed last: one the user typed stays. */
+  let proposed = '';
+  const save = button(t.setupSave, () => {
+    if (title.value.trim() === '') {
+      said.textContent = t.setupNoTitle;
+      title.focus();
+      return;
+    }
+    save.disabled = true;
+    void saveSetup(title.value).then((saved) => {
+      said.textContent = saved === null ? t.setupFailed : t.setupSaved(saved);
+      const lost = document.activeElement === document.body;
+      refresh();
+      if (lost && !save.disabled) save.focus();
+    });
+  });
+  title.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !save.disabled) save.click();
+  });
+  const refresh = (): void => {
+    const disk = driveSlots.get()[0]?.disk ?? null;
+    const game = disk === null ? null : gameById(disk.gameId);
+    save.disabled = game === null;
+    needsDisk.hidden = game !== null;
+    if (title.value !== proposed) return;
+    proposed = game === null ? '' : t.setupName(game.title);
+    title.value = proposed;
+  };
+  driveSlots.watch(refresh);
+  games.watch(refresh);
+  const panel = section(
+    t.setupHeading,
+    h('p', { class: 'hint' }, t.setupIntro),
+    h('p', { class: 'field' }, h('label', { for: id }, t.setupTitle), title, save),
+    needsDisk,
+    said,
+  );
+  panel.id = 'machine-setup';
+  return panel;
+}
+
 export function machineView(): View {
   const screen = screenPanel();
-  const view = viewFrame('machine', t.heading, screen.panel, savesPanel(), modelPanel(), drivesPanel(), settingsPanel());
+  const view = viewFrame('machine', t.heading, screen.panel, savesPanel(), modelPanel(), drivesPanel(), settingsPanel(), setupPanel());
   // A view that was hidden had no size: the picture is fitted when it comes into sight.
   view.onShow = screen.onShow;
   return view;

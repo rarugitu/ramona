@@ -387,6 +387,15 @@ tbody th {
   overflow-wrap: anywhere;
 }
 
+/* Short names stay in one piece; only long ones are broken. */
+th.file-name {
+  min-width: 9rem;
+}
+
+.keep-rom {
+  margin: 0.5rem 0 0;
+}
+
 .report-summary {
   font-weight: 600;
 }
@@ -581,6 +590,27 @@ tbody th {
   gap: 0.4rem;
 }
 
+/* The lights of the drives below the picture: only in full screen, where the status line is out of sight. */
+.screen-lights {
+  display: none;
+  --muted: #c9cbd1;
+  --ready: #7dd08f;
+}
+
+.screen-frame[data-full="true"] .screen-lights {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 1.5rem;
+  min-height: 1.5rem;
+  margin: 0;
+  color: #c9cbd1;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5rem;
+}
+
 /* A light says what it shows in words as well; the lamp is decoration. */
 .lamp {
   width: 0.75rem;
@@ -737,7 +767,13 @@ input[type="search"] {
 .library-tools {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem 2rem;
+  margin-bottom: 0.75rem;
+}
+
+.library-tools > * {
+  margin: 0;
 }
 
 .library-count:empty,
@@ -878,6 +914,52 @@ input[type="search"] {
 .unsaved:empty,
 .drive-report:empty {
   display: none;
+}
+
+/* The pictures a game can have in the library. */
+.picture-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+button.picture-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  width: 100%;
+  height: auto;
+  min-height: 2.75rem;
+  padding: 0.375rem;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+button.picture-choice:hover {
+  border-color: var(--accent);
+}
+
+button.picture-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+button.picture-choice canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 736 / 568;
+  border-radius: 0.25rem;
+  background: #000;
+  object-fit: contain;
 }
 
 /* Save states */
@@ -1200,6 +1282,89 @@ button.strip-key[aria-pressed="true"] {
 .setup-fields select,
 .joystick-fields select {
   max-width: 100%;
+}
+
+.pad-fields summary {
+  min-height: 2.75rem;
+  padding: 0.625rem 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pad-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 0.25rem 1.5rem;
+}
+
+.pad-buttons .field {
+  justify-content: space-between;
+  margin: 0;
+}
+
+.pad-buttons .field label {
+  font-weight: 400;
+}
+
+/* How the current game is controlled, in the overlay. */
+.controls-ports {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.5rem 1.5rem;
+}
+
+.controls-heading {
+  font-weight: 700;
+}
+
+.controls-table th,
+.controls-table td {
+  padding: 0.25rem 0.75rem 0.25rem 0;
+}
+
+.controls-table tbody th {
+  width: 40%;
+  font-weight: 600;
+}
+
+/* What the user wrote down about a game. */
+.game-own-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.game .game-own-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+textarea {
+  flex: 1 1 16rem;
+  max-width: 40rem;
+  min-height: 5rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+/* The reminder to export saves, and what is said when stored data has gone. */
+.data-notice {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+#gone-notice {
+  max-width: 59rem;
+  margin: 1rem auto;
 }
 
 /* The notice about a newer version */

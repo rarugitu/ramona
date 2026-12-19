@@ -7,9 +7,11 @@ import { test } from 'node:test';
 
 import {
   buildImportReport,
+  cleanNote,
   cleanTitle,
   countLines,
   DEFAULT_GAME_SETTINGS,
+  entryOfSetup,
   groupDisks,
   mergeGames,
   moveDisk,
@@ -17,6 +19,7 @@ import {
   parseDiskName,
   planImport,
   readGameSettings,
+  saysAga,
   searchGames,
   sortGames,
   splitDisk,
@@ -369,4 +372,50 @@ test('a game that an earlier version stored gets the settings that came later', 
     spreadDisks: false,
   });
   assert.deepEqual(readGameSettings({}), DEFAULT_GAME_SETTINGS);
+});
+
+test('the picture the user chose stays with the target of a merge, or comes from the source if the target has none', () => {
+  const picture = (setAt: string) => ({ kind: 'moment' as const, setAt, state: null });
+  const a = game('g1', 'A', [disk('d1', 's1', 'a.adf')], { picture: picture('1') });
+  const b = game('g2', 'B', [disk('d2', 's2', 'b.adf')], { picture: picture('2') });
+  const c = game('g3', 'C', [disk('d3', 's3', 'c.adf')]);
+  assert.equal(mergeGames(a, b).merged.picture?.setAt, '1');
+  assert.equal(mergeGames(c, b).merged.picture?.setAt, '2');
+  assert.equal('picture' in mergeGames(c, game('g4', 'D', [])).merged, false);
+});
+
+test('a setup becomes an entry with disks of its own: those in the drives first, then the rest of the game', () => {
+  const [one, two, three] = [disk('d1', 'a1', 'Pair 1.adf', 1), disk('d2', 'a2', 'Pair 2.adf', 2), disk('d3', 'a3', 'Pair 3.adf', 3)];
+  const settings = { ...DEFAULT_SESSION_SETTINGS, secondDrive: true, kickstart: 'x' };
+  const made = entryOfSetup({ title: '  My   pair ', machine: 'a500', settings, drives: [two, one, null, null], others: [one, two, three] }, services());
+  assert.equal(made?.game.title, 'My pair');
+  assert.equal(made?.game.groupKey, null);
+  assert.deepEqual(made?.game.settings, { ...settings, spreadDisks: true });
+  assert.deepEqual(made?.game.disks.map((entry) => entry.sha256), ['a2', 'a1', 'a3']);
+  assert.deepEqual(made?.copies.map((copy) => copy.from), ['d2', 'd1', 'd3']);
+  assert.ok(made?.game.disks.every((entry) => !['d1', 'd2', 'd3'].includes(entry.id)));
+  assert.equal(entryOfSetup({ title: 'x', machine: 'a500', settings, drives: [one, null], others: [] }, services())?.game.settings.spreadDisks, false);
+  assert.equal(entryOfSetup({ title: 'x', machine: 'a500', settings, drives: [null, one], others: [] }, services()), null);
+  assert.equal(entryOfSetup({ title: ' ', machine: 'a500', settings, drives: [one], others: [] }, services()), null);
+});
+
+test('favourites and notes are kept when games are merged, and the search finds a note', () => {
+  const a = game('g1', 'A', [disk('d1', 's1', 'a.adf')], { note: 'F1 starts' });
+  const b = game('g2', 'B', [disk('d2', 's2', 'b.adf')], { favourite: true, note: 'Two players' });
+  const { merged } = mergeGames(a, b);
+  assert.equal(merged.favourite, true);
+  assert.equal(merged.note, 'F1 starts\nTwo players');
+  assert.deepEqual(searchGames([a, b], 'f1').map((entry) => entry.id), ['g1']);
+  assert.equal(cleanNote('  one\r\ntwo \n'), 'one\ntwo');
+  assert.equal(cleanNote('x'.repeat(5000)).length, 2000);
+});
+
+test('a file name with the AGA marker chooses the machine for it, if this version has one', () => {
+  assert.equal(saysAga(['Moon Rally (AGA).adf']), true);
+  assert.equal(saysAga(['moon_rally_aga_disk1.adf']), true);
+  assert.equal(saysAga(['Agatha.adf', 'Saga.adf']), false);
+  const plans = groupDisks([found('Moon Rally [AGA].adf', 'a1'), found('Lone Star.adf', 'b1')]);
+  const machines = (agaMachine: string | null) => planImport([], plans, { ...services(), agaMachine }).changed.map((entry) => entry.machine).sort();
+  assert.deepEqual(machines('a1200'), ['a1200', 'a500']);
+  assert.deepEqual(machines(null), ['a500', 'a500']);
 });

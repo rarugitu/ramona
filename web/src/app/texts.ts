@@ -49,6 +49,9 @@ export const texts = {
       `In Amiga Forever the file is ${file}, in the folder ${folder}.`,
     alsoAccepted: (kickstarts: string): string => `${kickstarts} is accepted in its place.`,
     alsoStored: (romName: string): string => `Also stored: ${romName}.`,
+    /** For a ROM that the table does not list: no word about whether it works (requirement ROM-11). */
+    startsOn: (romName: string): string => `Starts on ${romName}, which you chose`,
+    startsOnHint: 'Ramona does not know this ROM and cannot say whether the machine works with it.',
     coreLoading: 'The list of machines is loading with the emulation core…',
     coreMissing: 'The list of machines is part of the emulation core, which could not be loaded.',
   },
@@ -113,11 +116,13 @@ export const texts = {
       'Your games will be listed here. Ramona ships no games: add disk images of your own, with "Choose files…" above or by dropping files or a folder on this page.',
       'A game needs a Kickstart ROM to start. If you have not added one, the ROMs view tells you how.',
     ],
+    emptyGone: 'If you had games here before, the browser may have cleared its storage.',
+    emptyGoneLink: 'What to do when games are gone',
     loading: 'Reading the library…',
     goToRoms: 'Set up Kickstart ROMs',
     goToMachine: 'Open the Machine view',
     search: 'Search',
-    searchHint: 'Finds titles and the names of disk images.',
+    searchHint: 'Finds titles, the names of disk images and your notes.',
     sort: 'Sort by',
     sortOption: { name: 'Name', played: 'Last played', added: 'Added most recently' },
     shown: (shown: number, total: number): string =>
@@ -130,6 +135,14 @@ export const texts = {
 
     disks: (count: number): string => (count === 1 ? '1 disk' : `${count} disks`),
     neverPlayed: 'Not played yet',
+    favourite: 'Favourite',
+    favouriteNamed: (title: string): string => `Favourite: ${title}`,
+    favouritesOnly: 'Show favourites only',
+    noteLabel: 'Your note',
+    noteHint: 'For example which key starts the game. The search finds it, and it stands at the top of "Controls" in the overlay during play.',
+    noteStore: 'Store the note',
+    noteStored: 'The note was stored.',
+    noteFailed: 'The note was not stored.',
     lastPlayed: (date: string): string => `Last played ${date}`,
     inDrive: (drive: number): string => `In DF${drive} now`,
     play: 'Play',
@@ -140,6 +153,17 @@ export const texts = {
     fromStartNamed: (title: string): string => `Start ${title} from the beginning`,
     resumeFrom: (date: string): string => `Left on ${date}`,
     states: (count: number): string => (count === 1 ? '1 save state' : `${count} save states`),
+    pictureHeading: 'Picture',
+    pictureHint: 'The picture that stands for this game in the library. Automatic is the picture of the latest save state, and changes as you play. During play, "Use the picture on the screen" on the Machine view takes the picture of that moment.',
+    pictureNone: 'A game gets a picture with its first save state.',
+    pictureAutomatic: 'Automatic',
+    pictureChosen: 'The picture you chose',
+    pictureCover: 'Your cover',
+    coverFile: 'Choose a picture file…',
+    coverFileNamed: (title: string): string => `Choose a picture file… for ${title}`,
+    coverHint: 'A picture of your own, such as a photograph of the box: PNG, JPEG, WebP or GIF. Ramona keeps a small copy of it in this browser and nothing else of the file.',
+    coverFailed: 'The picture was not changed: the browser cannot read this file as a picture.',
+    pictureChanged: 'The picture was changed.',
     savesHeading: 'Saves',
     savesFacts: (states: number, disks: number): string => {
       const first = states === 0 ? 'No save state' : states === 1 ? '1 save state' : `${states} save states`;
@@ -269,6 +293,7 @@ export const texts = {
 
     statusLabel: 'State of the machine',
     powerLight: (state: 'off' | 'on' | 'dim'): string => `Power light: ${state}`,
+    driveLightsLabel: 'Disk drives',
     driveLight: (drive: number, state: 'empty' | 'idle' | 'busy', cylinder: number): string => {
       const name = `DF${drive}`;
       if (state === 'empty') return `${name}: empty`;
@@ -291,6 +316,29 @@ export const texts = {
     modelHeading: 'Model',
     modelLegend: 'Which machine to start',
     modelLocked: 'All of this can be changed while the machine is off.',
+    modelLockedGame: (title: string): string =>
+      `All of this can be changed while the machine is off. For ${title} it can be changed in its details in the library as well, also now: it then holds from the next start.`,
+    screenshot: 'Save a screenshot',
+    screenshotName: (title: string | null, now: Date): string => {
+      const name = title === null ? '' : `-${title.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`;
+      const two = (value: number): string => String(value).padStart(2, '0');
+      const time = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+      return `ramona${name === '-' ? '' : name}-${time}.png`;
+    },
+    screenshotSaved: (name: string): string => `${name} was handed to the browser as a download.`,
+    screenshotFailed: 'There is no picture to save.',
+    tryOther: (title: string): string => `Does ${title} not start, or not look right? It may want another machine. It then starts from the beginning, and the library remembers the machine.`,
+    tryOn: (machine: string): string => `Try it on the ${machine}`,
+    setupHeading: 'Save this setup',
+    setupIntro:
+      'Makes a new entry in the library of what is set up here: the model, its Kickstart and memory, the controls, and the disks in the drives as they are now. The new entry gets disks of its own, so what the machine writes later stays with the entry that was played. Disks of DF2 and DF3 are put in by hand when it is played.',
+    setupTitle: 'Title of the new entry',
+    setupSave: 'Save as a new entry',
+    setupName: (title: string): string => `${title} (my setup)`,
+    setupNeedsDisk: 'Put a disk into DF0 first: an entry of the library starts with its first disk.',
+    setupSaved: (title: string): string => `${title} is in the library now. The machine goes on with the disks it has.`,
+    setupFailed: 'The entry was not made.',
+    setupNoTitle: 'The new entry needs a title.',
     notAvailable: 'Not available in this version',
     checkRom:
       'A machine starts without a disk as well: to see whether a Kickstart works, start the machine with empty drives and look for the picture that asks for a disk.',
@@ -364,7 +412,7 @@ export const texts = {
     volume: 'Volume',
     mute: 'Mute',
     joystickHint:
-      'While this is on, the keys of the layout move the joystick and do not reach the Amiga keyboard. While it is off, they are keys like any other. The mouse is in port 1.',
+      'While this is on, the keys of the layout move the joystick and do not reach the Amiga keyboard. While it is off, they are keys like any other.',
     showBorder: 'Show the border around the picture',
     keyStrip: 'Show Amiga keys below the picture',
     scaling: 'Picture',
@@ -434,6 +482,15 @@ export const texts = {
       unknownKind: 'Not usable in this version',
       failed: 'Could not be examined',
     },
+    /** The name of a ROM that the table does not list. The digits tell two of them apart. */
+    unrecognisedName: (sha1: string, size: number): string => `Unrecognised ROM ${sha1.slice(0, 8)} (${formatBytes(size)})`,
+    keep: 'Keep it anyway',
+    keepNamed: (file: string): string => `Keep ${file} anyway`,
+    keeping: 'Storing the ROM…',
+    keptNow: (name: string): string => `${name} is stored. You can choose it for a machine on the Machine view.`,
+    keepFailed: 'The file was not stored. The table says why.',
+    keepHint:
+      'A ROM that Ramona does not recognise can be kept if you wish, and then chosen for a machine on the Machine view. Ramona never chooses it by itself and cannot say whether anything works with it.',
     detail: {
       added: (name: string): string => name,
       alreadyStored: (name: string): string => `${name}. An identical file is stored already; it is kept once.`,
@@ -442,6 +499,10 @@ export const texts = {
         `${name}. A valid Kickstart, but for a model that Ramona does not emulate.`,
       unrecognised: (size: number, sha1: string): string =>
         `Its checksum is not in Ramona’s table. Size: ${formatCount(size)} bytes. SHA-1: ${sha1}.`,
+      unusableSize: (sizes: readonly number[]): string =>
+        `No machine can start on it: a Kickstart has ${sizes.map(formatCount).join(' or ')} bytes.`,
+      unusableSwapped: 'No machine can start on it as it is.',
+      changed: 'The file has changed since it was examined. Add it again.',
       faultByteSwapped: (romName: string): string =>
         `This is ${romName} with every pair of bytes swapped. Ramona does not repair files: add a correct copy.`,
       faultRepeated: (romName: string, copies: number): string =>
@@ -468,6 +529,7 @@ export const texts = {
     storedAdded: (date: string): string => `Added ${date}`,
     storedSize: (size: number): string => formatBytes(size),
     storedNotInTable: 'Not in the table of this version of Ramona',
+    storedSha1: (sha1: string): string => `SHA-1: ${sha1}`,
     delete: 'Delete',
     deleteNamed: (name: string): string => `Delete ${name}`,
     deleteConfirm: (name: string): string => `Delete ${name} from this browser?`,
@@ -518,6 +580,7 @@ export const texts = {
     refused: 'Ramona asked, and the browser declined. Browsers decide this by rules of their own; you can ask again later.',
     installAdvice:
       'We recommend installing Ramona as an app, if your browser offers that in its menu: browsers are less likely to clear the data of an installed app than that of a web page.',
+    installLink: 'How to install Ramona',
     ask: 'Ask the browser to protect Ramona’s data',
     asking: 'Asking the browser…',
     spaceHeading: 'Space',
@@ -692,6 +755,16 @@ export const texts = {
     imported: 'Imported from a file of saves.',
     pictureOf: (name: string): string => `The picture of the machine when ${name} was saved`,
     noPicture: 'No picture',
+    usePicture: 'Use this picture',
+    usePictureNamed: (name: string): string => `Use this picture for the game: ${name}`,
+    usePictureNow: 'Use the picture on the screen',
+    usePictureNowNamed: 'Use the picture on the screen for this game in the library',
+    pictureUsed: 'This picture stands for the game in the library.',
+    pictureSet: 'The picture now stands for the game in the library. It stays until you choose another.',
+    pictureFailed: 'The picture could not be taken.',
+    pictureAutomatic: 'Automatic picture',
+    pictureAutomaticNamed: 'Automatic picture: show the latest save state in the library',
+    pictureAutomaticSet: 'The library shows the picture of the latest save state again.',
     machineOffHint: 'Saving needs a machine that is on. A state of this list can be loaded while the machine is off: Ramona starts the machine it was saved on.',
 
     kind: { quick: 'Quick save', resume: 'Resume point', slot: 'Unnamed slot' },
@@ -765,6 +838,38 @@ export const texts = {
     },
   },
 
+  /** The reminder to export saves (DATA-9) and what is said when stored data has gone (DATA-10). */
+  dataCare: {
+    remindLabel: 'Reminder to export saves',
+    remind: (newer: number, before: boolean): string =>
+      `${formatCount(newer)} saves are only in this browser${before ? ': they are newer than your last export' : ''}. An exported file keeps them safe if the browser clears its storage.`,
+    remindExport: 'Export all saves',
+    remindLater: 'Later',
+    remindNever: 'Do not remind me again',
+    remindOff: 'Ramona will not remind you again. The switch is on the Storage view.',
+    remindSwitch: 'Remind me to export when saves have built up',
+    newer: (count: number, day: string | null): string => {
+      const last = day === null ? 'Not everything was exported from here yet.' : `Everything was last exported on ${day}.`;
+      return count === 0 ? `${last} No save is newer than its last export.` : `${last} ${count === 1 ? '1 save is' : `${formatCount(count)} saves are`} in no exported file.`;
+    },
+    andMore: (names: string, more: number): string => `${names} and ${formatCount(more)} more`,
+    goneHeading: 'Some of Ramona’s stored data has gone.',
+    goneIntro: (day: string): string =>
+      `It was here on ${day}, and Ramona has not deleted it. The browser may have cleared it, or it was removed with a tool. Your own files on this device are not affected.`,
+    goneRoms: (count: number, names: string): string =>
+      `${count === 1 ? 'A Kickstart ROM' : `${formatCount(count)} Kickstart ROMs`}: ${names}. Add the ${count === 1 ? 'file' : 'files'} again.`,
+    goneGames: (count: number, names: string): string =>
+      `${count === 1 ? 'A game' : `${formatCount(count)} games`}: ${names}. Import the same disk images again; saves that are still here return to them.`,
+    goneDisks: (names: string): string => `Disk images of these games: ${names}. Import the same disk images again.`,
+    goneStates: (count: number): string =>
+      `${count === 1 ? 'A save state' : `${formatCount(count)} save states`}. If you have an exported file of saves, import it.`,
+    gonePrevent: 'To make this less likely, let the browser protect Ramona’s data, on the Storage view, and export your saves from time to time.',
+    goToRoms: 'Open the ROMs view',
+    goToLibrary: 'Open the Library view',
+    goToStorage: 'Open the Storage view',
+    goneClose: 'I have read this',
+  },
+
   /** What a machine is started with, on the Machine view and for each game. */
   setup: {
     kickstart: 'Kickstart',
@@ -773,8 +878,9 @@ export const texts = {
       default: (name: string): string => name,
       substitute: (name: string): string => `${name} (accepted in its place)`,
       optional: (name: string): string => `${name} (for a few early games)`,
+      unrecognised: (name: string): string => `${name} (not in Ramona’s table)`,
     },
-    kickstartHint: 'The list holds the Kickstarts you have added that the ROM guide names for this machine.',
+    kickstartHint: 'The list holds the Kickstarts you have added that the ROM guide names for this machine, and the unrecognised ROMs you kept.',
     kickstartNone: 'No Kickstart for this machine is stored yet.',
     chipMemory: 'Chip memory',
     slowMemory: 'Slow memory',
@@ -787,14 +893,26 @@ export const texts = {
     thirdDrive: 'Third disk drive (DF2)',
     fourthDrive: 'Fourth disk drive (DF3)',
 
-    joystickKeys: (layout: string, mac: boolean): string =>
-      ({
-        'arrows-space': 'Arrow keys and space bar are the joystick in port 2',
-        'arrows-ctrl': `Arrow keys and right ${mac ? 'Control' : 'Ctrl'} are the joystick in port 2`,
-        'wasd-space': 'W, A, S, D and space bar are the joystick in port 2',
-        numpad: 'The numeric pad is the joystick in port 2',
-        custom: 'Your own keys are the joystick in port 2',
-      })[layout] ?? '',
+    portLabel: (port: number): string => `Controller port ${port}`,
+    portOption: {
+      mouse: 'Mouse',
+      joystick: 'Joystick: keys or gamepad',
+      keys: 'Joystick: keys only',
+      gamepad: 'Joystick: gamepad only',
+      none: 'Nothing',
+    },
+    portsHint:
+      'Most games want the mouse in port 1 and the joystick in port 2. There is one mouse and one set of joystick keys: if you choose what the other port has, the two change places.',
+    joystickKeys: (layout: string, mac: boolean, port: number): string =>
+      `${
+        {
+          'arrows-space': 'Arrow keys and space bar are',
+          'arrows-ctrl': `Arrow keys and right ${mac ? 'Control' : 'Ctrl'} are`,
+          'wasd-space': 'W, A, S, D and space bar are',
+          numpad: 'The numeric pad is',
+          custom: 'Your own keys are',
+        }[layout] ?? 'The keys are'
+      } the joystick in port ${port}`,
     layout: 'Joystick keys',
     layoutOption: (layout: string, mac: boolean): string =>
       ({
@@ -811,11 +929,74 @@ export const texts = {
     customAsk: (name: string): string => `Press the key for ${name.toLowerCase()}, or Esc to keep the one it has.`,
     customSet: (name: string, key: string): string => `${name} is now ${key}.`,
 
-    gamepads: (usable: readonly string[], unknown: readonly string[]): string => {
-      if (usable.length > 0) return `${usable.length === 1 ? 'Gamepad' : 'Gamepads'} connected: ${usable.join(', ')}. The directional pad or the left stick is the joystick in port 2, and the four buttons on the right fire.`;
+    upKeyName: 'One more key for up',
+    upKeyNone: 'none',
+    upKeyTaken: (key: string): string => `${key} is a key of the joystick already. Choose another.`,
+    upKeyRemove: 'Remove it',
+    upKeyRemoveNamed: 'Remove it: the key added for up',
+    upKeyRemoved: 'The key added for up is an ordinary key again.',
+    upKeyHint: 'For platform games that jump with "up": a key beside the fire button can do it as well.',
+
+    padSummary: 'Buttons of the gamepad',
+    padHint: 'The directional pad and the left stick are the directions. "Up" on a button is for platform games that jump with it.',
+    padAction: { fire: 'Fire', up: 'Up', none: 'Nothing' },
+
+    gamepads: (usable: readonly string[], ports: readonly (number | null)[], unknown: readonly string[]): string => {
+      if (usable.length > 0) {
+        const names = `${usable.length === 1 ? 'Gamepad' : 'Gamepads'} connected: ${usable.join(', ')}.`;
+        const places = usable.map((name, index) => {
+          const port = ports[index] ?? null;
+          return port === null ? `${name} is in no port.` : `${name} is the joystick in port ${port + 1}.`;
+        });
+        return [names, ...places].join(' ');
+      }
       if (unknown.length > 0) return `The browser does not know the layout of this gamepad, so Ramona cannot use it: ${unknown.join(', ')}.`;
-      return 'A gamepad works as the joystick in port 2 as well. Connect it and press one of its buttons: browsers report a gamepad only then.';
+      return 'A gamepad works as a joystick as well. Connect it and press one of its buttons: browsers report a gamepad only then.';
     },
+  },
+
+  /** How the current game is controlled (PLAY-8). */
+  controls: {
+    portHeading: (port: number, device: string): string => `Port ${port}: ${device}`,
+    device: { mouse: 'mouse', joystick: 'joystick', keys: 'joystick, from the keyboard', gamepad: 'joystick, from a gamepad', none: 'nothing' },
+    or: ' or ',
+    directions: 'Directions',
+    diagonals: 'Diagonals',
+    padDirections: 'directional pad or left stick of the gamepad',
+    /** By their number in the browsers' standard layout. */
+    padButton: [
+      'lower button (A or cross)',
+      'right button (B or circle)',
+      'left button (X or square)',
+      'upper button (Y or triangle)',
+      'left shoulder button',
+      'right shoulder button',
+      'left trigger',
+      'right trigger',
+    ] as readonly string[],
+    mouse: [
+      ['Pointer', 'your mouse'],
+      ['Left mouse button', 'left button'],
+      ['Right mouse button', 'right button'],
+    ] as const,
+    mouseNote: 'A click on the picture hands the mouse to the machine, and Esc takes it back.',
+    keysOff: 'The joystick keys are switched off, so they are ordinary keys. Control+Alt+J switches them on.',
+    padHere: (names: readonly string[]): string => `Connected here: ${names.join(', ')}.`,
+    padMissing: 'No gamepad is connected for this port.',
+    keyboardHeading: 'Keyboard of the Amiga',
+    keyboardJoystick: 'The keys of the joystick do not reach the Amiga keyboard. All others are the Amiga keys in the same place.',
+    keyboardAll: 'Every key is the Amiga key in the same place.',
+    special: (mac: boolean) =>
+      [
+        ['Left and right Amiga key', `${mac ? 'left and right Command' : 'left and right Windows key'}, or Control+Alt+Comma and Control+Alt+Period`],
+        ['Help', 'Control+Alt+H'],
+        ['F1 to F10', 'the same keys, or Control+Alt+1 to 0'],
+        ['Keyboard reset', 'Control+Alt+B'],
+      ] as const,
+    does: 'On the Amiga',
+    with: 'You use',
+    change: 'To change this, open "Settings". A game of the library remembers it.',
+    mapHeading: 'Keyboard map',
   },
 
   overlay: {
@@ -832,8 +1013,8 @@ export const texts = {
     keyStrip: 'Amiga keys',
     quit: 'Quit to the library',
     quitShort: 'Quit',
-    opener: { slots: 'Saves', disks: 'Disks', settings: 'Settings', keys: 'Keyboard' },
-    panel: { slots: 'Save states', disks: 'Disks', settings: 'Settings', keys: 'Keyboard map' },
+    opener: { slots: 'Saves', disks: 'Disks', settings: 'Settings', keys: 'Controls' },
+    panel: { slots: 'Save states', disks: 'Disks', settings: 'Settings', keys: 'Controls' },
     close: 'Close',
     closeNamed: 'Close this panel of the overlay',
     slotsHint: 'Naming, overwriting and deleting states is on the Machine view, below the picture.',

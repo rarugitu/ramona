@@ -10,6 +10,7 @@
 
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { driveSlots, machineState } from '../emulator.ts';
+import { isChosenState, useAutomaticPicture, useScreenPicture, useStatePicture } from '../game-picture.ts';
 import { gameById, games, playingGame } from '../library.ts';
 import type { ViewName } from '../router.ts';
 import {
@@ -240,6 +241,27 @@ export function savesPanel(): HTMLElement {
     void saveToNewSlot();
   });
   saveNew.dataset['key'] = 'new';
+  // Requirement LIB-12: the picture that stands for the game in the library.
+  const useScreen = button(
+    t.usePictureNow,
+    () => void useScreenPicture().then((done) => {
+      note.textContent = done ? t.pictureSet : t.pictureFailed;
+    }),
+    { class: 'secondary', 'aria-label': t.usePictureNowNamed },
+  );
+  const automatic = button(
+    t.pictureAutomatic,
+    () => {
+      const game = gameById(sessionOwner());
+      if (game === null) return;
+      void useAutomaticPicture(game.id).then((done) => {
+        if (!done) return;
+        note.textContent = t.pictureAutomaticSet;
+        if (document.activeElement === document.body) useScreen.focus();
+      });
+    },
+    { class: 'secondary', 'aria-label': t.pictureAutomaticNamed },
+  );
   const none = h('p', { class: 'hint' }, t.none);
   const note = h('p', { class: 'hint saves-note', role: 'status' });
   const list = h('ul', { class: 'states' });
@@ -355,6 +377,25 @@ export function savesPanel(): HTMLElement {
       `${record.id}:delete`,
     );
 
+    const game = gameById(record.owner);
+    const used = isChosenState(game, record);
+    const asPicture =
+      !record.picture || game === null || used
+        ? null
+        : keyed(
+            button(
+              t.usePicture,
+              () => {
+                focusWish = `${record.id}:load`;
+                void useStatePicture(record.id).then((done) => {
+                  note.textContent = done ? t.pictureSet : t.pictureFailed;
+                });
+              },
+              { class: 'secondary', 'aria-label': t.usePictureNamed(label) },
+            ),
+            `${record.id}:picture`,
+          );
+
     let nameRow: HTMLElement;
     if (slot) {
       const nameId = uniqueId('state-name');
@@ -406,7 +447,8 @@ export function savesPanel(): HTMLElement {
         { class: 'state-body' },
         nameRow,
         h('p', { class: 'hint state-facts' }, h('time', { datetime: record.createdAt }, t.savedAt(time)), record.imported ? ` ${t.imported}` : null),
-        h('p', { class: 'buttons' }, load, over, remove),
+        used ? h('p', { class: 'hint state-used' }, t.pictureUsed) : null,
+        h('p', { class: 'buttons' }, load, over, asPicture, remove),
         confirm,
       ),
     );
@@ -425,12 +467,15 @@ export function savesPanel(): HTMLElement {
     panel.dataset['owner'] = ownerId === MACHINE_OWNER ? 'machine' : 'game';
     panel.dataset['states'] = String(records.length);
     saveNew.disabled = !on;
+    useScreen.hidden = game === null;
+    useScreen.disabled = !on;
+    automatic.hidden = game?.picture === undefined;
     offHint.hidden = on;
     none.hidden = records.length > 0;
     list.hidden = records.length === 0;
     if (asking !== null && !records.some((record) => asking === `overwrite:${record.id}` || asking === `delete:${record.id}`)) asking = null;
 
-    const next = JSON.stringify([ownerId, records, on, machineState.get().phase === 'starting', asking]);
+    const next = JSON.stringify([ownerId, records, on, machineState.get().phase === 'starting', asking, game?.picture ?? null]);
     if (next !== signature) {
       signature = next;
       const active = document.activeElement;
@@ -466,7 +511,7 @@ export function savesPanel(): HTMLElement {
           (element) => element.dataset['key'] === key && !(element as HTMLButtonElement).disabled && element.offsetParent !== null,
         ) ?? null);
 
-  const panel = section(t.heading, owner, h('p', { class: 'hint' }, t.intro), h('p', { class: 'buttons' }, saveNew), offHint, note, none, list);
+  const panel = section(t.heading, owner, h('p', { class: 'hint' }, t.intro), h('p', { class: 'buttons' }, saveNew, useScreen, automatic), offHint, note, none, list);
   panel.classList.add('machine-saves');
   panel.id = 'machine-saves';
 

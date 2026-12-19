@@ -48,14 +48,17 @@ import { candidateFromFile, type CollectedFiles } from './file-drop.ts';
 import {
   baseName,
   buildImportReport,
+  cleanNote,
   cleanTitle,
   countLines,
+  entryOfSetup,
   groupDisks,
   mergeGames,
   moveDisk,
   nextDiskOf,
   planImport,
   splitDisk,
+  type ChosenPicture,
   type FoundDisk,
   type GameDisk,
   type GameSettings,
@@ -69,7 +72,7 @@ import { LibraryStore, type ChangeSummary } from './library-store.ts';
 import { log } from './log.ts';
 import { kickstartFor } from './machines.ts';
 import { changePlaySettings, playSettings } from './play-settings.ts';
-import { driveCount, machineChoice, sameSession, sessionPart } from './session-settings.ts';
+import { changedSession, controlsPart, driveCount, machineChoice, sameSession, sessionPart } from './session-settings.ts';
 import { MAX_IMPORT_FILES, type CandidateFile } from './rom-import.ts';
 import { parseRoute, routeHash } from './router.ts';
 import { giveKeyboardToMachine } from './session.ts';
@@ -148,6 +151,9 @@ export function newId(): string {
 }
 
 const planServices: PlanServices = { newId, now: () => new Date() };
+
+/** The preset with the AGA chipset (requirement LIB-13). */
+const AGA_MACHINE = 'a1200';
 
 export function gameById(id: string | null): StoredGame | null {
   return id === null ? null : (games.get().find((game) => game.id === id) ?? null);
@@ -369,6 +375,7 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
   const kept = changeSets.get().filter((entry) => !inUse.has(entry.diskId));
   const plan = planImport(games.get(), groupDisks(found), {
     ...planServices,
+    agaMachine: machineStatuses().some(({ machine }) => machine.id === AGA_MACHINE && machine.available) ? AGA_MACHINE : null,
     diskId: (sha256) => {
       const at = kept.findIndex((entry) => entry.sha256 === sha256);
       return at < 0 ? null : (kept.splice(at, 1)[0]?.diskId ?? null);
@@ -648,12 +655,69 @@ export async function setGameMachine(id: string, machine: string): Promise<void>
   });
 }
 
+/** Requirement LIB-15: marks a game as a favourite, or takes the mark away. */
+export async function setFavourite(id: string, on: boolean): Promise<void> {
+  await act('Changing a game', async () => {
+    const game = gameById(id);
+    if (game === null || (game.favourite === true) === on) return;
+    const { favourite: _before, ...rest } = game;
+    await putGame(on ? { ...rest, favourite: true } : rest);
+  });
+}
+
+/** Requirement LIB-15: what the user wrote down about a game. An empty text takes the note away. */
+export async function setGameNote(id: string, text: string): Promise<boolean> {
+  const done = await act('Changing a note', async () => {
+    const game = gameById(id);
+    if (game === null) return false;
+    const note = cleanNote(text);
+    if (note === (game.note ?? '')) return true;
+    const { note: _before, ...rest } = game;
+    await putGame(note === '' ? rest : { ...rest, note });
+    return true;
+  });
+  return done === true;
+}
+
 export async function setGameSettings(id: string, change: Partial<GameSettings>): Promise<void> {
   await act('Changing a game', async () => {
     const game = gameById(id);
     if (game === null) return;
     const settings = { ...game.settings, ...change };
     if (JSON.stringify(settings) !== JSON.stringify(game.settings)) await putGame({ ...game, settings });
+  });
+  // The game that is being played follows at once in its controls; the rest
+  // is how its machine is built, and holds from the next start.
+  if (playingGame.get() !== id) return;
+  const controls = controlsPart(change);
+  if (!sameSession({ ...playSettings.get(), ...controls }, playSettings.get())) changePlaySettings(controls);
+}
+
+/**
+ * Saves what is on the Machine view as a new entry of the library
+ * (requirement ADV-5): the machine, its settings and controls, and the disks
+ * in the drives as they are now, with what the machine wrote to them. The
+ * session goes on with the disks it has. Returns the title of the entry, or
+ * `null` if none was made.
+ */
+export async function saveSetup(title: string): Promise<string | null> {
+  return act('Saving the setup', async () => {
+    await settleChanges();
+    const settings = playSettings.get();
+    const drives = driveSlots.get().map((slot) => (slot.disk === null ? null : (diskById(slot.disk.diskId)?.disk ?? null)));
+    const first = drives[0] ?? null;
+    const others = first === null ? [] : (diskById(first.id)?.game.disks ?? []);
+    const made = entryOfSetup({ title, machine: settings.preset, settings: sessionPart(settings), drives, others }, planServices);
+    if (made === null) return null;
+    const from = need();
+    for (const { from: diskId, to } of made.copies) {
+      const written = await from.changesOf(diskId);
+      if (written.length > 0) await from.storeChanges(to.id, to.sha256, written);
+    }
+    await from.changeGames({ put: [made.game] });
+    await reload();
+    log('info', `A setup was saved as a new entry with ${made.game.disks.length} disks.`);
+    return made.game.title;
   });
 }
 
@@ -662,6 +726,33 @@ export async function moveGameDisk(id: string, diskId: string, to: number): Prom
     const game = gameById(id);
     if (game !== null) await putGame(moveDisk(game, diskId, to));
   });
+}
+
+/**
+ * Sets the picture of a game (requirements LIB-12 and LIB-16): the bytes of
+ * a picture file and where it is from. `null` goes back to the automatic
+ * picture. Returns whether it is stored.
+ */
+export async function setGamePicture(id: string, chosen: { data: Uint8Array; kind: ChosenPicture['kind']; state: ChosenPicture['state'] } | null): Promise<boolean> {
+  const done = await act('Changing the picture of a game', async () => {
+    const game = gameById(id);
+    if (game === null) return false;
+    const { picture: _before, ...rest } = game;
+    const put: StoredGame = chosen === null ? rest : { ...rest, picture: { kind: chosen.kind, setAt: new Date().toISOString(), state: chosen.state } };
+    await need().changeGames({ put: [put], pictures: [[id, chosen?.data ?? null]] });
+    await reload();
+    return true;
+  });
+  return done === true;
+}
+
+/** The bytes of the picture the user chose for a game, or `null`. */
+export async function chosenPicture(id: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  try {
+    return await need().gamePicture(id);
+  } catch {
+    return null;
+  }
 }
 
 /** Splits one disk off into an entry of its own. Returns the identity of the new entry. */
@@ -684,13 +775,20 @@ export async function mergeGameInto(targetId: string, sourceId: string): Promise
     const source = gameById(sourceId);
     if (target === null || source === null || target.id === source.id) return false;
     const { merged, dropped } = mergeGames(target, source);
+    // The source's chosen picture comes along where the target has none.
+    const picture = target.picture === undefined && source.picture !== undefined ? await need().gamePicture(source.id) : null;
     const gone = dropped.map((disk) => disk.id);
     for (const diskId of gone) {
       const drive = driveOf(diskId);
       if (drive >= 0) ejectDisk(drive);
     }
     retire(gone);
-    await need().changeGames({ put: [merged], remove: [source.id], forget: gone });
+    await need().changeGames({
+      put: [merged],
+      remove: [source.id],
+      forget: gone,
+      pictures: picture === null ? [] : [[target.id, picture]],
+    });
     await reload();
     relabelSlots();
     if (playingGame.get() === source.id) playingGame.set(target.id);
@@ -814,11 +912,17 @@ export async function playGame(id: string): Promise<PlayOutcome> {
 
 // While a game runs, the Machine view shows its settings, and what the user
 // changes there is remembered with the game.
+// Only what changed: the rest may have been changed in the library since the
+// game was started.
+let lastSettings = playSettings.get();
 playSettings.watch((settings) => {
+  const before = lastSettings;
+  lastSettings = settings;
   const game = gameById(playingGame.get());
   if (game === null) return;
-  if (settings.preset !== game.machine) void setGameMachine(game.id, settings.preset);
-  if (!sameSession(settings, game.settings)) void setGameSettings(game.id, sessionPart(settings));
+  if (settings.preset !== before.preset) void setGameMachine(game.id, settings.preset);
+  const changed = changedSession(before, settings);
+  if (Object.keys(changed).length > 0) void setGameSettings(game.id, changed);
 });
 
 let lastPhase = machineState.get().phase;

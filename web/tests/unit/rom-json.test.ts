@@ -76,6 +76,7 @@ test('machines are read', () => {
   const list = parseMachines(
     JSON.stringify({
       amiga_forever_folder: 'Some/Folder',
+      rom_sizes: [262144, 524288],
       machines: [
         {
           id: 'a500',
@@ -109,6 +110,7 @@ test('machines are read', () => {
     }),
   );
   assert.equal(list.amigaForeverFolder, 'Some/Folder');
+  assert.deepEqual(list.romSizes, [262144, 524288]);
   assert.deepEqual(list.machines, [
     {
       id: 'a500',
@@ -168,5 +170,5 @@ test('anything else is refused with a reason', () => {
   assert.throws(() => parseKnownRoms('{"roms":{}}'), CoreFormatError);
   assert.throws(() => parseKnownRoms('{}'), CoreFormatError);
   assert.throws(() => parseMachines('{"machines":[]}'), CoreFormatError);
-  assert.throws(() => parseMachines('{"amiga_forever_folder":"x","machines":[{}]}'), CoreFormatError);
+  assert.throws(() => parseMachines('{"amiga_forever_folder":"x","rom_sizes":[],"machines":[{}]}'), CoreFormatError);
 });

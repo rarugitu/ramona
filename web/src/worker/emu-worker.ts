@@ -69,8 +69,14 @@ function controlsAfterLoad(machine: MachineCore, stateKeys: readonly number[]): 
   for (const raw of stateKeys) {
     if (!keysDown.has(raw)) machine.key(raw, false);
   }
-  joystickNow.forEach((bits, port) => machine.joystick(port, bits));
-  mouseButtonsNow.forEach((bits, port) => machine.mouseButtons(port, bits));
+  joystickNow.forEach((bits, port) => {
+    const buttons = mouseButtonsNow[port] ?? 0;
+    machine.joystick(port, bits);
+    machine.mouseButtons(port, buttons);
+    // The fire button and the left mouse button are one line of the port:
+    // what is said last about it holds. One device is in a port at a time.
+    if (bits !== 0) machine.joystick(port, bits);
+  });
 }
 
 /** Mouse movement that has not reached the machine yet, per controller port. */

@@ -1,6 +1,6 @@
 // The game library in the browser's storage: the disk images as they were
 // imported, the games that use them, and what machines wrote to their disks.
-// The database itself is described in `database.ts`; this file owns five of
+// The database itself is described in `database.ts`; this file owns six of
 // its stores:
 //
 // - `disk-meta`: one record per stored disk image ({@link StoredDisk}),
@@ -16,6 +16,8 @@
 // - `disk-changes-meta`: one {@link ChangeSummary} per disk that has
 //   changes, keyed by `diskId`, so that the screens can say what is stored
 //   without loading it.
+// - `game-pictures`: the bytes of the picture the user chose for a game,
+//   keyed by the game's `id`. The game's record says that there is one.
 //
 // Every operation is one transaction, so it happens completely or not at
 // all, and a write that is interrupted leaves what was there before
@@ -108,15 +110,29 @@ export class LibraryStore {
   /**
    * Writes and removes games in one step, and then removes every disk image
    * that no game uses any more, and, for the disks named in `forget`, what
-   * was written to them. Returns the checksums of the images that went.
+   * was written to them. `pictures` sets the chosen pictures of games, or
+   * takes them away (`null`); a game that goes takes its picture along.
+   * Returns the checksums of the images that went.
    */
-  async changeGames(change: { put?: readonly StoredGame[]; remove?: readonly string[]; forget?: readonly string[] }): Promise<string[]> {
-    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta];
+  async changeGames(change: {
+    put?: readonly StoredGame[];
+    remove?: readonly string[];
+    forget?: readonly string[];
+    pictures?: readonly (readonly [gameId: string, data: Uint8Array | null])[];
+  }): Promise<string[]> {
+    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.gamePictures];
     const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
     const games = transaction.objectStore(STORES.games);
     for (const game of change.put ?? []) games.put(game);
-    for (const id of change.remove ?? []) games.delete(id);
+    for (const id of change.remove ?? []) {
+      games.delete(id);
+      transaction.objectStore(STORES.gamePictures).delete(id);
+    }
+    for (const [gameId, data] of change.pictures ?? []) {
+      if (data === null) transaction.objectStore(STORES.gamePictures).delete(gameId);
+      else transaction.objectStore(STORES.gamePictures).put(ownBuffer(data), gameId);
+    }
     for (const diskId of change.forget ?? []) {
       transaction.objectStore(STORES.changes).delete(tracksOf(diskId));
       transaction.objectStore(STORES.changesMeta).delete(diskId);
@@ -136,12 +152,19 @@ export class LibraryStore {
 
   /** Removes every game and every disk image. What was written to their disks stays unless `withChanges` is set. */
   async deleteAllGames(withChanges: boolean): Promise<void> {
-    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta];
+    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.gamePictures];
     const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
-    for (const name of [STORES.games, STORES.diskMeta, STORES.diskData]) transaction.objectStore(name).clear();
+    for (const name of [STORES.games, STORES.diskMeta, STORES.diskData, STORES.gamePictures]) transaction.objectStore(name).clear();
     if (withChanges) for (const name of [STORES.changes, STORES.changesMeta]) transaction.objectStore(name).clear();
     await done;
+  }
+
+  /** The bytes of the picture the user chose for a game, or `null`. */
+  async gamePicture(gameId: string): Promise<Uint8Array<ArrayBuffer> | null> {
+    const transaction = this.#database.transaction(STORES.gamePictures, 'readonly');
+    const buffer = (await request(transaction.objectStore(STORES.gamePictures).get(gameId))) as ArrayBuffer | undefined;
+    return buffer === undefined ? null : new Uint8Array(buffer);
   }
 
   // ----- What machines wrote -----

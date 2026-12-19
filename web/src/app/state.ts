@@ -10,9 +10,10 @@ import { Observable } from './dom.ts';
 import type { CollectedFiles } from './file-drop.ts';
 import { log } from './log.ts';
 import { allMachineStatuses, type MachineStatus, type RomFacts } from './machines.ts';
-import { countByStatus, importRoms, type ImportReport } from './rom-import.ts';
+import { countByStatus, importRoms, keepUnrecognised, summarise, type ImportEntry, type ImportReport, type ImportServices } from './rom-import.ts';
 import { RomStore, type StoredRom } from './rom-store.ts';
 import { refreshStorageState, requestProtection, storageState } from './storage-status.ts';
+import { texts } from './texts.ts';
 
 export type CoreState =
   | { status: 'loading' }
@@ -128,6 +129,51 @@ async function reloadStored(): Promise<void> {
   storedRoms.set(await store.list());
 }
 
+/** What an import of ROMs needs, from the core and from the storage. */
+function importServices(core: Extract<CoreState, { status: 'ready' }>): ImportServices {
+  return {
+    identify: async (data) => parseRomInfo(await core.core.identifyRom(data)),
+    store: async (rom, data) => {
+      if (store === null) throw new Error(storeProblem.get() ?? 'The browser’s storage is not available.');
+      // The key is the checksum that the core computed from the content.
+      return store.put(rom, data, rom.sha1);
+    },
+    romSizes: core.machines.romSizes,
+    stored: (sha1) => storedRoms.get().find((entry) => entry.sha1 === sha1)?.rom ?? null,
+  };
+}
+
+/** Requirement DATA-1: after the first import that left something worth keeping, ask the browser to protect the storage. */
+async function afterKeeping(kept: number, hadRomsBefore: boolean): Promise<void> {
+  if (kept > 0 && !hadRomsBefore && storageState.get().protection !== 'protected') await requestProtection('first-import');
+  else await refreshStorageState();
+}
+
+/**
+ * Stores an unrecognised ROM of the last report, at the user's wish
+ * (requirement ROM-11). The report then says so. `true`: it is stored.
+ */
+export async function keepRom(entry: ImportEntry): Promise<boolean> {
+  const core = coreState.get();
+  const report = lastReport.get();
+  if (core.status !== 'ready' || report === null || entry.outcome.status !== 'unrecognised' || importState.get().status !== 'idle') return false;
+  const hadRomsBefore = storedRoms.get().length > 0;
+  const outcome = await keepUnrecognised(entry.outcome, importServices(core), texts.roms.unrecognisedName);
+  log('info', `An unrecognised ROM was to be kept: ${outcome.status}.`);
+  await reloadStored();
+  // Every row with this very file says the same from now on.
+  const sha1 = entry.outcome.sha1;
+  const entries = report.entries.map((other) => {
+    if (other === entry) return { ...other, outcome };
+    const same = other.outcome.status === 'unrecognised' && other.outcome.sha1 === sha1 && 'rom' in outcome;
+    return same ? { ...other, outcome: { status: 'already-stored' as const, rom: outcome.rom } } : other;
+  });
+  lastReport.set(summarise(entries, report.truncated));
+  const kept = outcome.status === 'added' || outcome.status === 'already-stored';
+  await afterKeeping(kept ? 1 : 0, hadRomsBefore);
+  return kept;
+}
+
 /** Examines the files and stores the usable ROMs. `collected` may still be reading a dropped folder. */
 export async function importFiles(collected: Promise<CollectedFiles> | CollectedFiles): Promise<void> {
   if (importState.get().status !== 'idle') return;
@@ -139,12 +185,7 @@ export async function importFiles(collected: Promise<CollectedFiles> | Collected
     const { files, truncated } = await collected;
     const hadRomsBefore = storedRoms.get().length > 0;
     const report = await importRoms(files, {
-      identify: async (data) => parseRomInfo(await core.core.identifyRom(data)),
-      store: async (rom, data) => {
-        if (store === null) throw new Error(storeProblem.get() ?? 'The browser’s storage is not available.');
-        // The key is the checksum that the core computed from the content.
-        return store.put(rom, data, rom.sha1);
-      },
+      ...importServices(core),
       progress: (done, total) => importState.set({ status: 'examining', done, total }),
     });
     report.truncated = report.truncated || truncated;
@@ -153,13 +194,7 @@ export async function importFiles(collected: Promise<CollectedFiles> | Collected
     await reloadStored();
     lastReport.set(report);
 
-    // Requirement DATA-1: after the first import that left something worth
-    // keeping, ask the browser to protect the storage.
-    if (report.kept > 0 && !hadRomsBefore && storageState.get().protection !== 'protected') {
-      await requestProtection('first-import');
-    } else {
-      await refreshStorageState();
-    }
+    await afterKeeping(report.kept, hadRomsBefore);
   } catch (error) {
     const reason = describeError(error);
     log('error', `Import failed: ${reason}`);

@@ -19,7 +19,12 @@ const META = STORES.romMeta;
 const DATA = STORES.romData;
 const SETTINGS = STORES.settings;
 
-/** What is remembered about a stored ROM. The table entry is a copy from the time of the import. */
+/**
+ * What is remembered about a stored ROM. The table entry is a copy from the
+ * time of the import. A ROM that the table did not list, kept at the user's
+ * wish (requirement ROM-11), has an entry made by `unrecognisedRom` in
+ * `rom-import.ts` instead: without a machine and without a version.
+ */
 export interface StoredRom {
   sha1: string;
   rom: KnownRom;

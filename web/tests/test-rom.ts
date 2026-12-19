@@ -46,6 +46,10 @@
 // and shows green in every long field and red in every short one, so that
 // the weaving of the two can be seen row by row.
 //
+// The sixth variant shows both ports at once: red stays the joystick in port
+// 2, green is the same for a joystick in port 1 (JOY0DAT, $DFF00A, and bit 6
+// of port A of CIA-A), and blue the lower four bits of the keyboard's byte.
+//
 // # The instructions
 //
 // Encoded by hand from the instruction formats of Motorola's "M68000
@@ -216,7 +220,7 @@ function writeTrack(p: Program, count: number, fromRom: number | null): void {
   p.put(0x317c, 0x4000, 0x0024);
 }
 
-function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null): number[] {
+function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null, bothPorts: boolean): number[] {
   const p = new Program();
 
   // LEA $DFF000,A0            the custom chip registers
@@ -304,8 +308,37 @@ function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null): 
   p.put(0x0229, 0x00bf, 0x0e00);
   p.land(noKey);
 
+  if (bothPorts) {
+    // MOVE.W $000A(A0),D3     JOY0DAT: port 1, with the same bits as JOY1DAT
+    p.put(0x3628, 0x000a);
+    // MOVE.W D3,D4
+    p.put(0x3803);
+    // LSR.W #6,D4
+    p.put(0xec4c);
+    // ANDI.W #$000C,D4
+    p.put(0x0244, 0x000c);
+    // ANDI.W #$0003,D3
+    p.put(0x0243, 0x0003);
+    // OR.W D4,D3              D3: the four joystick bits of port 1
+    p.put(0x8644);
+    // BTST #6,(A1)            the fire button of port 1: low while pressed
+    p.put(0x0811, 0x0006);
+    // BNE.S noFire1
+    const noFire1 = p.branchForward(BNE);
+    // EORI.W #$000F,D3
+    p.put(0x0a43, 0x000f);
+    p.land(noFire1);
+    // LSL.W #4,D3             they become the green part of the colour
+    p.put(0xe94b);
+  }
   // MOVE.B D2,D0              the keyboard's byte becomes green and blue
   p.put(0x1002);
+  if (bothPorts) {
+    // ANDI.W #$0F0F,D0        or, with both ports, blue only
+    p.put(0x0240, 0x0f0f);
+    // OR.W D3,D0
+    p.put(0x8043);
+  }
   // MOVE.W D0,$0180(A0)       COLOR00
   p.put(0x3140, 0x0180);
   // BRA.S loop
@@ -354,6 +387,8 @@ export interface TestRomOptions {
    * that holds `testTrackData`. The machine waits for a disk to be there.
    */
   diskWrite?: boolean | 'standard';
+  /** Show the joystick in port 1 as well, in green. */
+  bothPorts?: boolean;
 }
 
 /** The test ROM: 256 KB. */
@@ -366,7 +401,7 @@ export function testRom(options: TestRomOptions = {}): Uint8Array<ArrayBuffer> {
   view.setUint32(0, 0x00c1_0000);
   view.setUint32(4, ROM_BASE + ENTRY);
   const diskWrite = options.diskWrite === 'standard' ? 'standard' : options.diskWrite === true ? 'pattern' : null;
-  const words = options.interlace === true ? interlaceProgram() : program(options.sound === true, diskWrite);
+  const words = options.interlace === true ? interlaceProgram() : program(options.sound === true, diskWrite, options.bothPorts === true);
   if (ENTRY + 2 * words.length > TRACK_IN_ROM) throw new Error('the program runs into the words of the track');
   words.forEach((word, index) => view.setUint16(ENTRY + 2 * index, word));
   if (diskWrite === 'standard') standardTrack().forEach((word, index) => view.setUint16(TRACK_IN_ROM + 2 * index, word));
@@ -394,20 +429,30 @@ export function keyboardByte(code: number): number {
   return ~rotated & 0xff;
 }
 
+/** The four bits the program makes of a joystick, see the top of this file. */
+function stickBits(input: TestRomInput): number {
+  const right = input.right === true;
+  const left = input.left === true;
+  let bits =
+    (Number((input.down === true) !== right) << 0) |
+    (Number(right) << 1) |
+    (Number((input.up === true) !== left) << 2) |
+    (Number(left) << 3);
+  if (input.fire === true) bits ^= 0xf;
+  return bits;
+}
+
 /**
  * The colour the test ROM shows for an input, as the red, green and blue of
  * a pixel on the screen. A component of the machine's 12-bit colour is
  * widened to 8 bits by multiplying with 17.
  */
 export function testRomColour(input: TestRomInput = {}): [number, number, number] {
-  const right = input.right === true;
-  const left = input.left === true;
-  let red =
-    (Number((input.down === true) !== right) << 0) |
-    (Number(right) << 1) |
-    (Number((input.up === true) !== left) << 2) |
-    (Number(left) << 3);
-  if (input.fire === true) red ^= 0xf;
   const byte = keyboardByte(input.lastKey ?? 0xfe);
-  return [red * 17, (byte >> 4) * 17, (byte & 0xf) * 17];
+  return [stickBits(input) * 17, (byte >> 4) * 17, (byte & 0xf) * 17];
+}
+
+/** The colour of the variant that shows both ports: what the joysticks in port 1 and port 2 do. */
+export function bothPortsColour(port1: TestRomInput, port2: TestRomInput & { lastKey?: number } = {}): [number, number, number] {
+  return [stickBits(port2) * 17, stickBits(port1) * 17, (keyboardByte(port2.lastKey ?? 0xfe) & 0xf) * 17];
 }

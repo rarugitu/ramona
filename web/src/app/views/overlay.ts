@@ -10,6 +10,7 @@
 
 import { button, h, setChildren } from '../dom.ts';
 import { driveSlots, ejectDisk, machineState, machineStatus, togglePause } from '../emulator.ts';
+import { isChosenState, pictureGame, screenshotFile, useAutomaticPicture, useScreenPicture, useStatePicture } from '../game-picture.ts';
 import { capture } from '../input.ts';
 import { shortcutOf, type Shortcut } from '../input-map.ts';
 import { gameForDrive, games, insertGameDisk } from '../library.ts';
@@ -37,6 +38,8 @@ import { fullScreenSupported, isFullScreen } from '../screen.ts';
 import { quitToLibrary } from '../session.ts';
 import { drawPicture, PICTURE_HEIGHT, PICTURE_WIDTH } from '../state-picture.ts';
 import { texts } from '../texts.ts';
+import { download } from './common.ts';
+import { controlsSheet } from './controls-sheet.ts';
 import { keyboardMap } from './keyboard-map.ts';
 import { playControls } from './play-fields.ts';
 import { moment, noticeWords } from './saves-panel.ts';
@@ -132,8 +135,16 @@ export function overlayView(host: OverlayHost): Overlay {
       return { element: h('div', { class: 'overlay-sheet' }, controls.element), dispose: controls.dispose };
     },
     keys: () => {
+      // Requirement PLAY-8: how this game is controlled; then every key.
+      const controls = controlsSheet();
       const map = keyboardMap();
-      return { element: h('div', { class: 'overlay-sheet' }, map.element), dispose: map.dispose };
+      return {
+        element: h('div', { class: 'overlay-sheet' }, controls.element, h('h4', {}, texts.controls.mapHeading), map.element),
+        dispose: () => {
+          controls.dispose();
+          map.dispose();
+        },
+      };
     },
   };
 
@@ -326,10 +337,17 @@ function refill(list: HTMLElement, ...children: (HTMLElement | null)[]): void {
 function slotsPanel(): { element: HTMLElement; dispose: () => void } {
   const element = h('div', { class: 'overlay-sheet' });
   const pictures = new Map<string, HTMLCanvasElement>();
+  const list = h('div', {});
+  const said = h('p', { role: 'status' });
+  const s = texts.saves;
+  const pictureSet = (done: boolean): void => {
+    said.textContent = done ? s.pictureSet : s.pictureFailed;
+  };
   let signature = '';
   const refresh = (): void => {
     const records = statesOf(sessionOwner());
-    const next = JSON.stringify([records, loadUndo.get() !== null]);
+    const game = pictureGame();
+    const next = JSON.stringify([records, loadUndo.get() !== null, game?.id, game?.picture]);
     if (next === signature) return;
     signature = next;
     const saveNew = button(texts.saves.saveNew, () => void saveToNewSlot(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.saveNew) });
@@ -337,6 +355,33 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
     const undo = button(texts.saves.undoLoad, () => void undoLoad(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.undoLoad) });
     undo.dataset['key'] = 'undo';
     undo.disabled = loadUndo.get() === null;
+    // Requirement LIB-12: the picture that stands for the game in the library.
+    const useScreen =
+      game === null ? null : button(s.usePictureNow, () => void useScreenPicture().then(pictureSet), { class: 'overlay-button', 'aria-label': t.named(s.usePictureNowNamed) });
+    if (useScreen !== null) useScreen.dataset['key'] = 'picture';
+    const automatic =
+      game?.picture === undefined
+        ? null
+        : button(
+            s.pictureAutomatic,
+            () =>
+              void useAutomaticPicture(game.id).then((done) => {
+                if (done) said.textContent = s.pictureAutomaticSet;
+              }),
+            { class: 'overlay-button', 'aria-label': t.named(s.pictureAutomaticNamed) },
+          );
+    if (automatic !== null) automatic.dataset['key'] = 'automatic';
+    // Requirement PLAY-9.
+    const shot = button(
+      texts.machine.screenshot,
+      () =>
+        void screenshotFile().then((file) => {
+          if (file !== null) download(file.name, file.data);
+          said.textContent = file === null ? texts.machine.screenshotFailed : texts.machine.screenshotSaved(file.name);
+        }),
+      { class: 'overlay-button', 'aria-label': t.named(texts.machine.screenshot) },
+    );
+    shot.dataset['key'] = 'shot';
     const items = records.map((record) => {
       const key = `${record.id}@${record.createdAt}`;
       let picture = pictures.get(key);
@@ -352,16 +397,23 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
         'aria-label': t.named(texts.saves.loadNamed(label)),
       });
       load.dataset['key'] = record.id;
-      return h('li', {}, picture, h('strong', {}, label), h('span', {}, moment(record.createdAt)), load);
+      const used = isChosenState(game, record);
+      const use =
+        !record.picture || game === null || used
+          ? null
+          : button(s.usePicture, () => void useStatePicture(record.id).then(pictureSet), { class: 'overlay-button', 'aria-label': t.named(s.usePictureNamed(label)) });
+      if (use !== null) use.dataset['key'] = `${record.id}:picture`;
+      return h('li', {}, picture, h('strong', {}, label), h('span', {}, moment(record.createdAt)), used ? h('span', {}, s.pictureUsed) : null, load, use);
     });
     refill(
-      element,
-      h('p', { class: 'buttons' }, saveNew, undo),
+      list,
+      h('p', { class: 'buttons' }, saveNew, undo, useScreen, automatic, shot),
       items.length === 0 ? h('p', {}, texts.saves.none) : h('ul', { class: 'overlay-slots' }, ...items),
       h('p', { class: 'hint' }, t.slotsHint),
     );
   };
-  const ends = [stateRecords.watch(refresh), loadUndo.watch(refresh), driveSlots.watch(refresh)];
+  const ends = [stateRecords.watch(refresh), loadUndo.watch(refresh), driveSlots.watch(refresh), games.watch(refresh)];
+  element.append(said, list);
   return { element, dispose: () => ends.forEach((end) => end()) };
 }
 

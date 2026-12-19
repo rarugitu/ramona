@@ -5,6 +5,7 @@
 // deleted where they are listed, on the ROMs view, in the library and on
 // the Machine view. The file of saves is exported and imported here.
 
+import { changeExportMemory, exportMemory, noteExport, unexported } from '../data-watch.ts';
 import { button, h, setChildren } from '../dom.ts';
 import { applyUpdate, offlineState, updateState, type OfflineState } from '../offline.ts';
 import { changeSets, deleteAllChanges, deleteAllGames, games, storedDisks } from '../library.ts';
@@ -13,7 +14,7 @@ import { WAITING_OWNER } from '../saves-model.ts';
 import { deleteAllRoms, storedRoms } from '../state.ts';
 import { adviseInstalling, requestProtection, runsInstalled, storageState, type StorageState } from '../storage-status.ts';
 import { texts } from '../texts.ts';
-import { download, section, viewFrame, viewLink, type View } from './common.ts';
+import { checkbox, download, section, viewFrame, viewLink, type View } from './common.ts';
 
 /** The offline status in plain words, for this view and for the footer. */
 export function offlineMessage(state: OfflineState): string {
@@ -76,7 +77,7 @@ function protectionPanel(): HTMLElement {
   const statusText = h('p', { class: 'protection' });
   const detail = h('p', { class: 'hint' });
   const announce = h('p', { role: 'status', class: 'hint' });
-  const install = h('p', { class: 'install-advice' }, t.installAdvice);
+  const install = h('p', { class: 'install-advice' }, t.installAdvice, ' ', viewLink('help', t.installLink, 'start-installing-ramona', 'plain'));
   body.append(statusText, detail, install, h('p', {}, ask), announce);
 
   storageState.watch((state) => {
@@ -267,6 +268,7 @@ function savesPanel(): HTMLElement {
       if (file.ok) {
         // The user asked for it with this click: the only way user data leaves the device (DATA-3).
         download(file.name, file.data);
+        noteExport(null);
         result.textContent = t.exported(file.name, file.states, file.disks);
       } else if (file.reason === 'nothing') result.textContent = t.exportNothing;
       else fail(t.exportFailed(file.message));
@@ -358,10 +360,23 @@ function savesPanel(): HTMLElement {
     progress.textContent = activity === 'exporting' ? t.exporting : activity === 'importing' ? t.importing : '';
   });
 
+  // Requirement DATA-9: how many saves are in no file, and the switch of the reminder.
+  const newer = h('p', { class: 'hint saves-newer' });
+  const remind = checkbox(texts.dataCare.remindSwitch, (checked) => changeExportMemory({ remind: checked, later: 0 }));
+  const showNewer = (): void => {
+    const memory = exportMemory.get();
+    newer.textContent = texts.dataCare.newer(unexported.get(), memory.exportedAt === null ? null : new Date(memory.exportedAt).toLocaleDateString(undefined, { dateStyle: 'medium' }));
+    remind.input.checked = memory.remind;
+  };
+  exportMemory.watch(showNewer);
+  unexported.watch(showNewer);
+
   const panel = section(
     t.savesHeading,
     h('p', {}, t.savesIntro),
     h('p', { class: 'buttons' }, exportButton, importButton, input),
+    newer,
+    remind.row,
     h('p', {}, viewLink('help', t.formatLink, 'saves-format', 'plain')),
     progress,
     result,

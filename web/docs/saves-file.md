@@ -13,6 +13,8 @@ The file holds:
 
 The file never holds a Kickstart ROM, and it never holds a disk image that you imported. A save state names its ROM and its disks by checksum. A disk of a game is in the file only as the tracks that the machine has written and that differ from the image you imported; the image itself is named by its SHA-256 checksum. To use the file you need the same disk images, and for a save state the same Kickstart, in the library of the Ramona that imports it.
 
+The file also leaves out what belongs to the entry in the library and not to a save: the title you gave a game there (the file names its games only so that people can read the list), its settings, whether it is a favourite, your note, and the picture you chose for it. The pictures of the save states are in the file, so a game without a chosen picture shows the picture of its latest save again after an import. An import never replaces a picture you chose.
+
 One file holds the saves of all games or of one game. Both have the same format.
 
 ## The container

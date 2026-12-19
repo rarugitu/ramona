@@ -58,10 +58,36 @@ test('the left stick steers outside its dead zone, in eight directions', () => {
 test('a gamepad the browser cannot lay out, or that is gone, does nothing', () => {
   assert.equal(padBits(pad([12], [0, 0], { mapping: '' })), 0);
   assert.equal(padBits(pad([12], [0, 0], { connected: false })), 0);
-  const { bits, summary } = readPads([null, pad([12]), pad([0], [0, 0], { id: 'Other' }), pad([13], [0, 0], { mapping: '', id: 'Wheel' }), pad([13], [0, 0], { connected: false })]);
-  assert.equal(bits, JOYSTICK.up | JOYSTICK.fire);
-  assert.deepEqual(summary, { usable: ['Test Pad', 'Other'], unknown: ['Wheel'] });
-  assert.deepEqual(readPads([]), { bits: 0, summary: { usable: [], unknown: [] } });
+  // All gamepads play in the one port that takes them.
+  const { bits, summary } = readPads([null, pad([12]), pad([0], [0, 0], { id: 'Other' }), pad([13], [0, 0], { mapping: '', id: 'Wheel' }), pad([13], [0, 0], { connected: false })], { ports: [1] });
+  assert.deepEqual(bits, [0, JOYSTICK.up | JOYSTICK.fire]);
+  assert.deepEqual(summary, { usable: ['Test Pad', 'Other'], ports: [1, 1], unknown: ['Wheel'] });
+  assert.deepEqual(readPads([], { ports: [1] }), { bits: [0, 0], summary: { usable: [], ports: [], unknown: [] }, owners: new Map() });
   assert.equal(padName('054c-0ce6-Wireless Controller'), 'Wireless Controller');
   assert.equal(padName('()'), '()');
+});
+
+test('two gamepads get a port each, and keep it when one is unplugged (requirement IN-7)', () => {
+  const one = pad([12], undefined, { index: 0, id: 'One' });
+  const two = pad([13], undefined, { index: 1, id: 'Two' });
+  const three = pad([0], undefined, { index: 2, id: 'Three' });
+  const both = readPads([one, two, three], { ports: [1, 0] });
+  assert.deepEqual(both.bits, [JOYSTICK.down, JOYSTICK.up]);
+  assert.deepEqual(both.summary.ports, [1, 0, null]);
+  // The first is pulled out: the second stays where it is, and the third takes the free port.
+  const left = readPads([null, two, three], { ports: [1, 0], before: both.owners });
+  assert.deepEqual(left.summary, { usable: ['Two', 'Three'], ports: [0, 1], unknown: [] });
+  assert.deepEqual(left.bits, [JOYSTICK.down, JOYSTICK.fire]);
+  // A port nobody is to have any more is given up.
+  assert.deepEqual(readPads([null, two], { ports: [1], before: both.owners }).summary.ports, [1]);
+  assert.deepEqual(readPads([one], { ports: [] }), { bits: [0, 0], summary: { usable: ['One'], ports: [null], unknown: [] }, owners: new Map() });
+});
+
+test('the buttons of a gamepad do what the user chose, and "up" on a button wins over a held "down"', () => {
+  const actions = ['up', 'fire', 'none', 'none', 'none', 'fire', 'none', 'none'] as const;
+  assert.equal(padBits(pad([0]), actions), JOYSTICK.up);
+  assert.equal(padBits(pad([2]), actions), 0);
+  assert.equal(padBits(pad([5]), actions), JOYSTICK.fire);
+  assert.equal(padBits(pad([0, 1, 15]), actions), JOYSTICK.up | JOYSTICK.fire | JOYSTICK.right);
+  assert.equal(padBits(pad([0, 13]), actions), JOYSTICK.up);
 });

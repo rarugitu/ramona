@@ -63,6 +63,7 @@
 //! ```json
 //! {
 //!   "amiga_forever_folder": "Amiga Files/Shared/rom",
+//!   "rom_sizes": [262144, 524288],
 //!   "machines": [
 //!     {
 //!       "id": "a500",
@@ -86,6 +87,10 @@
 //! }
 //! ```
 //!
+//! `rom_sizes` holds the sizes in bytes that a ROM image must have for a
+//! machine to start on it at all. The core refuses every other size
+//! (`rom-size`), whatever the file is called and wherever it comes from.
+//!
 //! `preferred`, `substitutes` and `optional` hold identifiers of table
 //! entries, best choice first. One preferred or substitute image makes the
 //! machine ready; an optional one alone does not. `amiga_forever_file` is
@@ -103,6 +108,7 @@
 //! inside the types of `ramona-rom`, so that crate can grow new fields and
 //! variants without breaking this one.
 
+use ramona_core::machine::{ROM_SIZE_256K, ROM_SIZE_512K};
 use ramona_rom::{KnownRom, Machine, RomFault, RomInfo, RomKind};
 
 use crate::json::JsonWriter;
@@ -353,8 +359,12 @@ pub fn machine_list_json(folder: &str, machines: &[MachineDescription<'_>]) -> S
         .begin_object()
         .key("amiga_forever_folder")
         .string(folder)
-        .key("machines")
+        .key("rom_sizes")
         .begin_array();
+    for size in [ROM_SIZE_256K, ROM_SIZE_512K] {
+        writer.number(size_as_u64(size));
+    }
+    writer.end_array().key("machines").begin_array();
     for machine in machines {
         writer
             .begin_object()
@@ -641,7 +651,7 @@ mod tests {
         assert_eq!(
             machine_list_json("Some/Folder", &[machine]),
             concat!(
-                r#"{"amiga_forever_folder":"Some/Folder","machines":[{"id":"test","#,
+                r#"{"amiga_forever_folder":"Some/Folder","rom_sizes":[262144,524288],"machines":[{"id":"test","#,
                 r#""name":"Test machine","kickstart":"1.0","preferred":["rom-a","rom-b"],"#,
                 r#""substitutes":[],"optional":["rom-c"],"amiga_forever_file":"test.rom","#,
                 r#""available":true,"options":{"chip_memory":[1024,2048],"slow_memory":[0,512],"#,
@@ -651,7 +661,7 @@ mod tests {
         );
         assert_eq!(
             machine_list_json("x", &[]),
-            r#"{"amiga_forever_folder":"x","machines":[]}"#
+            r#"{"amiga_forever_folder":"x","rom_sizes":[262144,524288],"machines":[]}"#
         );
     }
 

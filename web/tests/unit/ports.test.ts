@@ -1,0 +1,112 @@
+// What is in the controller ports (requirement IN-7) and the panel that says
+// how a game is controlled (PLAY-8).
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { describePorts, describeSpecialKeys, keysAreJoystick } from '../../src/app/controls.ts';
+import { JOYSTICK } from '../../src/app/joystick-layouts.ts';
+import {
+  connect,
+  DEFAULT_PAD_ACTIONS,
+  DEFAULT_PORTS,
+  gamepadPorts,
+  joystickKeysOf,
+  keysPort,
+  mousePort,
+  PORT_DEVICES,
+  PORTS,
+  readPadActions,
+  readPorts,
+  usesKeys,
+} from '../../src/app/ports.ts';
+import { DEFAULT_SESSION_SETTINGS, readSessionSettings, sameSession, type SessionSettings } from '../../src/app/session-settings.ts';
+
+const NO_PADS = { usable: [], ports: [], unknown: [] };
+
+test('a first visit has the mouse in port 1 and the joystick of keys and gamepads in port 2', () => {
+  assert.deepEqual(readPorts({}), { port1: 'mouse', port2: 'joystick' });
+  assert.equal(mousePort(DEFAULT_PORTS), 0);
+  assert.equal(keysPort(DEFAULT_PORTS), 1);
+  assert.deepEqual(gamepadPorts(DEFAULT_PORTS), [1]);
+  // What an earlier version stored has no ports: nothing changes for it.
+  const before = readSessionSettings({ joystickKeys: false, joystickLayout: 'numpad' });
+  assert.ok(sameSession(before, { ...DEFAULT_SESSION_SETTINGS, joystickKeys: false, joystickLayout: 'numpad' }));
+});
+
+test('the one mouse and the one set of keys are never in both ports: the ports change places', () => {
+  assert.deepEqual(connect(DEFAULT_PORTS, 0, 'joystick'), { port1: 'joystick', port2: 'mouse' });
+  assert.deepEqual(connect(DEFAULT_PORTS, 1, 'mouse'), { port1: 'joystick', port2: 'mouse' });
+  assert.deepEqual(connect(DEFAULT_PORTS, 0, 'gamepad'), { port1: 'gamepad', port2: 'joystick' });
+  assert.deepEqual(connect({ port1: 'mouse', port2: 'gamepad' }, 0, 'keys'), { port1: 'keys', port2: 'gamepad' });
+  assert.deepEqual(connect({ port1: 'gamepad', port2: 'gamepad' }, 1, 'none'), { port1: 'gamepad', port2: 'none' });
+  // Whatever is chosen from whatever state, the result is one that can be, and the choice holds.
+  for (const port1 of PORT_DEVICES) {
+    for (const port2 of PORT_DEVICES) {
+      const start = readPorts({ port1, port2 });
+      for (const port of PORTS) {
+        for (const device of PORT_DEVICES) {
+          const next = connect(start, port, device);
+          assert.equal(port === 0 ? next.port1 : next.port2, device);
+          assert.deepEqual(readPorts({ ...next }), next);
+          assert.ok(!(next.port1 === 'mouse' && next.port2 === 'mouse') && !(usesKeys(next.port1) && usesKeys(next.port2)));
+        }
+      }
+    }
+  }
+});
+
+test('stored ports and buttons that cannot be give the defaults', () => {
+  assert.deepEqual(readPorts({ port1: 'mouse', port2: 'mouse' }), DEFAULT_PORTS);
+  assert.deepEqual(readPorts({ port1: 'wheel', port2: 'none' }), { port1: 'mouse', port2: 'none' });
+  assert.equal(readPadActions(['fire']), DEFAULT_PAD_ACTIONS);
+  assert.equal(readPadActions(Array.from({ length: 8 }, () => 'jump')), DEFAULT_PAD_ACTIONS);
+  const none = Array.from({ length: 8 }, () => 'none');
+  assert.deepEqual(readPadActions(none), none);
+  assert.equal(readSessionSettings({ joystickUpKey: 'Escape' }).joystickUpKey, null);
+  assert.equal(readSessionSettings({ joystickUpKey: 'KeyX' }).joystickUpKey, 'KeyX');
+});
+
+test('with two gamepads the port that has nothing else gets the first, and else port 2', () => {
+  assert.deepEqual(gamepadPorts({ port1: 'gamepad', port2: 'gamepad' }), [1, 0]);
+  assert.deepEqual(gamepadPorts({ port1: 'gamepad', port2: 'joystick' }), [0, 1]);
+  assert.deepEqual(gamepadPorts({ port1: 'mouse', port2: 'keys' }), []);
+});
+
+test('one more key does "up" with every layout, unless the layout uses it', () => {
+  const keys = joystickKeysOf({ ...DEFAULT_SESSION_SETTINGS, joystickUpKey: 'KeyX' });
+  assert.equal(keys['KeyX'], JOYSTICK.up);
+  assert.equal(keys['ArrowUp'], JOYSTICK.up);
+  assert.equal(joystickKeysOf({ ...DEFAULT_SESSION_SETTINGS, joystickUpKey: 'Space' })['Space'], JOYSTICK.fire);
+});
+
+test('the controls panel says what the settings say', () => {
+  const describe = (change: Partial<SessionSettings>, pads = NO_PADS) => describePorts({ ...DEFAULT_SESSION_SETTINGS, ...change }, pads, false);
+  const row = (rows: { does: string; with: string }[], does: string): string | undefined => rows.find((entry) => entry.does === does)?.with;
+
+  const [mouse, stick] = describe({});
+  assert.equal(mouse?.heading, 'Port 1: mouse');
+  assert.equal(row(mouse?.rows ?? [], 'Pointer'), 'your mouse');
+  assert.equal(stick?.heading, 'Port 2: joystick');
+  assert.equal(row(stick?.rows ?? [], 'Up'), 'Up arrow');
+  assert.match(row(stick?.rows ?? [], 'Fire') ?? '', /^Space bar or lower button \(A or cross\) or /);
+  assert.match(stick?.note ?? '', /No gamepad is connected/);
+
+  // A key and a button for "up", the numeric pad's diagonals, a connected gamepad.
+  const jump = describe({ joystickUpKey: 'KeyX', padActions: ['up', 'fire', 'none', 'none', 'none', 'none', 'none', 'none'] }, { usable: ['Pad A'], ports: [1], unknown: [] } as never)[1];
+  assert.equal(row(jump?.rows ?? [], 'Up'), 'Up arrow or X or lower button (A or cross)');
+  assert.equal(row(jump?.rows ?? [], 'Fire'), 'Space bar or right button (B or circle)');
+  assert.match(jump?.note ?? '', /Connected here: Pad A/);
+  assert.match(row(describe({ joystickLayout: 'numpad' })[1]?.rows ?? [], 'Diagonals') ?? '', / or .* or .* or /);
+
+  // Joystick keys that are off, an empty port, and two joysticks.
+  const off = describe({ joystickKeys: false, port2: 'keys' })[1];
+  assert.deepEqual(off?.rows, []);
+  assert.match(off?.note ?? '', /switched off/);
+  const two = describe({ port1: 'keys', port2: 'gamepad' });
+  assert.equal(row(two[0]?.rows ?? [], 'Fire'), 'Space bar');
+  assert.doesNotMatch(row(two[1]?.rows ?? [], 'Fire') ?? '', /Space bar/);
+  assert.deepEqual(describe({ port1: 'none' })[0], { port: 0, device: 'none', heading: 'Port 1: nothing', rows: [], note: null });
+  assert.equal(keysAreJoystick({ ...DEFAULT_SESSION_SETTINGS, port2: 'gamepad' }), false);
+  assert.match(describeSpecialKeys(true)[0]?.with ?? '', /Command/);
+});

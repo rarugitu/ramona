@@ -7,6 +7,7 @@
 // browser.
 
 import type { KnownRom, RomFault, RomInfo } from '../core/rom-json.ts';
+import { unrecognisedId } from './machines.ts';
 
 /**
  * The largest file that is read at all. The largest ROM image that exists
@@ -32,13 +33,31 @@ export type ImportOutcome =
   | { status: 'already-stored'; rom: KnownRom }
   | { status: 'other-machine'; rom: KnownRom }
   | { status: 'encoded' }
-  | { status: 'unrecognised'; size: number; sha1: string; fault: RomFault | null }
+  | {
+      status: 'unrecognised';
+      size: number;
+      sha1: string;
+      fault: RomFault | null;
+      /** Why no machine can start on it, or `null`: the user may keep it (requirement ROM-11). */
+      unusable: UnusableReason | null;
+      /** The file, for keeping it when the user asks for that. It is read again then. */
+      file: CandidateFile;
+    }
   | { status: 'not-a-rom' }
   | { status: 'too-large'; size: number }
   | { status: 'empty' }
   | { status: 'unknown-kind' }
   | { status: 'unreadable' }
+  /** The file is not the one that was examined any more. */
+  | { status: 'changed' }
   | { status: 'failed'; reason: string };
+
+/** Why a file that looks like a ROM cannot start any machine. */
+export type UnusableReason =
+  /** The core accepts images of other sizes only. */
+  | 'size'
+  /** Every pair of bytes is exchanged: the processor finds no program in it. */
+  | 'byte-swapped';
 
 export interface ImportEntry {
   name: string;
@@ -60,6 +79,10 @@ export interface ImportServices {
   identify(data: Uint8Array): Promise<RomInfo>;
   /** Stores a usable ROM. Says whether it was new or an identical file was there already. */
   store(rom: KnownRom, data: Uint8Array): Promise<'added' | 'already-stored'>;
+  /** The sizes a machine can start on, from the core. */
+  romSizes: readonly number[];
+  /** The entry of a ROM that is stored under this checksum, or `null`. */
+  stored(sha1: string): KnownRom | null;
   /** Called before each file is examined. */
   progress?(done: number, total: number): void;
 }
@@ -69,11 +92,25 @@ export function isKept(outcome: ImportOutcome): boolean {
   return outcome.status === 'added' || outcome.status === 'already-stored';
 }
 
+/** Why no machine can start on an unrecognised file, or `null` if one might. */
+export function whyUnusable(info: Pick<RomInfo, 'size' | 'fault'>, romSizes: readonly number[]): UnusableReason | null {
+  if (info.fault?.kind === 'byte-swapped') return 'byte-swapped';
+  return romSizes.includes(info.size) ? null : 'size';
+}
+
+/**
+ * The entry under which an unrecognised ROM is stored. It says nothing
+ * about the content: no version and no machine, as nobody knows them.
+ */
+export function unrecognisedRom(info: Pick<RomInfo, 'size' | 'crc32' | 'sha1'>, name: string): KnownRom {
+  return { id: unrecognisedId(info.sha1), name, version: '', revision: '', size: info.size, crc32: info.crc32, sha1: info.sha1, machines: [], amigaForeverFile: null };
+}
+
 /**
  * Decides what to do with an examined file, before storing.
  * Returns the table entry to store, or the outcome if the file is left out.
  */
-export function decide(info: RomInfo): { keep: KnownRom } | { outcome: ImportOutcome } {
+export function decide(info: RomInfo, file: CandidateFile, services: Pick<ImportServices, 'romSizes' | 'stored'>): { keep: KnownRom } | { outcome: ImportOutcome } {
   switch (info.kind) {
     case 'known': {
       const rom = info.rom;
@@ -84,8 +121,12 @@ export function decide(info: RomInfo): { keep: KnownRom } | { outcome: ImportOut
     }
     case 'encoded':
       return { outcome: { status: 'encoded' } };
-    case 'unrecognised':
-      return { outcome: { status: 'unrecognised', size: info.size, sha1: info.sha1, fault: info.fault } };
+    case 'unrecognised': {
+      // One that the user kept earlier is stored, like any other.
+      const kept = services.stored(info.sha1);
+      if (kept !== null) return { outcome: { status: 'already-stored', rom: kept } };
+      return { outcome: { status: 'unrecognised', size: info.size, sha1: info.sha1, fault: info.fault, unusable: whyUnusable(info, services.romSizes), file } };
+    }
     case 'not-a-rom':
       return { outcome: { status: 'not-a-rom' } };
     case 'other':
@@ -107,10 +148,37 @@ async function importOne(file: CandidateFile, services: ImportServices): Promise
   if (data.length === 0) return { status: 'empty' };
 
   try {
-    const decision = decide(await services.identify(data));
+    const decision = decide(await services.identify(data), file, services);
     if ('outcome' in decision) return decision.outcome;
     const result = await services.store(decision.keep, data);
     return { status: result, rom: decision.keep };
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Keeps an unrecognised ROM after all, because the user asked for it. The
+ * file is read and examined again: it may have changed since the report.
+ */
+export async function keepUnrecognised(
+  outcome: ImportOutcome & { status: 'unrecognised' },
+  services: ImportServices,
+  nameFor: (sha1: string, size: number) => string,
+): Promise<ImportOutcome> {
+  const { file, sha1, unusable } = outcome;
+  if (unusable !== null) return outcome;
+  let data: Uint8Array;
+  try {
+    data = await file.read();
+  } catch {
+    return { status: 'unreadable' };
+  }
+  try {
+    const info = await services.identify(data);
+    if (info.sha1 !== sha1) return { status: 'changed' };
+    const rom = unrecognisedRom(info, nameFor(info.sha1, info.size));
+    return { status: await services.store(rom, data), rom };
   } catch (error) {
     return { status: 'failed', reason: error instanceof Error ? error.message : String(error) };
   }
