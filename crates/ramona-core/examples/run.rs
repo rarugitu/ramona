@@ -85,6 +85,11 @@
 //!   memory (hexadecimal, such as `000400-0007FF`), the disk transfers the
 //!   processor starts, and the changes of the Copper's two location
 //!   registers, in order. Not a part of `--report`.
+//! - `--register-watch LIST`: every access of the processor to these
+//!   registers of the custom chips and the 8520s, in order, with the values.
+//!   The list is of hexadecimal addresses and ranges with commas between
+//!   them, such as `DFF004-DFF007,BFE801`. Repeated accesses of the same
+//!   instruction are one line. Not a part of `--report`.
 //! - `--where`: where the processor is after the run (one more field is run
 //!   on a copy of the machine): how many instructions at how many
 //!   addresses, and if it is a small loop, its addresses and the hardware
@@ -115,7 +120,7 @@ use ramona_core::cia::{Cia, reg};
 use ramona_core::cpu::State;
 use ramona_core::floppy::Disk;
 use ramona_core::machine::access::{
-    AccessKind, AccessLog, BLITS_KEPT, BlitRecord, CHIP_EVENTS_KEPT, ChipEvent,
+    AccessKind, AccessLog, BLITS_KEPT, BlitRecord, CHIP_EVENTS_KEPT, ChipEvent, REGISTER_RUNS_KEPT,
 };
 use ramona_core::machine::{
     FRAME_HEIGHT, FRAME_WIDTH, Machine, MachineConfig, RUN_FRAME_LIMIT_CLOCKS,
@@ -140,6 +145,7 @@ struct Options {
     colour_notes: Option<String>,
     blits: Option<u64>,
     chip_watch: Option<(u32, u32)>,
+    register_watch: Vec<(u32, u32)>,
     whereabouts: bool,
     frame_log: u64,
     screenshot: Option<String>,
@@ -152,7 +158,7 @@ const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--chip KB] [--slow K
            [--frames N] [--stop] [--loop-frames N]
            [--report] [--exceptions] [--accesses] [--colours]
            [--colour-notes <file>] [--blits [M]] [--where]
-           [--chip-watch FIRST-LAST] [--frame-log [K]]
+           [--chip-watch FIRST-LAST] [--register-watch LIST] [--frame-log [K]]
            [--screenshot out.ppm] [--screenshot-every K] [--trace [M]]
 The options are described at the top of crates/ramona-core/examples/run.rs.";
 
@@ -174,6 +180,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         colour_notes: None,
         blits: None,
         chip_watch: None,
+        register_watch: Vec::new(),
         whereabouts: false,
         frame_log: 0,
         screenshot: None,
@@ -238,6 +245,21 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 options.chip_watch = Some(range.ok_or_else(|| {
                     "--chip-watch needs two hexadecimal addresses, FIRST-LAST".to_string()
                 })?);
+            }
+            "--register-watch" => {
+                let text = value(&mut index, "--register-watch")?;
+                let ranges: Option<Vec<_>> = text
+                    .split(',')
+                    .map(|part| {
+                        let (first, last) = part.split_once('-').unwrap_or((part, part));
+                        let first = u32::from_str_radix(first, 16).ok()?;
+                        Some((first, u32::from_str_radix(last, 16).ok()?))
+                    })
+                    .collect();
+                options.register_watch = ranges.ok_or_else(|| {
+                    "--register-watch needs hexadecimal addresses or ranges, with commas between them"
+                        .to_string()
+                })?;
             }
             "--where" => options.whereabouts = true,
             "--frame-log" => options.frame_log = optional(&mut index, 1).max(1),
@@ -600,6 +622,7 @@ fn run(options: &Options) -> Result<(), String> {
     machine.record_accesses(true);
     machine.watch_blits(options.blits.is_some());
     machine.watch_chip_memory(options.chip_watch);
+    machine.watch_registers(&options.register_watch);
     let mut watch = Watch::new(&machine);
 
     let started = Instant::now();
@@ -1086,6 +1109,10 @@ fn report(options: &Options, machine: &Machine, watch: &Watch, notes: &BTreeMap<
             any = true;
             chip_event_list(machine, log);
         }
+        if !options.register_watch.is_empty() {
+            any = true;
+            register_run_list(machine, log);
+        }
     }
 
     // Where the processor is.
@@ -1272,6 +1299,39 @@ fn chip_event_list(machine: &Machine, log: &AccessLog) {
                 if by_copper { "Copper" } else { "processor" }
             ),
         }
+    }
+}
+
+fn register_run_list(machine: &Machine, log: &AccessLog) {
+    let runs = log.register_runs();
+    println!(
+        "  register watch: {} entries{}",
+        runs.len(),
+        if runs.len() == REGISTER_RUNS_KEPT {
+            " (no more are kept)"
+        } else {
+            ""
+        }
+    );
+    for run in runs {
+        print!(
+            "    {:>10.5} s  {} {:06X}  {:04X}",
+            seconds(machine, run.clocks.0),
+            if run.write { "write" } else { "read " },
+            run.address,
+            run.first
+        );
+        if run.count > 1 {
+            print!(
+                " ... {:04X}, {} times to {:.5} s, lowest {:04X}, highest {:04X}",
+                run.last,
+                run.count,
+                seconds(machine, run.clocks.1),
+                run.lowest,
+                run.highest
+            );
+        }
+        println!("  ({:06X})", run.pc);
     }
 }
 

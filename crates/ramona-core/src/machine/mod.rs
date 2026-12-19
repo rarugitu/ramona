@@ -961,6 +961,23 @@ impl Machine {
         }
     }
 
+    /// Switches the watch of chosen registers on: the record of accesses then
+    /// keeps every access of the processor to the registers of the custom
+    /// chips and the 8520s whose addresses lie in one of `ranges` (first and
+    /// last address), with repeated accesses of an instruction as one entry
+    /// ([`AccessLog::register_runs`]). It is meant for a look at how a program
+    /// uses a part of the hardware over a longer time. Switching it on starts
+    /// an empty list, and switches the record of accesses on if it is off. No
+    /// ranges switch it off.
+    pub fn watch_registers(&mut self, ranges: &[(u32, u32)]) {
+        if !ranges.is_empty() && self.board.access_log.is_none() {
+            self.record_accesses(true);
+        }
+        if let Some(log) = &mut self.board.access_log {
+            log.watch_registers(ranges);
+        }
+    }
+
     /// Switches the watch of blits on or off: while it is on, the
     /// blitter's registers are kept for every blit the processor starts,
     /// up to [`BLITS_KEPT`](access::BLITS_KEPT) of them

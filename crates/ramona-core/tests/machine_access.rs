@@ -391,3 +391,27 @@ fn the_watch_of_chip_memory_says_who_wrote() {
             if pc == location
     )));
 }
+
+#[test]
+fn the_watch_of_chosen_registers_joins_the_reads_of_a_loop() {
+    let mut asm = Asm::new();
+    asm.custom(reg::COLOR00, 0x0123); // not watched
+    let top = asm.here();
+    asm.put(tst(Sz::W, Ea::AbsL(CUSTOM + 0x006))); // VHPOSR
+    asm.put(tst(Sz::B, Ea::AbsL(CIAA)));
+    asm.branch(machine_common::cc::T, top);
+    let mut machine = a500_with(&asm);
+    machine.watch_registers(&[(CUSTOM + 0x004, CUSTOM + 0x007), (CIAA, CIAA)]);
+    machine.run_frame();
+    let runs = machine.access_log().unwrap().register_runs();
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!((runs[0].address, runs[1].address), (CUSTOM + 0x006, CIAA));
+    let beam = &runs[0];
+    assert_eq!((beam.pc, beam.write), (top, false));
+    assert!(beam.count > 1000 && beam.count.abs_diff(runs[1].count) <= 1);
+    // A whole field went by: every value of V7 to V0 was there.
+    assert!(beam.lowest < 0x0100 && beam.highest >= 0xFF00);
+    assert!(beam.clocks.0 < beam.clocks.1);
+    machine.watch_registers(&[]);
+    assert!(machine.access_log().unwrap().register_runs().is_empty());
+}

@@ -92,6 +92,7 @@ cargo run --release -p ramona-core --example run -- --rom <file> --frames 1500 -
 | `--colours` | The values the processor wrote to the background colour, in order. `--colour-notes <file>` adds your own notes on what a colour means. |
 | `--blits [M]` | The blits the processor started: how many of each sort, and the blitter's registers for the first M (default 200). Not part of `--report`. |
 | `--chip-watch FIRST-LAST` | Who writes to these addresses of Chip memory (hexadecimal), the disk transfers started, and the changes of the Copper's location registers. Not part of `--report`. |
+| `--register-watch LIST` | The processor's accesses to these registers of the custom chips and the 8520s, in order, with the values: hexadecimal addresses and ranges, such as `DFF004-DFF007,BFE801`. Repeated accesses of an instruction are one line. Not part of `--report`. |
 | `--where` | Where the processor is at the end: the addresses of its loop and the hardware registers the loop uses. |
 | `--frame-log [K]` | One line of state every K fields. |
 | `--screenshot out.ppm` | The last field as a PPM picture. With `--screenshot-every K`, also every K-th field, as numbered files. |

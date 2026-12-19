@@ -217,6 +217,48 @@ pub struct IoAccess {
     pub clock: u64,
 }
 
+/// Accesses of one instruction to one register, as kept while
+/// [`Machine::watch_registers`](super::Machine::watch_registers) is on. The
+/// many reads of a loop that waits for something are one entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegisterRun {
+    /// The address the processor used.
+    pub address: u32,
+    /// Writes; otherwise reads.
+    pub write: bool,
+    /// The address of the instruction.
+    pub pc: u32,
+    /// How many accesses there were.
+    pub count: u32,
+    /// The value of the first one, the value of the last one, and the lowest
+    /// and the highest value among all. They are values of a hardware
+    /// register, never a part of a program.
+    pub first: u16,
+    /// See `first`.
+    pub last: u16,
+    /// See `first`.
+    pub lowest: u16,
+    /// See `first`.
+    pub highest: u16,
+    /// The processor's clock at the first access and at the last one.
+    pub clocks: (u64, u64),
+}
+
+/// The watch of chosen registers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RegisterWatch {
+    /// The first and the last address of each range.
+    ranges: Vec<(u32, u32)>,
+    runs: Vec<RegisterRun>,
+}
+
+/// The most entries the watch of chosen registers keeps.
+pub const REGISTER_RUNS_KEPT: usize = 4096;
+
+/// How many of the last entries an access can belong to: a loop that waits
+/// may read more than one register.
+const OPEN_RUNS: usize = 4;
+
 /// A blit the processor started, as kept while
 /// [`Machine::watch_blits`](super::Machine::watch_blits) is on: the
 /// blitter's registers at the write that started it. The three data
@@ -339,8 +381,55 @@ pub struct AccessLog {
     pub(super) blits: Option<Vec<BlitRecord>>,
     /// The watch of Chip memory, if it is on.
     chip: Option<ChipWatch>,
+    /// The watch of chosen registers, if it is on.
+    registers: Option<RegisterWatch>,
     /// The address of the instruction in progress.
     pub(super) pc: u32,
+}
+
+impl RegisterWatch {
+    fn note(&mut self, access: &IoAccess) {
+        let IoAccess {
+            address,
+            write,
+            value,
+            pc,
+            clock,
+            ..
+        } = *access;
+        if !self
+            .ranges
+            .iter()
+            .any(|&(first, last)| (first..=last).contains(&address))
+        {
+            return;
+        }
+        if let Some(run) = self
+            .runs
+            .iter_mut()
+            .rev()
+            .take(OPEN_RUNS)
+            .find(|run| (run.address, run.write, run.pc) == (address, write, pc))
+        {
+            run.count = run.count.saturating_add(1);
+            run.last = value;
+            run.lowest = run.lowest.min(value);
+            run.highest = run.highest.max(value);
+            run.clocks.1 = clock;
+        } else if self.runs.len() < REGISTER_RUNS_KEPT {
+            self.runs.push(RegisterRun {
+                address,
+                write,
+                pc,
+                count: 1,
+                first: value,
+                last: value,
+                lowest: value,
+                highest: value,
+                clocks: (clock, clock),
+            });
+        }
+    }
 }
 
 impl AccessLog {
@@ -352,6 +441,7 @@ impl AccessLog {
             io: None,
             blits: None,
             chip: None,
+            registers: None,
             pc: 0,
         }
     }
@@ -405,15 +495,36 @@ impl AccessLog {
         });
     }
 
-    /// Adds a register access to the watch, if it is on and not full.
+    /// Adds a register access to the watches that are on and not full.
     #[cold]
     pub(super) fn note_io(&mut self, mut access: IoAccess) {
         access.pc = self.pc;
+        if let Some(watch) = &mut self.registers {
+            watch.note(&access);
+        }
         if let Some(io) = &mut self.io
             && io.len() < IO_ACCESSES_KEPT
         {
             io.push(access);
         }
+    }
+
+    /// Switches the watch of chosen registers on, or with no ranges off, and
+    /// empties it.
+    pub(super) fn watch_registers(&mut self, ranges: &[(u32, u32)]) {
+        self.registers = (!ranges.is_empty()).then(|| RegisterWatch {
+            ranges: ranges.to_vec(),
+            runs: Vec::new(),
+        });
+    }
+
+    /// What the watch of chosen registers has kept since it was switched on
+    /// with [`Machine::watch_registers`](super::Machine::watch_registers):
+    /// the first [`REGISTER_RUNS_KEPT`] entries, in the order in which they
+    /// began. Empty while the watch is off.
+    #[must_use]
+    pub fn register_runs(&self) -> &[RegisterRun] {
+        self.registers.as_ref().map_or(&[], |watch| &watch.runs)
     }
 
     /// Switches the watch of Chip memory on for a range of addresses, or
