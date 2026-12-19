@@ -85,6 +85,17 @@ test('machines are read', () => {
           substitutes: [],
           optional: ['rom-c'],
           amiga_forever_file: 'amiga-os-130.rom',
+          available: true,
+        },
+        {
+          // As a core from before machines could be started wrote it.
+          id: 'a1200',
+          name: 'Amiga 1200',
+          kickstart: '3.1',
+          preferred: ['rom-d'],
+          substitutes: ['rom-e'],
+          optional: [],
+          amiga_forever_file: 'amiga-os-310-a1200.rom',
         },
       ],
     }),
@@ -99,6 +110,17 @@ test('machines are read', () => {
       substitutes: [],
       optional: ['rom-c'],
       amigaForeverFile: 'amiga-os-130.rom',
+      available: true,
+    },
+    {
+      id: 'a1200',
+      name: 'Amiga 1200',
+      kickstart: '3.1',
+      preferred: ['rom-d'],
+      substitutes: ['rom-e'],
+      optional: [],
+      amigaForeverFile: 'amiga-os-310-a1200.rom',
+      available: false,
     },
   ]);
 });

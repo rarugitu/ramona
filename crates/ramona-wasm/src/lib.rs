@@ -15,12 +15,48 @@
 //! | `ramona_identify_rom(ptr, len) -> packed` | Examines the `len` bytes at `ptr`; a JSON document. |
 //! | `ramona_known_roms() -> packed` | The built-in table of Kickstart images; a JSON document. |
 //! | `ramona_machines() -> packed` | The machine presets and the Kickstarts they use; a JSON document. |
+//! | `ramona_key_map() -> packed` | The Amiga keys and the host keys that act as them; a JSON document. |
 //! | `ramona_last_panic() -> packed` | The message of the panic that stopped this instance, or empty. |
 //!
 //! A *packed* result is a 64-bit integer: the address of a UTF-8 buffer in
 //! the upper 32 bits and its length in bytes in the lower 32 bits. The caller
 //! owns the buffer and returns it with `ramona_free(ptr, len)`. The one
 //! exception is `ramona_last_panic`, whose buffer stays with the module.
+//!
+//! # The machine
+//!
+//! An instance holds one [`session::Session`]: at most one machine, and the
+//! disks in its drives. A text or a file goes in as an address and a length
+//! of a buffer that stays with the caller.
+//!
+//! | Export | Meaning |
+//! |---|---|
+//! | `ramona_machine_start(preset_ptr, preset_len, rom_ptr, rom_len, audio_rate, drives) -> packed` | Builds the machine of a preset (`a500`) on a ROM image and turns it on; a JSON document with its facts or the error. |
+//! | `ramona_machine_stop()` | Turns the machine off. Disks stay in their drives. |
+//! | `ramona_machine_run_frame() -> i32` | Runs to the start of the next field: 1 a field ended, 0 none did, -1 the machine is off. |
+//! | `ramona_machine_frame() -> lent` | The last completed field: 736 by 284 pixels of four bytes, red, green, blue, alpha. |
+//! | `ramona_machine_audio() -> lent` | The samples made since the last clear: address and count of signed 16-bit values, interleaved left, right. |
+//! | `ramona_machine_audio_clear()` | Empties the sample buffer. |
+//! | `ramona_machine_status() -> lent` | The status block: lights, counters and drives in 56 bytes (layout in [`session`]). |
+//! | `ramona_machine_reset() -> u32` | Pulls the reset line. |
+//! | `ramona_machine_power_cycle() -> u32` | Off and on again; disks stay in. |
+//! | `ramona_machine_joystick(port, bits) -> u32` | Joystick switches: bit 0 up, 1 down, 2 left, 3 right, 4 fire. |
+//! | `ramona_machine_mouse_move(port, dx, dy) -> u32` | Mouse movement in counts, at most 127 per call and axis. |
+//! | `ramona_machine_mouse_buttons(port, bits) -> u32` | Mouse buttons: bit 0 left, 1 right, 2 middle. |
+//! | `ramona_machine_key(raw, down) -> u32` | A key by its raw key code. |
+//! | `ramona_machine_key_code(ptr, len, down) -> i32` | A key by the `code` of a browser's keyboard event; the raw key code, or -1. |
+//! | `ramona_disk_insert(drive, name_ptr, name_len, data_ptr, data_len, write_protected) -> packed` | Reads an ADF, ADZ or ZIP file and puts its first disk image into a drive; a JSON document about what went in and what was left out. |
+//! | `ramona_disk_eject(drive) -> u32` | Takes the disk out. |
+//! | `ramona_disk_write_protect(drive, protected) -> u32` | Moves the write-protect tab. |
+//! | `ramona_disk_export(drive) -> packed` | Makes a standard image of the disk as it is now; a JSON document about it. |
+//! | `ramona_disk_export_data() -> lent` | The image of the last export. |
+//! | `ramona_disk_export_release()` | Frees that image. |
+//!
+//! A *lent* result is packed like a text, but the memory stays with the
+//! module: the caller copies what it needs before its next call and frees
+//! nothing. Nothing is copied inside the module for it. The functions that
+//! return `u32` answer 1 for "done" and 0 for "there is no such thing": no
+//! machine, no such port or drive, no such key.
 //!
 //! # Failures
 //!
@@ -32,13 +68,15 @@
 //! # Layout
 //!
 //! All logic is in safe functions that are tested natively: [`json`] writes
-//! JSON, [`report`] describes ROMs, [`buffer`] hands out memory. The exported
+//! JSON, [`report`] describes ROMs, [`session`] holds the machine and its
+//! disks, [`buffer`] hands out memory. The exported
 //! functions themselves are in the private module `abi`, which only exists
 //! in WebAssembly builds and contains nothing but the boundary.
 
 pub mod buffer;
 pub mod json;
 pub mod report;
+pub mod session;
 
 #[cfg(target_arch = "wasm32")]
 mod abi;

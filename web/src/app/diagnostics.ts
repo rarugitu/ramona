@@ -5,8 +5,11 @@
 
 import { formatBytes } from '../shared/format.ts';
 import { APP_VERSION, buildId } from './build-info.ts';
+import { describeMachine } from './emulator.ts';
 import { formatLogEntry, recentLog } from './log.ts';
 import { describeOfflineState, offlineState, serviceWorkerSummary } from './offline.ts';
+import { playSettings } from './play-settings.ts';
+import { describeSound } from './sound.ts';
 import { allSettings, coreState, storedRoms } from './state.ts';
 import { storageState } from './storage-status.ts';
 
@@ -41,6 +44,9 @@ export async function diagnosticsText(): Promise<string> {
     `Time: ${new Date().toISOString()}`,
     `Version: ${APP_VERSION} (build ${buildId()})`,
     `Core: ${describeCore()}`,
+    `Machine: ${describeMachine()}`,
+    `Sound: ${describeSound()}`,
+    `Play settings: ${JSON.stringify(playSettings.get())}`,
     `Address: ${window.location.origin}${window.location.pathname}`,
     `View: ${window.location.hash || '(start)'}`,
     `Browser: ${navigator.userAgent}`,

@@ -95,6 +95,12 @@ impl JsonWriter {
         self
     }
 
+    pub fn boolean(&mut self, value: bool) -> &mut Self {
+        self.before_value();
+        self.out.push_str(if value { "true" } else { "false" });
+        self
+    }
+
     pub fn null(&mut self) -> &mut Self {
         self.before_value();
         self.out.push_str("null");
@@ -219,6 +225,17 @@ mod tests {
             .null()
             .end_array();
         assert_eq!(writer.finish(), r#"[1,"x",null]"#);
+    }
+
+    #[test]
+    fn booleans() {
+        let mut writer = JsonWriter::new();
+        writer
+            .begin_array()
+            .boolean(true)
+            .boolean(false)
+            .end_array();
+        assert_eq!(writer.finish(), "[true,false]");
     }
 
     #[test]

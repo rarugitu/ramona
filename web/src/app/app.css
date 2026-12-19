@@ -479,6 +479,191 @@ tbody th {
   pointer-events: none;
 }
 
+/* The machine */
+
+/* The picture is black around its edges whatever the colours of the app. */
+.screen-frame {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 0.75rem;
+  background: #000;
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.screen-frame:fullscreen {
+  align-items: center;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+}
+
+.screen-frame:-webkit-full-screen {
+  align-items: center;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+}
+
+.screen {
+  position: relative;
+  line-height: 0;
+}
+
+/* The ring is drawn inside the picture: outside it would be cut off. */
+.screen:focus-visible {
+  outline-offset: -3px;
+}
+
+.screen[data-keyboard="true"] {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.screen-picture {
+  display: block;
+  max-width: 100%;
+}
+
+.screen-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 1rem;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+}
+
+.machine-screen > .buttons {
+  margin-bottom: 0.75rem;
+}
+
+.machine-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.light {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* A light says what it shows in words as well; the lamp is decoration. */
+.lamp {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.light[data-lit="on"] .lamp {
+  border-color: var(--ready);
+  background: var(--ready);
+}
+
+.light[data-lit="dim"] .lamp {
+  border-color: var(--ready);
+  background: color-mix(in srgb, var(--ready) 35%, transparent);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.check input:disabled + span {
+  color: var(--muted);
+}
+
+fieldset.plain {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.plain legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-height: 2.75rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input[type="range"] {
+  flex: 1;
+  min-width: 10rem;
+  max-width: 24rem;
+  height: 2.75rem;
+  accent-color: var(--accent);
+}
+
+select {
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.drive {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.drive h3 {
+  margin-top: 0;
+}
+
+.drive-disk {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.unsaved {
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--missing);
+  border-radius: 0.5rem;
+}
+
+.unsaved:empty,
+.drive-report:empty {
+  display: none;
+}
+
 .fatal {
   max-width: 40rem;
   margin: 15vh auto;

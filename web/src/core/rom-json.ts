@@ -69,6 +69,8 @@ export interface MachineInfo {
   optional: string[];
   /** The file to look for in Amiga Forever while the machine is not ready. */
   amigaForeverFile: string;
+  /** Whether this version of the core can start the machine at all. */
+  available: boolean;
 }
 
 export interface MachineList {
@@ -87,11 +89,11 @@ export class CoreFormatError extends Error {
 
 const KNOWN_KINDS: readonly string[] = ['known', 'encoded', 'unrecognised', 'not-a-rom'];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseJson(json: string): unknown {
+export function parseJson(json: string): unknown {
   try {
     return JSON.parse(json) as unknown;
   } catch {
@@ -99,13 +101,13 @@ function parseJson(json: string): unknown {
   }
 }
 
-function readString(record: Record<string, unknown>, key: string): string {
+export function readString(record: Record<string, unknown>, key: string): string {
   const value = record[key];
   if (typeof value !== 'string') throw new CoreFormatError(`"${key}" is not a text`);
   return value;
 }
 
-function readSize(record: Record<string, unknown>, key: string): number {
+export function readSize(record: Record<string, unknown>, key: string): number {
   const value = record[key];
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new CoreFormatError(`"${key}" is not a size`);
@@ -121,7 +123,7 @@ function readHex(record: Record<string, unknown>, key: string, digits: number): 
   return value;
 }
 
-function readNames(record: Record<string, unknown>, key: string): string[] {
+export function readNames(record: Record<string, unknown>, key: string): string[] {
   const value = record[key];
   if (!Array.isArray(value) || !value.every((name): name is string => typeof name === 'string')) {
     throw new CoreFormatError(`"${key}" is not a list of names`);
@@ -216,6 +218,8 @@ export function parseMachines(json: string): MachineList {
         substitutes: readNames(machine, 'substitutes'),
         optional: readNames(machine, 'optional'),
         amigaForeverFile: readString(machine, 'amiga_forever_file'),
+        // A core from before machines could be started leaves the field out.
+        available: machine['available'] === true,
       };
     }),
   };

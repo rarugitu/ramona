@@ -46,3 +46,14 @@ export function formatAge(milliseconds: number): string {
   const rest = hours % 24;
   return rest === 0 ? plural(days, 'day') : `${plural(days, 'day')} ${plural(rest, 'hour')}`;
 }
+
+/**
+ * The name of the file a disk is saved as: the name of its image without
+ * any folder, ending in `.adf` whatever it was packed in.
+ */
+export function adfFileName(imageName: string): string {
+  const base = imageName.split(/[\\/]/).pop() ?? '';
+  // `.adf.gz` loses both endings.
+  const stem = base.replace(/(\.(adf|adz|gz|zip))+$/i, '').trim();
+  return `${stem === '' ? 'disk' : stem}.adf`;
+}

@@ -10,6 +10,8 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ramona-core = { path = "../ramona-core" }
+ramona-disk = { path = "../ramona-disk" }
 ramona-rom = { path = "../ramona-rom" }
 
 [lints]

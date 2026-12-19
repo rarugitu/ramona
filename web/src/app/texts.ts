@@ -59,18 +59,134 @@ export const texts = {
     empty:
       'Your games will be listed here. Importing game disks is not part of this version of Ramona: it arrives with a later one.',
     nowHeading: 'What you can do now',
-    now: 'Add your Kickstart ROMs, so that the machines are ready when the games arrive.',
+    now: 'Add your Kickstart ROMs, then start the machine on the Machine view. A disk goes into its drive there, with "Insert disk…".',
     goToRoms: 'Set up Kickstart ROMs',
+    goToMachine: 'Open the Machine view',
     machinesHeading: 'Machines',
   },
 
   machine: {
     heading: 'Machine',
-    placeholderHeading: 'Not built yet',
-    placeholder:
-      'This view will show the emulated computer itself: its Kickstart, its memory and its disk drives, with power and reset. The emulation core does not exist yet, so there is nothing to switch on.',
-    presetsHeading: 'The machines Ramona will emulate',
-    goToRoms: 'See which ROMs are present',
+
+    screenHeading: 'Screen',
+    controlsLabel: 'Power and session',
+    start: 'Start',
+    starting: 'Starting…',
+    pause: 'Pause',
+    resume: 'Resume',
+    reset: 'Reset',
+    powerCycle: 'Power cycle',
+    powerOff: 'Power off',
+    fullScreen: 'Full screen',
+    leaveFullScreen: 'Leave full screen',
+    screenLabel: 'Screen and keyboard of the emulated machine',
+    screenOff: 'The machine is off.',
+    screenStarting: 'Starting…',
+    screenPaused: 'Paused',
+    screenPausedHidden: 'Paused while this tab was out of sight',
+    keyboardHint:
+      'Click the picture, or move to it with the Tab key: the keyboard then belongs to the machine, Tab included. Control+Alt+K gives it back to the page, and so does a click anywhere else. A click on the picture also hands the mouse to the machine; Esc takes it back.',
+    shortcutsHint:
+      'More shortcuts while the machine has the keyboard: Control+Alt+P pauses and resumes, Control+Alt+F enters and leaves full screen (Esc leaves it as well), Control+Alt+J switches the joystick keys, Control+Alt+M mutes. On a Mac, Alt is the Option key.',
+    keyboardCaptured: 'The machine has the keyboard. Control+Alt+K gives it back to the page.',
+    mouseCaptured: 'The machine has the keyboard and the mouse. Esc releases the mouse.',
+    keyboardReleased: 'The page has the keyboard again.',
+
+    needsRom: (machine: string, kickstart: string): string =>
+      `The ${machine} cannot start: it needs ${kickstart}, and none is stored in this browser. Ramona ships no Kickstart; add your own file on the ROMs view.`,
+    goToRoms: 'Set up Kickstart ROMs',
+    coreLoading: 'Loading the emulation core…',
+    coreMissing: 'The emulation core could not be loaded, so no machine can be started.',
+    startProblem: {
+      romGone: 'The Kickstart is no longer in this browser’s storage. Add it again on the ROMs view.',
+      refused: (message: string): string => `The machine did not start. ${message}`,
+      failed: (reason: string): string => `The machine could not be started: ${reason}`,
+    },
+    crashed: (reason: string): string =>
+      `The emulation stopped because of an error in Ramona, and the machine is off. Disks that were in the drives have been removed, and anything the machine had written to them since the last download is lost. You can start the machine again. If you report this, include the following: ${reason}`,
+
+    statusLabel: 'State of the machine',
+    powerLight: (state: 'off' | 'on' | 'dim'): string => `Power light: ${state}`,
+    driveLight: (drive: number, state: 'empty' | 'idle' | 'busy', cylinder: number): string => {
+      const name = `DF${drive}`;
+      if (state === 'empty') return `${name}: empty`;
+      return state === 'busy' ? `${name}: working, track ${cylinder}` : `${name}: idle`;
+    },
+    speedOff: 'Not running',
+    speedPaused: 'Paused',
+    speedMeasuring: 'Speed: measuring…',
+    speed: (percent: number): string => `Speed: ${percent} % of a real machine`,
+    dropped: (frames: number): string =>
+      frames === 1 ? '1 frame dropped' : `${formatCount(frames)} frames dropped`,
+    sound: {
+      idle: 'Sound: starts with the machine',
+      on: 'Sound: on',
+      muted: 'Sound: muted',
+      waiting: 'Sound: waiting for the browser. Click the picture to let it start.',
+      unavailable: (reason: string): string => `No sound: ${reason}. The machine runs without it.`,
+    },
+
+    modelHeading: 'Model',
+    modelLegend: 'Which machine to start',
+    modelLocked: 'The model and its drives can be changed while the machine is off.',
+    notAvailable: 'Not available in this version',
+    secondDrive: 'Second disk drive (DF1)',
+
+    drivesHeading: 'Disk drives',
+    drivesIntro:
+      'Disk images are read here, in your browser, from ADF and ADZ files and from ZIP archives. You can also drop a file anywhere on this page: it goes into DF0. A disk stays in its drive when the machine is switched off, and until this page is closed.',
+    driveName: (drive: number): string => `DF${drive}`,
+    driveEmpty: 'No disk in the drive.',
+    driveHolds: (name: string): string => `Disk: ${name}`,
+    driveNotConnected: 'This drive is not connected to the running machine. A disk put in now is there at the next start.',
+    insert: 'Insert disk…',
+    insertNamed: (drive: number): string => `Insert disk into DF${drive}…`,
+    reading: 'Reading the file…',
+    eject: 'Eject',
+    ejectNamed: (drive: number): string => `Eject the disk in DF${drive}`,
+    writeProtected: 'Write-protected',
+    writeProtectedNamed: (drive: number): string => `DF${drive}: write-protected`,
+    download: 'Download disk as ADF',
+    downloadNamed: (drive: number): string => `Download the disk in DF${drive} as ADF`,
+    unsaved:
+      'The machine has written to this disk. The changes are kept in memory only and are lost when this page is closed. Download the disk as ADF to keep them; your original file is never changed.',
+    modified: 'This disk differs from the file it came from: it holds what the machine wrote.',
+    downloaded: (name: string): string => `${name} was handed to the browser as a download.`,
+    downloadedPartly: (name: string, tracks: number): string =>
+      `${name} was handed to the browser as a download. ${tracks === 1 ? '1 track' : `${tracks} tracks`} that the machine wrote cannot be stored in an ADF file (not a standard format, as copy protection uses) and are missing from it.`,
+    downloadFailed: 'The disk could not be made into a file.',
+    confirmEject: (drive: number): string =>
+      `The disk in DF${drive} holds changes that are in no file yet. Taking it out discards them.`,
+    confirmEjectYes: 'Discard the changes and eject',
+    confirmReplaceYes: 'Discard the changes and insert the new disk',
+    confirmNo: 'Keep the disk',
+    inserted: (name: string, drive: number): string => `${name} is in DF${drive}.`,
+    insertedFrom: (name: string, packing: string, drive: number): string =>
+      `${name} is in DF${drive}, unpacked from ${packing === 'zip' ? 'a ZIP archive' : 'a compressed file'}.`,
+    otherImages: (names: string): string =>
+      `The file holds more disk images, which were not inserted: ${names}. Putting several disks of one game in at once is not part of this version.`,
+    noImage: 'No disk went in: the file holds no disk image that Ramona can read.',
+    noDrive: 'No disk went in: the running machine does not have this drive.',
+    skippedHeading: 'Left out',
+    columnFile: 'File',
+    columnReason: 'Why',
+    tooLarge: (limit: number): string => `The file is larger than ${formatBytes(limit)}, which no disk image is. It was not read.`,
+    readFailed: (reason: string): string => `The file could not be read: ${reason}`,
+    dropHere: 'Drop to put this disk into DF0',
+
+    settingsHeading: 'Sound and controls',
+    volume: 'Volume',
+    mute: 'Mute',
+    joystickKeys: 'Arrow keys and space bar are the joystick in port 2',
+    joystickHint:
+      'On: the arrow keys steer and the space bar fires. Off: they are the cursor keys and the space bar of the Amiga keyboard. The mouse is in port 1.',
+    scaling: 'Picture',
+    scalingOption: {
+      sharp: 'Fill the space, sharp pixels',
+      smooth: 'Fill the space, smooth pixels',
+      whole: 'Whole-number steps only',
+    },
+    pauseWhenHidden: 'Pause while this tab or window is out of sight',
   },
 
   roms: {
@@ -223,7 +339,7 @@ export const texts = {
     coreVersion: (version: string): string => `Emulation core: version ${version}.`,
     coreMissing: 'Emulation core: not loaded.',
     status:
-      'Ramona is at the very beginning. This build can identify and store Kickstart ROMs and works offline; it cannot run anything yet.',
+      'Ramona is at the very beginning. This build identifies and stores Kickstart ROMs, works offline, and starts an emulated Amiga 500 with picture, sound, keyboard, mouse, joystick and disk drives. There is no game library yet. This is an early preview: expect software that does not work.',
     licence: 'Ramona is open source, licensed under MIT.',
     thirdParty:
       'Third-party notices: the interface contains no third-party code. The emulation core is compiled together with the Rust standard library, which is used under the MIT and Apache-2.0 licences.',

@@ -109,10 +109,14 @@ test('the machines are listed with the Kickstart each needs and where to find it
   }
   expect(coreFacts.machines.amigaForeverFolder).toBe('Amiga Files/Shared/rom');
 
-  // The same on the Library and Machine views, in short.
+  // The same on the Library view, in short, and the Machine view offers
+  // every machine as a choice, with what the chosen one needs.
+  await expect(page.locator('#view-library .machine-list li')).toHaveCount(coreFacts.machines.machines.length);
   await page.goto('app/#/machine');
-  await expect(page.locator('#view-machine .machine-list li')).toHaveCount(coreFacts.machines.machines.length);
-  await expect(page.locator('#view-machine')).toContainText('Not built yet');
+  await expect(page.locator('#view-machine label.choice')).toHaveCount(coreFacts.machines.machines.length);
+  const chosen = coreFacts.machines.machines.find((machine) => machine.available);
+  await expect(page.locator('#view-machine .model-kickstart')).toContainText(`Needs Kickstart ${chosen?.kickstart}`);
+  await expect(page.locator('#view-machine .model-kickstart code').first()).toHaveText(chosen?.amigaForeverFile ?? '');
 });
 
 test('files chosen with the file picker are examined, reported, and not kept', async ({ page }) => {

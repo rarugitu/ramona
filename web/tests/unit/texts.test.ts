@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { parseRoute, routeHash } from '../../src/app/router.ts';
 import { texts } from '../../src/app/texts.ts';
-import { formatAge, formatBytes, formatCount } from '../../src/shared/format.ts';
+import { adfFileName, formatAge, formatBytes, formatCount } from '../../src/shared/format.ts';
 import { repoDir } from './helpers.ts';
 
 const guide = readFileSync(path.join(repoDir, 'docs', 'rom-guide.md'), 'utf8');
@@ -78,4 +78,32 @@ test('sizes, counts and ages for people', () => {
   assert.equal(formatAge(3 * 3_600_000 + 60_000), '3 hours 1 minute');
   assert.equal(formatAge(7 * 86_400_000 + 2 * 3_600_000), '7 days 2 hours');
   assert.equal(formatAge(86_400_000), '1 day');
+});
+
+test('a disk is saved under the name of its image, as an ADF', () => {
+  assert.equal(adfFileName('Game.adf'), 'Game.adf');
+  assert.equal(adfFileName('Game.ADZ'), 'Game.adf');
+  assert.equal(adfFileName('Game (Disk 1).adf.gz'), 'Game (Disk 1).adf');
+  assert.equal(adfFileName('folder/inner\\Game.adf'), 'Game.adf');
+  assert.equal(adfFileName('image'), 'image.adf');
+  assert.equal(adfFileName('.adf'), 'disk.adf');
+  assert.equal(adfFileName(''), 'disk.adf');
+});
+
+test('the Machine view’s texts carry the facts', () => {
+  const t = texts.machine;
+  assert.equal(t.driveLight(0, 'empty', 0), 'DF0: empty');
+  assert.equal(t.driveLight(1, 'busy', 40), 'DF1: working, track 40');
+  assert.equal(t.driveLight(0, 'idle', 3), 'DF0: idle');
+  assert.equal(t.dropped(1), '1 frame dropped');
+  assert.equal(t.dropped(1234), '1,234 frames dropped');
+  assert.equal(t.speed(100), 'Speed: 100 % of a real machine');
+  assert.ok(t.downloadedPartly('Game.adf', 2).includes('2 tracks'));
+  assert.ok(t.downloadedPartly('Game.adf', 1).includes('1 track '));
+  // The way out of the captured keyboard is named wherever the capture is.
+  for (const text of [t.keyboardHint, t.keyboardCaptured]) assert.ok(text.includes('Control+Alt+K'), text);
+  assert.ok(t.mouseCaptured.includes('Esc'));
+  // No legal assurance, and no address of any kind.
+  assert.ok(!/https?:|www\./.test(JSON.stringify(t)));
+  assert.ok(t.needsRom('Amiga 500', 'Kickstart 1.3').includes('Ramona ships no Kickstart'));
 });

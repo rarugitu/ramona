@@ -266,6 +266,7 @@ const MACHINE = {
   substitutes: ['older'],
   optional: ['extra'],
   amigaForeverFile: 'machine-one.rom',
+  available: true,
 };
 const TABLE = [rom('good', ['m1'], '3.1'), rom('good-variant', ['m1'], '3.1'), rom('older', ['m1'], '3.0'), rom('extra', ['m1'], '1.2')];
 const facts = (...ids: string[]): RomFacts[] => ids.map((id) => ({ id, name: `Test ROM ${id}`, machines: ['m1'] }));

@@ -106,6 +106,37 @@ test('the app names its files after their content', () => {
   const core = files.find((file) => /^app\/ramona-core\.[0-9a-f]{10}\.wasm$/.test(file));
   assert.ok(core);
   assert.ok(read(`app/${script}`).includes(path.posix.basename(core)), 'the script names the core it belongs to');
+
+  // The worker that runs the machine and the audio worklet: named after
+  // their content, named by the script, and part of the offline copy.
+  const manifest = parseBuildManifest(JSON.parse(read('app/build-manifest.json')));
+  for (const pattern of [/^app\/emu-worker\.[0-9a-f]{10}\.js$/, /^app\/audio-worklet\.[0-9a-f]{10}\.js$/]) {
+    const found = files.filter((file) => pattern.test(file));
+    assert.equal(found.length, 1, String(pattern));
+    const name = path.posix.basename(found[0] ?? '');
+    assert.equal(sha256(readFileSync(path.join(distDir, 'app', name))).slice(0, 10), name.split('.')[1], name);
+    assert.ok(read(`app/${script}`).includes(name), `the script names ${name}`);
+    assert.ok(manifest.files.some((file) => file.path === name), `the manifest lists ${name}`);
+  }
+});
+
+test('the worker and the worklet are plain scripts that load nothing else', () => {
+  const worker = read(`app/${path.posix.basename(files.find((file) => /^app\/emu-worker\./.test(file)) ?? '')}`);
+  const worklet = read(`app/${path.posix.basename(files.find((file) => /^app\/audio-worklet\./.test(file)) ?? '')}`);
+  for (const [name, content] of [['the worker', worker], ['the worklet', worklet]] as const) {
+    // Classic scripts: a module worker or worklet does not start in every browser the app supports.
+    assert.ok(!/^\s*(import|export)\s/m.test(content), `${name} is a module`);
+    assert.ok(!/importScripts\s*\(/.test(content), `${name} loads another script`);
+    assert.ok(!/https?:\/\//.test(content), `${name} names an address`);
+  }
+  // The worker fetches one thing, the core, from the address the page gives it.
+  assert.equal(worker.match(/\bfetch\(/g)?.length, 1);
+  assert.ok(!/\bfetch\(|XMLHttpRequest|WebSocket/.test(worklet), 'the worklet talks to no network');
+  assert.ok(worklet.includes('registerProcessor'));
+  // Nothing that needs a header from the host: no shared memory (constraint A2).
+  for (const content of [worker, worklet, read(`app/${path.posix.basename(files.find((file) => /^app\/app\..*\.js$/.test(file)) ?? '')}`)]) {
+    assert.ok(!/SharedArrayBuffer|Atomics\./.test(content));
+  }
 });
 
 test('the ROM guide in the build is the one in the repository', () => {

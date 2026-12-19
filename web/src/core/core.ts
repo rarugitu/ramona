@@ -4,8 +4,8 @@
 // This file uses nothing but WebAssembly and text decoding, so the same code
 // runs in the page, in a worker and under Node in the unit tests.
 
-/** The functions and the memory that the core's module exports. */
-interface CoreExports {
+/** The functions and the memory that the core's module exports and that every user of it needs. */
+export interface CoreExports {
   memory: WebAssembly.Memory;
   ramona_init(): void;
   ramona_alloc(len: number): number;
@@ -14,10 +14,11 @@ interface CoreExports {
   ramona_identify_rom(ptr: number, len: number): bigint;
   ramona_known_roms(): bigint;
   ramona_machines(): bigint;
+  ramona_key_map(): bigint;
   ramona_last_panic(): bigint;
 }
 
-const FUNCTIONS = [
+export const CORE_FUNCTIONS = [
   'ramona_init',
   'ramona_alloc',
   'ramona_free',
@@ -25,6 +26,7 @@ const FUNCTIONS = [
   'ramona_identify_rom',
   'ramona_known_roms',
   'ramona_machines',
+  'ramona_key_map',
   'ramona_last_panic',
 ] as const;
 
@@ -60,17 +62,32 @@ export function unpack(packed: bigint): Packed {
   };
 }
 
-function checkExports(instance: WebAssembly.Instance): CoreExports {
+/** Checks that an instance has the memory and the functions named, and returns its exports. */
+export function checkExports<T extends CoreExports>(instance: WebAssembly.Instance, functions: readonly string[]): T {
   const exports = instance.exports;
   if (!(exports['memory'] instanceof WebAssembly.Memory)) {
     throw new CoreError('not-a-core', 'The core module exports no memory.');
   }
-  for (const name of FUNCTIONS) {
+  for (const name of functions) {
     if (typeof exports[name] !== 'function') {
       throw new CoreError('not-a-core', `The core module lacks the function ${name}.`);
     }
   }
-  return exports as unknown as CoreExports;
+  return exports as unknown as T;
+}
+
+/** Compiles the bytes of a `.wasm` file and checks that the module asks for nothing from its host. */
+export async function compileCore(bytes: BufferSource): Promise<WebAssembly.Module> {
+  let module: WebAssembly.Module;
+  try {
+    module = await WebAssembly.compile(bytes);
+  } catch (error) {
+    throw new CoreError('not-a-core', `The core module is not valid WebAssembly: ${describeError(error)}`);
+  }
+  if (WebAssembly.Module.imports(module).length > 0) {
+    throw new CoreError('not-a-core', 'The core module asks for imports, which the core never does.');
+  }
+  return module;
 }
 
 /**
@@ -95,17 +112,7 @@ export class Core {
 
   /** Compiles the core from the bytes of its `.wasm` file and starts it. */
   static async load(bytes: BufferSource): Promise<Core> {
-    let module: WebAssembly.Module;
-    try {
-      module = await WebAssembly.compile(bytes);
-    } catch (error) {
-      throw new CoreError('not-a-core', `The core module is not valid WebAssembly: ${describeError(error)}`);
-    }
-    const imports = WebAssembly.Module.imports(module);
-    if (imports.length > 0) {
-      throw new CoreError('not-a-core', 'The core module asks for imports, which the core never does.');
-    }
-    const core = new Core(module);
+    const core = new Core(await compileCore(bytes));
     await core.#exports();
     return core;
   }
@@ -117,7 +124,7 @@ export class Core {
 
   #exports(): Promise<CoreExports> {
     this.#instance ??= WebAssembly.instantiate(this.#module, {}).then((instance) => {
-      const exports = checkExports(instance);
+      const exports = checkExports<CoreExports>(instance, CORE_FUNCTIONS);
       exports.ramona_init();
       return exports;
     });
@@ -170,6 +177,11 @@ export class Core {
     return this.#run((exports) => takeText(exports, exports.ramona_machines()));
   }
 
+  /** The Amiga keys and the host keys that act as them. A JSON document for `parseKeyMap`. */
+  keyMap(): Promise<string> {
+    return this.#run((exports) => takeText(exports, exports.ramona_key_map()));
+  }
+
   /**
    * Makes the core stop on purpose, by breaking the contract of
    * `ramona_identify_rom` (no address, but a length). For tests of the
@@ -183,14 +195,15 @@ export class Core {
 }
 
 /** Copies a packed text out of the core's memory and gives the buffer back. */
-function takeText(exports: CoreExports, packed: bigint): string {
+export function takeText(exports: CoreExports, packed: bigint): string {
   const { ptr, len } = unpack(packed);
-  const text = decode(exports, ptr, len);
+  const text = decodeText(exports, ptr, len);
   exports.ramona_free(ptr, len);
   return text;
 }
 
-function decode(exports: CoreExports, ptr: number, len: number): string {
+/** Decodes a UTF-8 text in the core's memory, which stays where it is. */
+export function decodeText(exports: CoreExports, ptr: number, len: number): string {
   if (len === 0) return '';
   const bytes = new Uint8Array(exports.memory.buffer, ptr, len);
   // `slice` copies: decoding straight from WebAssembly memory is not allowed
@@ -199,10 +212,10 @@ function decode(exports: CoreExports, ptr: number, len: number): string {
 }
 
 /** The panic message of a stopped instance, or an empty text. */
-function readPanic(exports: CoreExports): string {
+export function readPanic(exports: CoreExports): string {
   try {
     const { ptr, len } = unpack(exports.ramona_last_panic());
-    return decode(exports, ptr, len).replace(/\s+/g, ' ').trim();
+    return decodeText(exports, ptr, len).replace(/\s+/g, ' ').trim();
   } catch {
     return '';
   }

@@ -6,6 +6,7 @@
 
 use std::sync::Mutex;
 
+use crate::session::{self, Session};
 use crate::{buffer, report};
 
 // The packed results below put an address and a length into 32 bits each.
@@ -13,6 +14,67 @@ const _: () = assert!(usize::BITS == 32);
 
 /// The message of the panic that stopped this instance. Empty until then.
 static LAST_PANIC: Mutex<String> = Mutex::new(String::new());
+
+/// The one session of this instance: the machine and its disks. It is made
+/// by the first call that needs it.
+static SESSION: Mutex<Option<Box<Session>>> = Mutex::new(None);
+
+/// Runs `work` on the session.
+///
+/// # Panics
+///
+/// If the session is in use, which cannot happen: the module has one thread,
+/// and no call into it is made from inside another one.
+fn with_session<R>(work: impl FnOnce(&mut Session) -> R) -> R {
+    let mut guard = SESSION.try_lock().expect("the session is in use");
+    work(guard.get_or_insert_with(|| Box::new(Session::new())))
+}
+
+/// The bytes the host passed as an address and a length.
+///
+/// A null `ptr` is accepted only together with a length of zero; anything
+/// else is a mistake in the host and stops the instance with a panic that
+/// names `what`.
+///
+/// # Safety
+///
+/// Unless `len` is zero, `ptr` must be the address of `len` readable bytes
+/// that stay unchanged for as long as the result is used: in practice a
+/// buffer from `ramona_alloc(len)` that the host has filled and does not
+/// free or write to before the exported function returns.
+unsafe fn host_bytes<'a>(ptr: *const u8, len: usize, what: &str) -> &'a [u8] {
+    if len == 0 {
+        return &[];
+    }
+    assert!(
+        !ptr.is_null(),
+        "{what}: null address with a length of {len}"
+    );
+    // SAFETY: `ptr` is not null, and by the caller's contract it is the
+    // address of `len` initialised bytes that nothing changes while the
+    // slice is in use. Bytes have no alignment requirement. A buffer from
+    // `ramona_alloc` is a single allocation, so its length fits `isize`.
+    unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+/// Like [`host_bytes`], for a text. Bytes that are not UTF-8 are replaced
+/// by the replacement character: a file name is shown to the user, and
+/// nothing else is done with it.
+///
+/// # Safety
+///
+/// As for [`host_bytes`].
+unsafe fn host_text(ptr: *const u8, len: usize, what: &str) -> String {
+    // SAFETY: the caller's contract is the contract of `host_bytes`.
+    String::from_utf8_lossy(unsafe { host_bytes(ptr, len, what) }).into_owned()
+}
+
+/// Address and length of memory that stays with the module, as a packed
+/// result. The host copies what it needs before its next call.
+fn lend<T>(slice: &[T]) -> u64 {
+    // Lossless: addresses and lengths are 32 bits wide (asserted above).
+    buffer::pack(slice.as_ptr() as usize as u32, slice.len() as u32)
+}
 
 /// Gives a text to the host as a packed result. The host owns the buffer
 /// from here on and returns it with `ramona_free`.
@@ -81,19 +143,8 @@ pub extern "C" fn ramona_version() -> u64 {
 // SAFETY: the symbol name is unique, as for `ramona_init`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ramona_identify_rom(ptr: *const u8, len: usize) -> u64 {
-    let data: &[u8] = if len == 0 {
-        &[]
-    } else {
-        assert!(
-            !ptr.is_null(),
-            "ramona_identify_rom: null address with a length of {len}"
-        );
-        // SAFETY: `ptr` is not null, and by the caller's contract it is the
-        // address of `len` initialised bytes that nothing changes during
-        // this call. Bytes have no alignment requirement. A buffer from
-        // `ramona_alloc` is a single allocation, so its length fits `isize`.
-        unsafe { std::slice::from_raw_parts(ptr, len) }
-    };
+    // SAFETY: the caller's contract is the contract of `host_bytes`.
+    let data = unsafe { host_bytes(ptr, len, "ramona_identify_rom") };
     give(report::identify_json(data))
 }
 
@@ -126,4 +177,261 @@ pub extern "C" fn ramona_last_panic() -> u64 {
         Ok(message) => buffer::pack(message.as_ptr() as usize as u32, message.len() as u32),
         Err(_) => 0,
     }
+}
+
+/// The keys of the Amiga keyboard and the host keys that act as them, as a
+/// packed JSON document (see `session::key_map_json`).
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_key_map() -> u64 {
+    give(session::key_map_json())
+}
+
+// ---------------------------------------------------------------------------
+// The machine
+//
+// One machine at a time. The frame buffer, the audio samples, the status
+// block and an exported disk image are lent to the host: it gets their
+// address and length and copies them out before its next call into the
+// module, which may move or change them.
+// ---------------------------------------------------------------------------
+
+/// Builds the machine of a preset and turns it on. The preset is named by
+/// the UTF-8 text at `preset_ptr` (`a500`), the ROM image is the `rom_len`
+/// bytes at `rom_ptr`; both buffers stay with the host. `audio_rate` is in
+/// samples per second and `drives` is the number of floppy drives, 1 to 4.
+/// A machine that is on is turned off first; disks stay in their drives.
+///
+/// Returns a packed JSON document: the facts of the machine, or the error
+/// (see `session::start_json`).
+///
+/// # Safety
+///
+/// Each pair of address and length must describe readable bytes that stay
+/// unchanged for the duration of the call, or have a length of zero: in
+/// practice buffers from `ramona_alloc` that the host has filled.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_machine_start(
+    preset_ptr: *const u8,
+    preset_len: usize,
+    rom_ptr: *const u8,
+    rom_len: usize,
+    audio_rate: u32,
+    drives: u32,
+) -> u64 {
+    // SAFETY: the caller's contract is the contract of `host_text`.
+    let preset = unsafe { host_text(preset_ptr, preset_len, "ramona_machine_start: preset") };
+    // SAFETY: the caller's contract is the contract of `host_bytes`. The
+    // bytes are copied here, before anything else happens.
+    let rom = unsafe { host_bytes(rom_ptr, rom_len, "ramona_machine_start: ROM") }.to_vec();
+    let result = with_session(|session| session.start(&preset, rom, audio_rate, drives as usize));
+    give(session::start_json(&preset, &result))
+}
+
+/// Turns the machine off. The disks stay in their drives.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_stop() {
+    with_session(Session::power_off);
+}
+
+/// Runs the machine to the start of the next field. Returns 1 if a field
+/// ended, 0 if none did within the limit of `Machine::run_frame`, and -1 if
+/// the machine is off.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_run_frame() -> i32 {
+    match with_session(Session::run_frame) {
+        Some(true) => 1,
+        Some(false) => 0,
+        None => -1,
+    }
+}
+
+/// The last completed field, lent as a packed address and length in bytes:
+/// rows of pixels of four bytes, red, green, blue, alpha. The length is 0
+/// while the machine is off. Valid until the next call that runs or changes
+/// the machine.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_frame() -> u64 {
+    with_session(|session| lend(session.frame()))
+}
+
+/// The audio samples made since `ramona_machine_audio_clear`, lent as a
+/// packed address and a count of 16-bit values: signed, interleaved left,
+/// right. Valid until the next call that runs or changes the machine.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_audio() -> u64 {
+    with_session(|session| lend(session.audio()))
+}
+
+/// Empties the buffer of audio samples, after the host has copied them.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_audio_clear() {
+    with_session(Session::clear_audio);
+}
+
+/// Brings the status block up to date and lends it as a packed address and
+/// length. Its layout is in the documentation of `session`. Valid until the
+/// next call of this function.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_status() -> u64 {
+    with_session(|session| lend(session.status().as_slice()))
+}
+
+/// Pulls the reset line. Returns 1, or 0 if the machine is off.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_reset() -> u32 {
+    u32::from(with_session(Session::reset))
+}
+
+/// Turns the machine off and on again; the disks stay in. Returns 1, or 0
+/// if the machine is off.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_power_cycle() -> u32 {
+    u32::from(with_session(Session::power_cycle))
+}
+
+/// Sets the switches of a joystick in controller port `port` (0 or 1):
+/// bit 0 up, bit 1 down, bit 2 left, bit 3 right, bit 4 fire. Returns 1, or
+/// 0 if the machine is off or there is no such port.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_joystick(port: u32, bits: u32) -> u32 {
+    u32::from(with_session(|session| {
+        session.set_joystick(port as usize, bits)
+    }))
+}
+
+/// Moves a mouse in controller port `port` by `dx` counts to the right and
+/// `dy` counts towards the user; more than 127 counts are cut to 127.
+/// Returns 1, or 0 if the machine is off or there is no such port.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_mouse_move(port: u32, dx: i32, dy: i32) -> u32 {
+    u32::from(with_session(|session| session.move_mouse(port as usize, dx, dy)).is_some())
+}
+
+/// Sets the buttons of a mouse in controller port `port`: bit 0 left, bit 1
+/// right, bit 2 middle. Returns 1, or 0 if the machine is off or there is
+/// no such port.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_mouse_buttons(port: u32, bits: u32) -> u32 {
+    u32::from(with_session(|session| {
+        session.set_mouse_buttons(port as usize, bits)
+    }))
+}
+
+/// A key goes down (`down` not 0) or up, by its raw key code. Returns 1,
+/// or 0 if the machine is off or there is no key with that code.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_key(raw: u32, down: u32) -> u32 {
+    u32::from(with_session(|session| session.key(raw, down != 0)))
+}
+
+/// A key goes down (`down` not 0) or up, by the `code` of a browser's
+/// keyboard event: the UTF-8 text at `ptr`, which stays with the host.
+/// Returns the raw key code it stands for, or -1 if the machine is off or
+/// no Amiga key belongs to that code.
+///
+/// # Safety
+///
+/// Unless `len` is zero, `ptr` must be the address of `len` readable bytes
+/// that stay unchanged for the duration of the call.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_machine_key_code(ptr: *const u8, len: usize, down: u32) -> i32 {
+    // SAFETY: the caller's contract is the contract of `host_text`.
+    let code = unsafe { host_text(ptr, len, "ramona_machine_key_code") };
+    match with_session(|session| session.key_by_code(&code, down != 0)) {
+        Some(raw) => i32::from(raw),
+        None => -1,
+    }
+}
+
+/// Reads the file of `data_len` bytes at `data_ptr`, named by the UTF-8
+/// text at `name_ptr`, and puts the first disk image in it into drive
+/// `drive` (0 is DF0), with its write-protect tab open if `write_protected`
+/// is not 0. Both buffers stay with the host. This works while the machine
+/// is off as well: the disk then waits in the drive.
+///
+/// Returns a packed JSON document that says what went in and what was left
+/// out (see `session::insert_json`).
+///
+/// # Safety
+///
+/// Each pair of address and length must describe readable bytes that stay
+/// unchanged for the duration of the call, or have a length of zero.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_disk_insert(
+    drive: u32,
+    name_ptr: *const u8,
+    name_len: usize,
+    data_ptr: *const u8,
+    data_len: usize,
+    write_protected: u32,
+) -> u64 {
+    // SAFETY: the caller's contract is the contract of `host_text`.
+    let name = unsafe { host_text(name_ptr, name_len, "ramona_disk_insert: name") };
+    // SAFETY: the caller's contract is the contract of `host_bytes`; the
+    // slice is not used after this function returns.
+    let data = unsafe { host_bytes(data_ptr, data_len, "ramona_disk_insert: data") };
+    let outcome = with_session(|session| {
+        session.insert_disk(drive as usize, &name, data, write_protected != 0)
+    });
+    give(session::insert_json(&outcome))
+}
+
+/// Takes the disk out of drive `drive`; what was written to it and not
+/// exported is gone. Returns 1, or 0 if the drive was empty.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_eject(drive: u32) -> u32 {
+    u32::from(with_session(|session| session.eject_disk(drive as usize)))
+}
+
+/// Opens (`protected` not 0) or closes the write-protect tab of the disk in
+/// drive `drive`. Returns 1, or 0 if the drive is empty.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_write_protect(drive: u32, protected: u32) -> u32 {
+    u32::from(with_session(|session| {
+        session.set_write_protected(drive as usize, protected != 0)
+    }))
+}
+
+/// Makes a standard disk image of the disk in drive `drive` as it is now,
+/// and returns a packed JSON document about it (see `session::export_json`).
+/// The image itself is fetched with `ramona_disk_export_data`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_export(drive: u32) -> u64 {
+    let report = with_session(|session| session.export_disk(drive as usize));
+    give(session::export_json(report.as_ref()))
+}
+
+/// The image of the last `ramona_disk_export`, lent as a packed address and
+/// length in bytes. Valid until the next export or
+/// `ramona_disk_export_release`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_export_data() -> u64 {
+    with_session(|session| lend(session.exported()))
+}
+
+/// Frees the image of the last export, after the host has copied it.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_export_release() {
+    with_session(Session::release_export);
 }

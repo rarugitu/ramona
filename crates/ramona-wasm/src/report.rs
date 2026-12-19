@@ -71,7 +71,8 @@
 //!       "preferred": ["kick-1.3-34.005-a500"],
 //!       "substitutes": [],
 //!       "optional": ["kick-1.2-33.180-a500"],
-//!       "amiga_forever_file": "amiga-os-130.rom"
+//!       "amiga_forever_file": "amiga-os-130.rom",
+//!       "available": true
 //!     }
 //!   ]
 //! }
@@ -81,7 +82,8 @@
 //! entries, best choice first. One preferred or substitute image makes the
 //! machine ready; an optional one alone does not. `amiga_forever_file` is
 //! the file to look for, in `amiga_forever_folder`, while the machine is not
-//! ready (requirement ROM-5).
+//! ready (requirement ROM-5). `available` says whether this version of the
+//! core can start the machine at all ([`crate::session::preset_config`]).
 //!
 //! # How this module is put together
 //!
@@ -154,6 +156,8 @@ pub struct MachineDescription<'a> {
     pub substitutes: &'a [&'a str],
     pub optional: &'a [&'a str],
     pub amiga_forever_file: &'a str,
+    /// Whether this version of the core can start the machine.
+    pub available: bool,
 }
 
 /// One entry of the table of known Kickstart images.
@@ -195,8 +199,10 @@ pub fn machines_json() -> String {
 /// Copies what the shell needs to know about a machine preset.
 pub fn describe_machine(machine: Machine) -> MachineDescription<'static> {
     let roms = ramona_rom::machine_roms(machine);
+    let id = machine_name(machine);
     MachineDescription {
-        id: machine_name(machine),
+        available: crate::session::preset_config(&id).is_some(),
+        id,
         name: machine.name(),
         kickstart: roms.kickstart,
         preferred: roms.preferred,
@@ -358,6 +364,8 @@ pub fn machine_list_json(folder: &str, machines: &[MachineDescription<'_>]) -> S
         writer
             .key("amiga_forever_file")
             .string(machine.amiga_forever_file)
+            .key("available")
+            .boolean(machine.available)
             .end_object();
     }
     writer.end_array().end_object();
@@ -569,13 +577,15 @@ mod tests {
             substitutes: &[],
             optional: &["rom-c"],
             amiga_forever_file: "test.rom",
+            available: true,
         };
         assert_eq!(
             machine_list_json("Some/Folder", &[machine]),
             concat!(
                 r#"{"amiga_forever_folder":"Some/Folder","machines":[{"id":"test","#,
                 r#""name":"Test machine","kickstart":"1.0","preferred":["rom-a","rom-b"],"#,
-                r#""substitutes":[],"optional":["rom-c"],"amiga_forever_file":"test.rom"}]}"#
+                r#""substitutes":[],"optional":["rom-c"],"amiga_forever_file":"test.rom","#,
+                r#""available":true}]}"#
             )
         );
         assert_eq!(

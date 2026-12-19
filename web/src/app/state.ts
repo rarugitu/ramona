@@ -2,6 +2,7 @@
 // views watch these values and redraw their own parts.
 
 import { Core, describeError } from '../core/core.ts';
+import { parseKeyMap, type KeyInfo } from '../core/machine-json.ts';
 import { parseKnownRoms, parseMachines, parseRomInfo, type KnownRom, type MachineList } from '../core/rom-json.ts';
 import { loadCore } from './core-loader.ts';
 import { Observable } from './dom.ts';
@@ -14,7 +15,7 @@ import { refreshStorageState, requestProtection, storageState } from './storage-
 
 export type CoreState =
   | { status: 'loading' }
-  | { status: 'ready'; core: Core; version: string; table: KnownRom[]; machines: MachineList }
+  | { status: 'ready'; core: Core; version: string; table: KnownRom[]; machines: MachineList; keys: KeyInfo[] }
   | { status: 'failed'; reason: string };
 
 export type ImportState =
@@ -79,8 +80,9 @@ export async function startCore(): Promise<void> {
     const version = await core.version();
     const table = parseKnownRoms(await core.knownRoms());
     const machines = parseMachines(await core.machines());
+    const keys = parseKeyMap(await core.keyMap());
     log('info', `Core ${version} loaded; its table lists ${table.length} ROMs and ${machines.machines.length} machines.`);
-    coreState.set({ status: 'ready', core, version, table, machines });
+    coreState.set({ status: 'ready', core, version, table, machines, keys });
   } catch (error) {
     const reason = describeError(error);
     log('error', `The core could not be loaded: ${reason}`);
@@ -159,6 +161,12 @@ export async function deleteRom(sha1: string): Promise<void> {
     log('error', `Deleting a ROM failed: ${reason}`);
     storeProblem.set(reason);
   }
+}
+
+/** The bytes of a stored ROM, for starting a machine on it; `null` if it is not stored (any more). */
+export async function romBytes(sha1: string): Promise<Uint8Array | null> {
+  if (store === null) return null;
+  return store.bytes(sha1);
 }
 
 /** Every setting, for the diagnostics text. */

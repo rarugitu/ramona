@@ -1,8 +1,19 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2022", "WebWorker", "WebWorker.Iterable"],
+    "lib": [
+      "ES2022",
+      "WebWorker",
+      "WebWorker.Iterable"
+    ],
     "types": []
   },
-  "include": ["src/sw", "src/shared", "src/storage-test/sw.ts", "src/storage-test/opfs-worker.ts"]
+  "include": [
+    "src/sw",
+    "src/shared",
+    "src/emu",
+    "src/worker",
+    "src/storage-test/sw.ts",
+    "src/storage-test/opfs-worker.ts"
+  ]
 }

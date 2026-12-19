@@ -21,5 +21,7 @@ version = "0.0.0"
 name = "ramona-wasm"
 version = "0.0.0"
 dependencies = [
+ "ramona-core",
+ "ramona-disk",
  "ramona-rom",
 ]

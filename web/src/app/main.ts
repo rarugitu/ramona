@@ -3,6 +3,7 @@
 
 import { APP_VERSION } from './build-info.ts';
 import { append, h } from './dom.ts';
+import { startEmulatorWatch } from './emulator.ts';
 import { collectDroppedFiles } from './file-drop.ts';
 import { log } from './log.ts';
 import { offlineState, startOffline } from './offline.ts';
@@ -13,7 +14,7 @@ import { texts } from './texts.ts';
 import type { View } from './views/common.ts';
 import { helpView } from './views/help.ts';
 import { libraryView } from './views/library.ts';
-import { machineView } from './views/machine.ts';
+import { machineView, offerDroppedDisk } from './views/machine.ts';
 import { romsView } from './views/roms.ts';
 import { offlineMessage, storageView } from './views/storage.ts';
 
@@ -102,18 +103,23 @@ function startRouter(views: Map<ViewName, View>, links: Map<ViewName, HTMLAnchor
   show(parseRoute(window.location.hash), false);
 }
 
-/** Dropping files anywhere on the page imports them as ROMs. */
+/**
+ * Dropping files anywhere on the page imports them as ROMs. On the Machine
+ * view a dropped file is a disk instead, and goes into the first drive.
+ */
 function startDropTarget(): void {
   const overlay = h('div', { class: 'drop-overlay', hidden: true, 'aria-hidden': 'true' }, texts.roms.dropHere);
   document.body.append(overlay);
   let depth = 0;
 
   const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes('Files') ?? false;
+  const onMachineView = (): boolean => parseRoute(window.location.hash).view === 'machine';
 
   window.addEventListener('dragenter', (event) => {
     if (!hasFiles(event)) return;
     event.preventDefault();
     depth += 1;
+    overlay.textContent = onMachineView() ? texts.machine.dropHere : texts.roms.dropHere;
     overlay.hidden = false;
   });
   window.addEventListener('dragleave', (event) => {
@@ -132,6 +138,11 @@ function startDropTarget(): void {
     event.preventDefault();
     depth = 0;
     overlay.hidden = true;
+    if (onMachineView()) {
+      const disk = event.dataTransfer.files[0];
+      if (disk !== undefined) offerDroppedDisk(disk);
+      return;
+    }
     // The files are taken from the event now; reading them goes on afterwards.
     const collected = collectDroppedFiles(event.dataTransfer);
     if (parseRoute(window.location.hash).view !== 'roms') window.location.hash = routeHash('roms');
@@ -159,6 +170,7 @@ function start(): void {
   }
   startRouter(views, links);
   startDropTarget();
+  startEmulatorWatch();
   document.documentElement.dataset['app'] = 'started';
 
   // These run side by side; each reports its own result on the screen.

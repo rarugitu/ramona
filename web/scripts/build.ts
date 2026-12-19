@@ -16,7 +16,8 @@
 //   1. compiles the core (`crates/ramona-wasm`) to WebAssembly, in release mode
 //   2. optimises it with `wasm-opt -O2`, if that tool is installed
 //   3. converts docs/rom-guide.md to HTML with the project's own converter
-//   4. bundles the TypeScript with esbuild
+//   4. bundles the TypeScript with esbuild: the app, the worker that runs
+//      the emulated machine, the audio worklet and the service worker
 //   5. names the app's files after their content and writes the build
 //      manifest into the service worker
 //   6. prints the size of everything
@@ -90,6 +91,8 @@ async function buildCore(): Promise<Uint8Array> {
   if (cargo === null) fail('cargo was not found. Install Rust (see rust-toolchain.toml).');
   run(cargo, ['build', '-p', 'ramona-wasm', '--release', '--target', 'wasm32-unknown-unknown'], repoDir);
   const built = path.join(repoDir, 'target', 'wasm32-unknown-unknown', 'release', 'ramona_wasm.wasm');
+  const compiledSize = (await fs.stat(built)).size;
+  console.log(`The core as compiled: ${formatBytes(compiledSize)} (${compiledSize} bytes)`);
 
   if (options['skip-wasm-opt']) {
     console.log('wasm-opt: skipped on request.');
@@ -104,7 +107,9 @@ async function buildCore(): Promise<Uint8Array> {
   try {
     const optimised = path.join(temporary, 'ramona.wasm');
     run('wasm-opt', ['-O2', built, '-o', optimised], repoDir);
-    return await fs.readFile(optimised);
+    const core = await fs.readFile(optimised);
+    console.log(`The core after wasm-opt: ${formatBytes(core.length)} (${core.length} bytes)`);
+    return core;
   } finally {
     await fs.rm(temporary, { recursive: true, force: true });
   }
@@ -233,14 +238,24 @@ type Files = Map<string, Uint8Array>;
 async function buildApp(version: string, core: Uint8Array, guide: Guide, icon: Uint8Array): Promise<Files> {
   step('Building the app');
   // Files are named after their content. `index.html` names the script and
-  // the style sheet, and the script names the core: one `index.html`
-  // therefore pins down a complete version, and a page can never run with
-  // files of two versions, even while the site is being updated.
+  // the style sheet, and the script names the core, the emulation worker
+  // and the audio worklet: one `index.html` therefore pins down a complete
+  // version, and a page can never run with files of two versions, even
+  // while the site is being updated.
   const coreFile = hashedName('ramona-core', 'wasm', core);
+  // Classic scripts, not modules: a worker and a worklet that are modules
+  // cannot be started in every browser the app supports. The page tells the
+  // worker where the core is, so the worker itself names no other file.
+  const worker = await bundle('worker/emu-worker.ts', 'iife');
+  const workerFile = hashedName('emu-worker', 'js', worker);
+  const worklet = await bundle('worker/audio-worklet.ts', 'iife');
+  const workletFile = hashedName('audio-worklet', 'js', worklet);
   const script = await bundle('app/main.ts', 'esm', {
     define: {
       __APP_VERSION__: JSON.stringify(version),
       __CORE_FILE__: JSON.stringify(coreFile),
+      __WORKER_FILE__: JSON.stringify(workerFile),
+      __WORKLET_FILE__: JSON.stringify(workletFile),
     },
     plugins: [guidePlugin(guide)],
   });
@@ -257,6 +272,8 @@ async function buildApp(version: string, core: Uint8Array, guide: Guide, icon: U
     [scriptFile, script],
     [cssFile, css],
     [coreFile, core],
+    [workerFile, worker],
+    [workletFile, worklet],
     [iconFile, icon],
   ]);
   const app = makeAppVersion(files, version);

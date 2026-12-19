@@ -10,7 +10,9 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures.ts';
-import { watchErrors } from './helpers.ts';
+import { testRomColour } from '../test-rom.ts';
+import { madeUpBytes, watchErrors } from './helpers.ts';
+import { expectPicture, openMachineWithTestRom, startMachine, statusNumber } from './machine-helpers.ts';
 
 /** The names of the caches that hold versions of the app. */
 function appCaches(page: Page): Promise<string[]> {
@@ -29,6 +31,59 @@ async function openAndStore(page: Page, url: string): Promise<boolean> {
   await expect(status).not.toHaveAttribute('data-status', 'storing', { timeout: 20_000 });
   return (await status.getAttribute('data-status')) !== 'unsupported';
 }
+
+test('with no network the machine still starts: its worker, the audio worklet and the core are stored', async ({
+  page,
+  ownSite,
+  installHooks,
+  coreFacts,
+  browserName,
+}) => {
+  const errors = watchErrors(page);
+  const supported = await openAndStore(page, ownSite.appUrl);
+  test.skip(!supported, `service workers are not available in ${browserName} as Playwright runs it`);
+  await expect(page.locator('#offline-status')).toHaveText('Ready for offline use.');
+
+  // The stored copy holds the two scripts beside the app's own, named after their content.
+  const manifest = ownSite.manifest();
+  const paths = manifest.files.map((file) => file.path);
+  expect(paths.filter((name) => /^emu-worker\.[0-9a-f]{10}\.js$/.test(name))).toHaveLength(1);
+  expect(paths.filter((name) => /^audio-worklet\.[0-9a-f]{10}\.js$/.test(name))).toHaveLength(1);
+  expect(paths.filter((name) => /^ramona-core\.[0-9a-f]{10}\.wasm$/.test(name))).toHaveLength(1);
+
+  await openMachineWithTestRom(page, installHooks, coreFacts, { url: ownSite.appUrl, sound: true });
+  // The network goes away for good, and the app is opened anew.
+  await ownSite.server.close();
+  await page.reload();
+  await expect(page.locator('html[data-app="started"]')).toBeAttached();
+  await expect(page.locator('#offline-status')).toHaveText('Ready for offline use.');
+
+  const failed: string[] = [];
+  page.on('requestfailed', (request) => failed.push(request.url()));
+  await startMachine(page);
+  await expectPicture(page, testRomColour());
+  await expect.poll(() => statusNumber(page, 'frames')).toBeGreaterThan(25);
+  // The worklet came from the stored copy as well: with a sound output, samples arrive.
+  const status = page.locator('#machine-status');
+  await expect(status).not.toHaveAttribute('data-sound', 'idle');
+  if ((await status.getAttribute('data-sound')) === 'on') {
+    await expect.poll(() => statusNumber(page, 'sound-received'), { timeout: 10_000 }).toBeGreaterThan(10_000);
+  } else {
+    test.info().annotations.push({
+      type: 'not tested',
+      description: `the audio worklet offline: ${browserName} as Playwright runs it gives the page no running sound output`,
+    });
+  }
+  // A disk goes in offline like online: nothing about it needs a network.
+  await page.locator('input[data-picker="df0"]').setInputFiles({
+    name: 'Made up.adf',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(madeUpBytes(901_120, 61)),
+  });
+  await expect(page.locator('.drive[data-drive="0"] .drive-disk')).toHaveText('Disk: Made up.adf');
+  expect(failed, 'requests that found no stored copy').toEqual([]);
+  expect(errors).toEqual([]);
+});
 
 test('after the first visit the app starts with no network', async ({ page, ownSite, browserName }) => {
   const errors = watchErrors(page);
