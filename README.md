@@ -2,7 +2,7 @@
 
 An Amiga emulator for your web browser. It runs entirely on your device and plays classic Amiga games: on a Mac first, on an iPad later.
 
-> **Status: planning.** There is no emulator yet. What it will be is specified in the [product requirements](docs/PRD.md).
+> **Status: early development.** The parts of an Amiga 500 are written and pass their own tests, but Ramona has not started a real Kickstart yet and plays no games. What it will be is specified in the [product requirements](docs/PRD.md).
 
 ## What it will be
 
@@ -10,6 +10,38 @@ An Amiga emulator for your web browser. It runs entirely on your device and play
 - **Your own files.** Ramona ships no Kickstart ROM and no games. You bring your own, for example from Amiga Forever, and they stay on your device.
 - **Amiga 500 first, then Amiga 1200.** Games from floppy disk images, with save states and painless disk swapping.
 - **Its own emulation core.** Written from scratch in Rust, compiled to WebAssembly, licensed under MIT.
+
+## Where things stand
+
+Written, each with tests derived from the manufacturers' manuals:
+
+- the 68000 processor, with clock counts from Motorola's tables;
+- the custom chips of the original chip set: Agnus (beam, DMA slots, Copper, blitter), Denise (bitplanes, sprites, collisions) and Paula (interrupts, audio, serial port, disk controller);
+- the two 8520 interface adapters, the keyboard and the floppy drives;
+- the Amiga 500 itself, which wires them together and shares the chip bus between the processor and the chips one colour clock at a time;
+- reading of ADF, ADZ and ZIP disk files, and the MFM encoding of tracks;
+- identification of Kickstart ROM files by checksum;
+- the web shell: ROM setup, offline use, the ROM guide.
+
+Not done yet: starting a real Kickstart and fixing what that shows, games, save states, the game library, the Amiga 500 Plus and the Amiga 1200. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
+
+## Building and running
+
+You need the Rust toolchain named in `rust-toolchain.toml` and, for the web shell, Node.js 24.
+
+```sh
+cargo test --workspace          # the tests of the core and the other crates
+cd web && npm ci && npm test    # builds the web shell and tests it in two browser engines
+cd web && npm run dev           # serves the build at http://127.0.0.1:4173/
+```
+
+To try the core with a Kickstart ROM of your own, without a browser:
+
+```sh
+cargo run --release -p ramona-core --example run -- --rom <your ROM file> --frames 500 --screenshot out.ppm
+```
+
+It runs the given number of frames, prints the state of the machine and writes the last picture as a PPM file. Which ROM file is which is in the [ROM guide](docs/rom-guide.md). More about the web shell is in [web/README.md](web/README.md).
 
 ## Clean-room project
 
