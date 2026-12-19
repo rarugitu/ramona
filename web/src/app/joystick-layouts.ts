@@ -3,7 +3,7 @@
 // browser interface is used here, so the rules are tested under Node.
 
 /** The switches of a joystick, as the core's interface numbers them. */
-export const JOYSTICK = { up: 1, down: 2, left: 4, right: 8, fire: 16 } as const;
+export const JOYSTICK = { up: 1, down: 2, left: 4, right: 8, fire: 16, fire2: 32 } as const;
 
 /** From the `code` of a keyboard event to the switches it closes. */
 export type JoystickKeys = Readonly<Record<string, number>>;
@@ -21,7 +21,8 @@ export type JoystickLayout = 'arrows-space' | 'arrows-ctrl' | 'wasd-space' | 'nu
 
 export const JOYSTICK_LAYOUTS: readonly JoystickLayout[] = ['arrows-space', 'arrows-ctrl', 'wasd-space', 'numpad', 'custom'];
 
-export type JoystickSwitch = keyof typeof JOYSTICK;
+/** The switches that every layout has a key for. The second fire button has a setting of its own, for all layouts alike (`ports.ts`). */
+export type JoystickSwitch = Exclude<keyof typeof JOYSTICK, 'fire2'>;
 export const JOYSTICK_SWITCHES: readonly JoystickSwitch[] = ['up', 'down', 'left', 'right', 'fire'];
 
 /** The user's own layout: one key for each switch, by the `code` of its keyboard events. */

@@ -190,7 +190,7 @@ const OFFSET = {
   driveEntry: 4,
 } as const;
 
-const FLAG = { on: 1, powerLed: 2, interlace: 4, longFrame: 8, fieldEnded: 16, audioFilter: 32, capsLock: 64 } as const;
+const FLAG = { on: 1, powerLed: 2, interlace: 4, longFrame: 8, fieldEnded: 16, audioFilter: 32, capsLock: 64, fastLoading: 128, loading: 256 } as const;
 const DRIVE = { connected: 1, hasDisk: 2, motor: 4, writeProtected: 8, unsaved: 16, modified: 32 } as const;
 
 export interface DriveStatus {
@@ -220,6 +220,10 @@ export interface MachineStatus {
   fieldEnded: boolean;
   audioFilter: boolean;
   capsLock: boolean;
+  /** The fast loading option is switched on. */
+  fastLoading: boolean;
+  /** The machine is loading from a disk, as far as the core can tell. */
+  loading: boolean;
   /** Fields completed since power-on. */
   frames: number;
   /** Clock periods of the processor since power-on. */
@@ -273,6 +277,8 @@ export function parseStatus(view: DataView, at = 0): MachineStatus {
     fieldEnded: (flags & FLAG.fieldEnded) !== 0,
     audioFilter: (flags & FLAG.audioFilter) !== 0,
     capsLock: (flags & FLAG.capsLock) !== 0,
+    fastLoading: (flags & FLAG.fastLoading) !== 0,
+    loading: (flags & FLAG.loading) !== 0,
     frames: readU64(view, at + OFFSET.frames),
     clock: readU64(view, at + OFFSET.clock),
     clockHz: view.getUint32(at + OFFSET.clockHz, true),

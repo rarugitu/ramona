@@ -50,6 +50,22 @@
 // 2, green is the same for a joystick in port 1 (JOY0DAT, $DFF00A, and bit 6
 // of port A of CIA-A), and blue the lower four bits of the keyboard's byte.
 //
+// The seventh variant loads tracks from the disk in DF0 before anything
+// else, as a game does: it waits for the motor, reads one whole track after
+// the other by DMA with the sync word, finds the eleven sectors by their
+// headers, and adds up the first longword of every sector. The background is
+// plain blue meanwhile. Then the motor goes off and the program goes on as
+// always, with the sum mixed into the colour (`loadedColour`): the picture
+// says whether every sector arrived, and whether the machine works on.
+//
+// The eighth variant shows the lines of the second fire buttons: POTGOR
+// ($DFF016) bit 14 for port 2 and bit 10 for port 1, low while pressed, after
+// POTGO ($DFF034) has made them outputs and set them high (HRM chapter 8).
+// Port 2 is green and port 1 is blue; pressed is dark.
+//
+// The ninth variant resets the chips over and over, so that no field of the
+// picture ever ends.
+//
 // # The instructions
 //
 // Encoded by hand from the instruction formats of Motorola's "M68000
@@ -220,7 +236,174 @@ function writeTrack(p: Program, count: number, fromRom: number | null): void {
   p.put(0x317c, 0x4000, 0x0024);
 }
 
-function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null, bothPorts: boolean): number[] {
+/** Where the seventh variant keeps a track, in Chip memory. */
+const LOAD_BUFFER = 0x2_0000;
+/** How many words it looks through for sectors: more than the 6,250 of a track at the nominal speed. */
+const LOAD_SCAN = 6400;
+/** How many words it reads: a sector that begins at the last place it looks at is still there as a whole. */
+const LOAD_WORDS = LOAD_SCAN + 640;
+
+/**
+ * Reads the tracks on the lower side of cylinders 0 to `cylinders` - 1 of
+ * the disk in DF0 and leaves the sum of the first longwords of their sectors
+ * in D5, cut to twelve bits. Registers: Amiga Hardware Reference Manual,
+ * chapter 8 and Appendices B and F. The layout of a sector: see `mfm.ts`.
+ */
+function loadTracks(p: Program, cylinders: number): void {
+  const decode = (at: number): void => {
+    // MOVE.L at(A3),D0            the odd bits
+    p.put(0x202b, at);
+    // ANDI.L #$55555555,D0
+    p.put(0x0280, 0x5555, 0x5555);
+    // ADD.L D0,D0                 one place to the left
+    p.put(0xd080);
+    // MOVE.L at+size(A3),D2       the even bits; a header longword has them 4 bytes on, the data 512
+    p.put(0x242b, at + (at === 0 ? 4 : 512));
+    // ANDI.L #$55555555,D2
+    p.put(0x0282, 0x5555, 0x5555);
+    // OR.L D2,D0
+    p.put(0x8082);
+  };
+
+  // MOVE.W #$000F,$0180(A0)     COLOR00: blue while it loads
+  p.put(0x317c, 0x000f, 0x0180);
+  // LEA $BFD100,A2              port B of CIA-B: the drive control lines, all active low
+  p.put(0x45f9, 0x00bf, 0xd100);
+  // MOVE.B #$FF,$0200(A2)       its data direction ($BFD300): all outputs
+  p.put(0x157c, 0x00ff, 0x0200);
+  // MOVE.B #$FF,(A2)            nothing selected
+  p.put(0x14bc, 0x00ff);
+  // MOVE.B #$7D,(A2)            MTR (bit 7) low first, and DIR (bit 1) low: steps go inwards
+  p.put(0x14bc, 0x007d);
+  // MOVE.B #$75,(A2)            SEL0 (bit 3) low as well: drive DF0, motor on, lower side
+  p.put(0x14bc, 0x0075);
+  const notReady = p.here;
+  // BTST #5,(A1)                RDY: low when the motor is up to speed
+  p.put(0x0811, 0x0005);
+  // BNE.S notReady
+  p.branch(BNE, notReady);
+  // MOVEQ #0,D5                 the sum
+  p.put(0x7a00);
+  // MOVEQ #cylinders,D7
+  p.put(0x7e00 | cylinders);
+
+  const read = p.here;
+  // MOVE.W #$4000,$0024(A0)     DSKLEN: DMA off
+  p.put(0x317c, 0x4000, 0x0024);
+  // MOVE.W #$7F00,$009E(A0)     ADKCON: clear the disk bits
+  p.put(0x317c, 0x7f00, 0x009e);
+  // MOVE.W #$9500,$009E(A0)     ADKCON: set MFMPREC, WORDSYNC and FAST
+  p.put(0x317c, 0x9500, 0x009e);
+  // MOVE.W #$4489,$007E(A0)     DSKSYNC
+  p.put(0x317c, 0x4489, 0x007e);
+  // MOVE.L #LOAD_BUFFER,$0020(A0)  DSKPT
+  p.put(0x217c, LOAD_BUFFER >>> 16, LOAD_BUFFER & 0xffff, 0x0020);
+  // MOVE.W #$0002,$009C(A0)     INTREQ: clear DSKBLK
+  p.put(0x317c, 0x0002, 0x009c);
+  // MOVE.W #$8210,$0096(A0)     DMACON: set, all DMA on, disk DMA
+  p.put(0x317c, 0x8210, 0x0096);
+  // MOVE.W #$8000+words,$0024(A0)  DSKLEN, written twice: only then does the transfer start
+  p.put(0x317c, 0x8000 | LOAD_WORDS, 0x0024);
+  p.put(0x317c, 0x8000 | LOAD_WORDS, 0x0024);
+  const busy = p.here;
+  // BTST #1,$001F(A0)           DSKBLK: set when the last word is in memory
+  p.put(0x0828, 0x0001, 0x001f);
+  // BEQ.S busy
+  p.branch(BEQ, busy);
+  // MOVE.W #$4000,$0024(A0)     DSKLEN: DMA off
+  p.put(0x317c, 0x4000, 0x0024);
+
+  // LEA LOAD_BUFFER,A3
+  p.put(0x47f9, LOAD_BUFFER >>> 16, LOAD_BUFFER & 0xffff);
+  // MOVEQ #0,D6                 a bit for every sector that was found
+  p.put(0x7c00);
+  // MOVEQ #0,D4                 their sum
+  p.put(0x7800);
+  // MOVE.W #LOAD_SCAN,D1
+  p.put(0x323c, LOAD_SCAN);
+  const scan = p.here;
+  // CMPI.W #$4489,(A3)+         a sync word?
+  p.put(0x0c5b, 0x4489);
+  // BNE.S next
+  const noSync = p.branchForward(BNE);
+  // CMPI.W #$4489,(A3)          the first of two: the header is behind the second
+  p.put(0x0c53, 0x4489);
+  // BEQ.S next
+  const second = p.branchForward(BEQ);
+  decode(0);
+  // LSR.W #8,D0                 format, track, sector, gap: the sector
+  p.put(0xe048);
+  // BSET D0,D6                  found before?
+  p.put(0x01c6);
+  // BNE.S next
+  const known = p.branchForward(BNE);
+  // Behind the header of 4 words: 16 of label, 4 and 4 of checksums; then the data.
+  decode(56);
+  // ADD.L D0,D4
+  p.put(0xd880);
+  p.land(noSync);
+  p.land(second);
+  p.land(known);
+  // SUBQ.W #1,D1
+  p.put(0x5341);
+  // BNE.S scan
+  p.branch(BNE, scan);
+  // CMPI.W #$07FF,D6            all eleven? Otherwise the track is read again.
+  p.put(0x0c46, 0x07ff);
+  // BNE.W read
+  p.put(0x6600, (read - (p.here + 2)) & 0xffff);
+  // ADD.L D4,D5
+  p.put(0xda84);
+
+  // SUBQ.W #1,D7
+  p.put(0x5347);
+  // BEQ.S done
+  const done = p.branchForward(BEQ);
+  // MOVE.B #$74,(A2)            STEP (bit 0) low and high again: the next cylinder
+  p.put(0x14bc, 0x0074);
+  // MOVE.B #$75,(A2)
+  p.put(0x14bc, 0x0075);
+  // MOVE.L #7600,D0             7,600 turns of 18 clock periods: 19 ms for the head to settle
+  p.put(0x203c, 0x0000, 0x1db0);
+  const settle = p.here;
+  // SUBQ.L #1,D0
+  p.put(0x5380);
+  // BNE.S settle
+  p.branch(BNE, settle);
+  // BRA.W read
+  p.put(0x6000, (read - (p.here + 2)) & 0xffff);
+  p.land(done);
+  // MOVE.B #$FF,(A2)            nothing selected, MTR high
+  p.put(0x14bc, 0x00ff);
+  // MOVE.B #$F7,(A2)            DF0 selected: it takes the motor line over, off
+  p.put(0x14bc, 0x00f7);
+  // MOVE.B #$FF,(A2)
+  p.put(0x14bc, 0x00ff);
+  // ANDI.L #$00000FFF,D5
+  p.put(0x0285, 0x0000, 0x0fff);
+}
+
+/** What the seventh variant makes of a disk image: the sum it mixes into the colour. */
+export function loadedSum(image: Uint8Array, cylinders: number): number {
+  const view = new DataView(image.buffer, image.byteOffset, image.byteLength);
+  let sum = 0;
+  for (let cylinder = 0; cylinder < cylinders; cylinder += 1) {
+    for (let sector = 0; sector < 11; sector += 1) sum = (sum + view.getUint32((2 * cylinder * 11 + sector) * 512)) >>> 0;
+  }
+  return sum & 0xfff;
+}
+
+/** The colour of the seventh variant while it loads. */
+export const LOADING_COLOUR = [0, 0, 255] as const;
+
+/** The colour of the seventh variant when it has loaded. */
+export function loadedColour(image: Uint8Array, cylinders: number, input: TestRomInput = {}): [number, number, number] {
+  const sum = loadedSum(image, cylinders);
+  const [red, green, blue] = testRomColour(input);
+  return [red ^ ((sum >> 8) * 17), green ^ (((sum >> 4) & 0xf) * 17), blue ^ ((sum & 0xf) * 17)];
+}
+
+function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null, bothPorts: boolean, diskLoad: number): number[] {
   const p = new Program();
 
   // LEA $DFF000,A0            the custom chip registers
@@ -256,6 +439,7 @@ function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null, b
     p.put(0x317c, 0x8201, 0x0096);
   }
 
+  if (diskLoad > 0) loadTracks(p, diskLoad);
   if (diskWrite === 'pattern') writeTrack(p, DISK_WORDS, null);
   if (diskWrite === 'standard') writeTrack(p, standardTrack().length, TRACK_IN_ROM);
 
@@ -339,6 +523,10 @@ function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null, b
     // OR.W D3,D0
     p.put(0x8043);
   }
+  if (diskLoad > 0) {
+    // EOR.W D5,D0             the sum of what was loaded
+    p.put(0xbb40);
+  }
   // MOVE.W D0,$0180(A0)       COLOR00
   p.put(0x3140, 0x0180);
   // BRA.S loop
@@ -376,7 +564,48 @@ function interlaceProgram(): number[] {
   return p.words;
 }
 
+/** The eighth variant: the lines of the second fire buttons. */
+function secondFireProgram(): number[] {
+  const p = new Program();
+  // LEA $DFF000,A0
+  p.put(0x41f9, 0x00df, 0xf000);
+  // MOVE.W #$FF00,$0034(A0)   POTGO: all four lines are outputs, and high
+  p.put(0x317c, 0xff00, 0x0034);
+  const loop = p.here;
+  // MOVE.W $0016(A0),D0       POTGOR
+  p.put(0x3028, 0x0016);
+  // LSR.W #8,D0               bits 14 and 10 come down to bits 6 and 2
+  p.put(0xe048);
+  // ANDI.W #$0044,D0
+  p.put(0x0240, 0x0044);
+  // MOVE.W D0,$0180(A0)       COLOR00
+  p.put(0x3140, 0x0180);
+  // BRA.S loop
+  p.branch(BRA, loop);
+  return p.words;
+}
+
+/** The colour of the eighth variant. */
+export function secondFireColour(port1: boolean, port2: boolean): [number, number, number] {
+  return [0, port2 ? 0 : 4 * 17, port1 ? 0 : 4 * 17];
+}
+
+/** The ninth variant: RESET ($4E70) in an endless loop. */
+function resetProgram(): number[] {
+  const p = new Program();
+  const loop = p.here;
+  p.put(0x4e70);
+  p.branch(BRA, loop);
+  return p.words;
+}
+
 export interface TestRomOptions {
+  /** Reset the chips over and over: no field ever ends. Nothing else of the program runs then. */
+  resets?: boolean;
+  /** Show the second fire buttons of both ports. Nothing else of the program runs then. */
+  secondFire?: boolean;
+  /** Load this many cylinders of the disk in DF0 before anything else, 1 to 80. The machine waits for a disk to be there. */
+  diskLoad?: number;
   /** Show an interlaced picture: green long fields, red short ones. Nothing else of the program runs then. */
   interlace?: boolean;
   /** Play a square wave on audio channel 0. */
@@ -401,7 +630,14 @@ export function testRom(options: TestRomOptions = {}): Uint8Array<ArrayBuffer> {
   view.setUint32(0, 0x00c1_0000);
   view.setUint32(4, ROM_BASE + ENTRY);
   const diskWrite = options.diskWrite === 'standard' ? 'standard' : options.diskWrite === true ? 'pattern' : null;
-  const words = options.interlace === true ? interlaceProgram() : program(options.sound === true, diskWrite, options.bothPorts === true);
+  const words =
+    options.interlace === true
+      ? interlaceProgram()
+      : options.secondFire === true
+        ? secondFireProgram()
+        : options.resets === true
+          ? resetProgram()
+          : program(options.sound === true, diskWrite, options.bothPorts === true, options.diskLoad ?? 0);
   if (ENTRY + 2 * words.length > TRACK_IN_ROM) throw new Error('the program runs into the words of the track');
   words.forEach((word, index) => view.setUint16(ENTRY + 2 * index, word));
   if (diskWrite === 'standard') standardTrack().forEach((word, index) => view.setUint16(TRACK_IN_ROM + 2 * index, word));

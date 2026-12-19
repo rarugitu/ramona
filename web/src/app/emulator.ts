@@ -67,6 +67,8 @@ export interface SpeedState {
   frames: number;
   droppedFrames: number;
   picturesSkipped: number;
+  /** Fields that were run ahead of real time while the machine loaded (requirement DISK-5). */
+  framesAhead: number;
 }
 
 /** Which disk of the library is in a drive. */
@@ -233,6 +235,7 @@ function receive(message: FromWorker): void {
         frames: message.frames,
         droppedFrames: message.droppedFrames,
         picturesSkipped: message.picturesSkipped,
+        framesAhead: message.framesAhead,
       });
       return;
     case 'status':
@@ -361,7 +364,10 @@ function startWorker(): Promise<Worker> {
 function ensureWorker(): Promise<Worker> {
   if (workerReady === null) {
     coreVersion = null;
-    const starting = startWorker();
+    const starting = startWorker().then((made) => {
+      sendFastLoading();
+      return made;
+    });
     workerReady = starting;
     starting.catch(() => {
       if (workerReady !== starting) return;
@@ -402,7 +408,7 @@ export async function startMachine(preset: string, romSha1: string, drives: numb
     if (machineState.get().phase !== 'starting') return;
     const audio = await connectSound();
     const image = rom.slice().buffer;
-    const message: ToWorker = { type: 'start', preset, rom: image, audioRate: soundSampleRate(), drives, choice, audio };
+    const message: ToWorker = { type: 'start', preset, rom: image, audioRate: soundSampleRate(), drives, choice, audio, fastLoading: playSettings.get().fastLoading };
     runningRom = romSha1;
     ready.postMessage(message, audio === null ? [image] : [image, audio]);
   } catch (error) {
@@ -544,6 +550,13 @@ export function sendKey(raw: number, down: boolean): void {
   if (isOn()) send({ type: 'key', raw, down });
 }
 
+/** Tells the worker whether the game loads fast (requirement DISK-5): when that changes, and when there is a new worker. */
+let fastLoadingSent: boolean | null = null;
+function sendFastLoading(): void {
+  fastLoadingSent = playSettings.get().fastLoading;
+  send({ type: 'fast-loading', on: fastLoadingSent });
+}
+
 /** The switches of the joystick in a controller port. */
 export function sendJoystick(port: Port, bits: number): void {
   if (isOn()) send({ type: 'joystick', port, bits });
@@ -665,7 +678,7 @@ export function describeMachine(): string {
   const parts: string[] = [state.phase];
   if (state.facts !== null) parts.push(`${state.facts.preset}, ${state.facts.drives} drives, sound at ${state.facts.audioRate} Hz`);
   if (speed !== null) {
-    parts.push(`${speed.frames} fields`, `${speed.droppedFrames} dropped`, `${speed.picturesSkipped} pictures skipped`);
+    parts.push(`${speed.frames} fields`, `${speed.droppedFrames} dropped`, `${speed.picturesSkipped} pictures skipped`, `${speed.framesAhead} run ahead`);
     if (speed.sample !== null) {
       parts.push(
         `speed ${speed.sample.speedPercent.toFixed(1)} %`,
@@ -682,6 +695,9 @@ export function describeMachine(): string {
 
 /** Sets up what does not belong to any view: pausing while hidden, and keeping what the machine wrote when the page goes. */
 export function startEmulatorWatch(): void {
+  playSettings.watch((settings) => {
+    if (settings.fastLoading !== fastLoadingSent) sendFastLoading();
+  });
   // Requirement PLAY-5: a hidden session pauses and goes silent, and goes
   // on when the user returns.
   document.addEventListener('visibilitychange', () => {

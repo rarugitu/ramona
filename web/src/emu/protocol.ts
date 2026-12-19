@@ -24,6 +24,14 @@
 // through a channel of their own, so that a busy page cannot make the sound
 // stutter. The worklet transfers the buffers back in the same way.
 //
+// # Fast loading
+//
+// With the option on, the worker runs fields in the time that is left until
+// the next picture is due, for as long as the core says that the machine is
+// loading. Those fields make no picture and no sound: the page still gets
+// one picture per field of real time, and the worklet one field's worth of
+// samples. What the machine writes is handed over as always.
+//
 // # Disks
 //
 // The page keeps the disks: the imported images and what machines wrote to
@@ -134,6 +142,7 @@ export type ToWorker =
       choice: StartChoice;
       /** Where the sound goes, or `null` to make none. */
       audio: MessagePort | null;
+      fastLoading: boolean;
     }
   /** Turn the machine off. Disks stay in their drives. Answered by `stopped`. */
   | { type: 'stop' }
@@ -141,9 +150,11 @@ export type ToWorker =
   | { type: 'resume' }
   | { type: 'reset' }
   | { type: 'power-cycle' }
+  /** Fast loading on or off (requirement DISK-5), from now on and after every load of a state. */
+  | { type: 'fast-loading'; on: boolean }
   /** A key by its raw key code. */
   | { type: 'key'; raw: number; down: boolean }
-  /** Joystick switches in controller port `port`: bit 0 up, 1 down, 2 left, 3 right, 4 fire. */
+  /** Joystick switches in controller port `port`: bit 0 up, 1 down, 2 left, 3 right, 4 fire, 5 the second fire button. */
   | { type: 'joystick'; port: number; bits: number }
   /** Mouse movement in counts, fractions allowed: they add up in the worker. */
   | { type: 'mouse-move'; port: number; dx: number; dy: number }
@@ -222,8 +233,8 @@ export type FromWorker =
   | { type: 'frame'; buffer: ArrayBuffer }
   /** The status block after something changed while no pictures are coming: paused, or off. */
   | { type: 'status'; status: ArrayBuffer }
-  /** About once a second while the machine runs, and once more when it pauses or stops. */
-  | { type: 'speed'; sample: SpeedSample | null; frames: number; droppedFrames: number; picturesSkipped: number }
+  /** About once a second while the machine runs, and once more when it pauses or stops. `framesAhead`: those of `frames` that were run ahead of real time, while the machine loaded. */
+  | { type: 'speed'; sample: SpeedSample | null; frames: number; droppedFrames: number; picturesSkipped: number; framesAhead: number }
   | { type: 'inserted'; id: number; report: InsertReport; status: ArrayBuffer }
   /** Tracks the machine wrote to the disk that went in with `token`: a block of `disk-changes.ts`. Transferred. */
   | { type: 'changes'; drive: number; token: number; block: ArrayBuffer; status: ArrayBuffer }

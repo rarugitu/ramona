@@ -17,7 +17,7 @@ function pad(pressed: number[] = [], axes: number[] = [0, 0, 0, 0], change: Part
   };
 }
 
-test('the directional pad steers and the four buttons on the right fire', () => {
+test('the directional pad steers and the four buttons on the right fire, the two at the shoulders are the second button', () => {
   assert.equal(padBits(pad()), 0);
   assert.equal(padBits(pad([12])), JOYSTICK.up);
   assert.equal(padBits(pad([13])), JOYSTICK.down);
@@ -25,7 +25,9 @@ test('the directional pad steers and the four buttons on the right fire', () => 
   assert.equal(padBits(pad([15])), JOYSTICK.right);
   assert.equal(padBits(pad([12, 15])), JOYSTICK.up | JOYSTICK.right);
   for (const button of [0, 1, 2, 3]) assert.equal(padBits(pad([button])), JOYSTICK.fire);
-  for (const button of [4, 5, 6, 7, 8, 9, 10, 11, 16]) assert.equal(padBits(pad([button])), 0, `button ${button}`);
+  for (const button of [4, 5]) assert.equal(padBits(pad([button])), JOYSTICK.fire2);
+  assert.equal(padBits(pad([0, 4, 13])), JOYSTICK.fire | JOYSTICK.fire2 | JOYSTICK.down);
+  for (const button of [6, 7, 8, 9, 10, 11, 16]) assert.equal(padBits(pad([button])), 0, `button ${button}`);
 });
 
 test('the left stick steers outside its dead zone, in eight directions', () => {

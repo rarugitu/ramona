@@ -1,6 +1,7 @@
 // Reading what the core says about a file that was offered to the game
-// library: the JSON document of `ramona_disk_inspect`. The other side is
-// `inspect_json` in `crates/ramona-wasm/src/session.rs`.
+// library, and about a disk that was to be formatted: the JSON documents of
+// `ramona_disk_inspect` and `ramona_disk_format`. The other side is
+// `inspect_json` and `format_json` in `crates/ramona-wasm/src/session.rs`.
 
 import { CoreFormatError, isRecord, parseJson, readSize, readString } from './rom-json.ts';
 
@@ -74,4 +75,13 @@ export function parseInspection(json: string): Inspection {
       };
     }),
   };
+}
+
+/** Reads the answer of `ramona_disk_format`: `null` if the disk was made, and otherwise what is wrong with its name, as a sentence. */
+export function parseFormatAnswer(json: string): string | null {
+  const value = parseJson(json);
+  if (!isRecord(value)) throw new CoreFormatError('the answer about a formatted disk is not an object');
+  if (value['ok'] === true) return null;
+  const message = readString(value, 'message');
+  return `${message.slice(0, 1).toUpperCase()}${message.slice(1)}.`;
 }

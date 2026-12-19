@@ -22,6 +22,15 @@ Ramona works in a browser tab, and installing it is optional. An installed Ramon
 
 To remove the app, use the browser's own way of removing web apps. If you are asked whether to delete its data as well, that means your ROMs, games and saves: export the saves first if you want to keep them.
 
+## Choosing a machine
+
+Ramona has an Amiga 500 and an Amiga 500 Plus. The Amiga 1200 is not available yet.
+
+- Games start on the Amiga 500. If one does not start or does not look right, "Try it on the Amiga 500 Plus" below the picture starts it on the other machine, and the library remembers that. The offer is there when the Kickstart of the other machine is stored. The machine of a game is in its details too.
+- The Amiga 500 Plus needs Kickstart 2.04. The [ROM guide](#rom-guide) names the file.
+- The battery-backed clock of the Amiga 500 Plus is not there, so the Amiga does not know the date and the time.
+- The finest pictures of the Amiga 500 Plus (Super High Resolution) are shown with two pixels as one. Pictures for special monitors are cut to the size of a television picture.
+
 ## Importing games
 
 Ramona reads ADF files, which are images of Amiga disks, ADZ files, which are compressed ADF files, and ZIP archives that contain ADF files. Other formats are left out, and the report after an import says which files and why.
@@ -30,6 +39,23 @@ Ramona reads ADF files, which are images of Amiga disks, ADZ files, which are co
 - Ramona keeps copies in this browser. Your own files are not changed and are not needed again.
 - What a game writes to a disk is stored beside the image, and the image stays as it was. "Restore original disk" deletes what was written.
 - Each game remembers its own machine, Kickstart, memory, drives and controls. They are in the details of the game.
+
+## Disks to save on
+
+Some games want a separate disk to save on. Open the details of the game and go to "A disk to save on". There are two kinds:
+
+- **A formatted disk** is ready for use: it is empty, and it has the name you give it. Take it for the Workbench and for games that save ordinary files. The name can have up to 30 characters, and none of : / # ?
+- **A blank disk** has nothing on it, like a disk fresh from the box. Take it for a game that formats its save disk itself. If a game or the Workbench says that the disk is not a DOS disk, it wants a formatted one.
+
+During play, put the disk into a drive under "Disks" in the overlay when the game asks for it. "Download as ADF" saves the whole disk as a file, and "Export saves" includes it.
+
+## Fast loading
+
+Ramona loads as slowly as a real machine. "Fast loading from disks" makes the waiting shorter: while the machine reads a disk, it runs as fast as your device can. It is off until you switch it on, for each game by itself: in the details of the game, under "Sound, controls and picture" on the Machine view, or under "Settings" in the overlay, also during play.
+
+- While the machine loads, everything in it runs fast. Music sounds hurried and broken, and animation and clocks in the game run ahead.
+- The speed below the picture shows how fast it is, and goes back to about 100 % when loading is over.
+- Switch it off for a game that loads while you play, because the game then speeds up under your hands, and for one that stops or goes wrong while loading.
 
 ## Your library
 
@@ -51,6 +77,7 @@ If a file looks like a Kickstart ROM and Ramona does not know it, the report on 
 - The joystick is on the arrow keys with the space bar as the fire button. Other layouts, and keys of your own choice, are under "Sound, controls and picture" on the Machine view.
 - A gamepad is the joystick too. Connect it and press one of its buttons: browsers report a gamepad only then. "Buttons of the gamepad" says what each button does.
 - Many games jump with "up". "One more key for up" puts it on a key of your choice, and a button of the gamepad can be "up" as well.
+- Some games use a second fire button. It is on the End key and on the two shoulder buttons of a gamepad. If your keyboard has no End key, or another key is handier, "Key for the second fire button" changes it. The four buttons on the right of a gamepad all stay the ordinary fire button.
 - A game remembers its controls. "Controls" in the overlay shows how the game you play is controlled now.
 - During play, move the pointer to the lower part of the picture, or touch the picture, for the overlay with pause, saves, disks and settings.
 - The lights below the picture show which disk drive is working, in full screen too.
@@ -61,13 +88,15 @@ The [keyboard map and the shortcuts](#keyboard) have a section of their own.
 
 **The machine shows its Kickstart picture and not the game.** The disk is not in DF0, or the machine cannot start from it. Put in the first disk of the game on the Machine view, and reset.
 
-**A game starts and then stops or looks wrong.** Ramona is a preview and does not run everything. Some things are worth a try: the other television standard, another amount of memory, or a single disk drive. All of them are set on the Machine view while the machine is off.
+**A game starts and then stops or looks wrong.** Ramona is a preview and does not run everything. Some things are worth a try: the other machine, the other television standard, another amount of memory, or a single disk drive. All of them are set on the Machine view while the machine is off.
 
 **There is no sound.** Browsers allow sound only after a click or a key press on the page: click the picture. Then look at "Mute" and the volume on the Machine view.
 
 **The keyboard does nothing.** Click the picture: the machine has the keyboard only while the picture is marked with a frame. Arrow keys and space bar belong to the joystick until you turn the joystick keys off.
 
 **A key does not arrive.** Some keys belong to the browser or the system. The [keyboard map](#keyboard) shows a shortcut for them, and "Show Amiga keys below the picture" offers them as buttons.
+
+**Music and animation run too fast while a game loads.** "Fast loading from disks" is on for this game. The section "Fast loading" above says where to switch it off.
 
 **It runs too slowly.** The speed is shown below the picture. Close other busy tabs and programs, and keep the device out of its energy-saving mode.
 

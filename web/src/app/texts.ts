@@ -192,6 +192,20 @@ export const texts = {
     diskPlace: (place: number, name: string): string => `Disk ${place}: ${name}`,
     volume: (name: string): string => `Volume name: ${name}`,
     blankDisk: 'A blank disk, not formatted.',
+    formattedDisk: (name: string): string => `A formatted save disk with the name ${name}.`,
+    formattedEmpty: 'Nothing is saved on it yet.',
+    saveDisk: 'A save disk.',
+    saveDiskWritten: (tracks: number, bitCells: number): string =>
+      `${tracks === 1 ? '1 track has' : `${tracks} tracks have`} something on ${tracks === 1 ? 'it' : 'them'}.${
+        bitCells === 0 ? '' : ` ${tracks === 1 ? 'It is' : bitCells === 1 ? '1 of them is' : `${bitCells} of them are`} not in the standard format and cannot be part of an ADF file.`
+      }`,
+    emptyDisk: 'Empty this disk',
+    emptyDiskNamed: (name: string): string => `Empty ${name}`,
+    emptyConfirm: (name: string, formatted: boolean): string =>
+      `Empty ${name}? Everything on this disk is deleted. ${formatted ? 'It is then formatted again, with the name it was given here.' : 'It is then a blank disk that is not formatted.'}`,
+    emptyYes: 'Delete everything on it',
+    emptyNo: 'Keep the disk as it is',
+    emptied: (name: string): string => `${name} is empty.`,
     unchanged: 'As imported.',
     changed: (tracks: number, bitCells: number): string => {
       const count = tracks === 1 ? '1 track differs' : `${tracks} tracks differ`;
@@ -218,10 +232,16 @@ export const texts = {
     restored: (name: string): string => `${name} is the imported image again.`,
     writeProtected: 'Write-protected',
     writeProtectedNamed: (name: string): string => `${name}: write-protected`,
+    saveDiskHeading: 'A disk to save on',
+    saveDiskHint:
+      'Some games want a separate disk to save on. A formatted disk is ready for the Workbench and for games that save ordinary files; its name is the one the Amiga shows. A blank disk has nothing on it, as it came out of the box: take it for a game that formats its save disk itself.',
+    formatName: 'Name of the formatted disk',
+    addFormatted: 'Add a formatted disk',
+    formatAdded: (name: string): string => `A formatted disk with the name ${name} was added.`,
+    formatFailed: 'The disk could not be added.',
     addBlank: 'Add a blank disk',
-    addBlankHint:
-      'For a game that asks for a separate disk to save on. The disk is not formatted: if the game or the Workbench asks for a formatted disk, format it in the machine.',
-    blankName: (number: number): string => (number === 1 ? 'Save disk.adf' : `Save disk ${number}.adf`),
+    blankStem: 'Save disk',
+    blankName: (stem: string, number: number): string => (number === 1 ? `${stem}.adf` : `${stem} ${number}.adf`),
 
     mergeLabel: 'Move these disks into another game',
     mergeChoose: 'Choose a game…',
@@ -302,7 +322,7 @@ export const texts = {
     speedOff: 'Not running',
     speedPaused: 'Paused',
     speedMeasuring: 'Speed: measuring…',
-    speed: (percent: number): string => `Speed: ${percent} % of a real machine`,
+    speed: (percent: number, fast: boolean): string => `Speed: ${percent} % of a real machine${fast ? ', loading fast' : ''}`,
     dropped: (frames: number): string =>
       frames === 1 ? '1 frame dropped' : `${formatCount(frames)} frames dropped`,
     sound: {
@@ -380,6 +400,9 @@ export const texts = {
           : ` ${tracks === 1 ? 'It is' : bitCells === 1 ? '1 of them is' : `${bitCells} of them are`} not in the standard format (a game’s own format, or copy protection): Ramona keeps such tracks as they are, and an ADF file cannot hold them.`;
       return `The machine has written to this disk: ${count} from the image you imported. The changes are stored in this browser and come back with the disk.${odd}`;
     },
+    emptyNamed: (drive: number): string => `Empty the disk in DF${drive}`,
+    emptyRunning: 'A running game may be confused by the change.',
+    saveDiskStored: 'A save disk. What is on it is stored in this browser.',
     changesNotStored: (reason: string): string =>
       `What the machine wrote to this disk could not be stored in this browser: ${reason} It is kept in memory and will be tried again. Download the disk as ADF to be safe.`,
     restore: 'Restore original disk',
@@ -689,7 +712,7 @@ export const texts = {
     coreVersion: (version: string): string => `Emulation core: version ${version}.`,
     coreMissing: 'Emulation core: not loaded.',
     status:
-      'This build starts an emulated Amiga 500 from a Kickstart ROM that you add, keeps a library of your game disks with what games write to them, makes save states, and works offline. It is an early preview: expect software that does not work.',
+      'This build starts an emulated Amiga 500 or Amiga 500 Plus from a Kickstart ROM that you add, keeps a library of your game disks with what games write to them, makes save states, and works offline. It is an early preview: expect software that does not work.',
     licence: 'Ramona is open source, licensed under MIT.',
     thirdParty:
       'The interface contains no third-party code. The emulation core is compiled together with parts of the Rust standard library, which have licences of their own.',
@@ -893,6 +916,10 @@ export const texts = {
     thirdDrive: 'Third disk drive (DF2)',
     fourthDrive: 'Fourth disk drive (DF3)',
 
+    fastLoading: 'Fast loading from disks',
+    fastLoadingHint:
+      'While the machine reads a disk, it runs as fast as this device can. Music and animation then run too fast until it has loaded. Leave it off for a game that does not load or goes wrong with it.',
+
     portLabel: (port: number): string => `Controller port ${port}`,
     portOption: {
       mouse: 'Mouse',
@@ -922,24 +949,34 @@ export const texts = {
         numpad: 'Numeric pad, 0 or Enter fires',
         custom: 'Your own keys',
       })[layout] ?? '',
-    switchName: { up: 'Up', down: 'Down', left: 'Left', right: 'Right', fire: 'Fire' },
+    switchName: { up: 'Up', down: 'Down', left: 'Left', right: 'Right', fire: 'Fire', fire2: 'Second fire' },
     customHint: 'Press a button here, then the key it should have. Esc keeps the key it has.',
     customKey: (name: string, key: string): string => `${name}: ${key}`,
     customPress: (name: string): string => `${name}: press a key…`,
     customAsk: (name: string): string => `Press the key for ${name.toLowerCase()}, or Esc to keep the one it has.`,
     customSet: (name: string, key: string): string => `${name} is now ${key}.`,
 
-    upKeyName: 'One more key for up',
-    upKeyNone: 'none',
-    upKeyTaken: (key: string): string => `${key} is a key of the joystick already. Choose another.`,
-    upKeyRemove: 'Remove it',
-    upKeyRemoveNamed: 'Remove it: the key added for up',
-    upKeyRemoved: 'The key added for up is an ordinary key again.',
-    upKeyHint: 'For platform games that jump with "up": a key beside the fire button can do it as well.',
+    extraKeyNone: 'none',
+    extraKeyTaken: (key: string): string => `${key} is a key of the joystick already. Choose another.`,
+    extraKeyRemove: 'Remove it',
+    extraKey: {
+      up: {
+        name: 'One more key for up',
+        removeNamed: 'Remove it: the key added for up',
+        removed: 'The key added for up is an ordinary key again.',
+        hint: 'For platform games that jump with "up": a key beside the fire button can do it as well.',
+      },
+      fire2: {
+        name: 'Key for the second fire button',
+        removeNamed: 'Remove it: the key for the second fire button',
+        removed: 'The second fire button has no key now.',
+        hint: 'Some games use a second fire button, and most do not. It works with every choice of joystick keys. To begin with it is on End, a key that the Amiga does not have.',
+      },
+    },
 
     padSummary: 'Buttons of the gamepad',
-    padHint: 'The directional pad and the left stick are the directions. "Up" on a button is for platform games that jump with it.',
-    padAction: { fire: 'Fire', up: 'Up', none: 'Nothing' },
+    padHint: 'The directional pad and the left stick are the directions. "Up" on a button is for platform games that jump with it. "Second fire" is for games that use two buttons.',
+    padAction: { fire: 'Fire', fire2: 'Second fire', up: 'Up', none: 'Nothing' },
 
     gamepads: (usable: readonly string[], ports: readonly (number | null)[], unknown: readonly string[]): string => {
       if (usable.length > 0) {

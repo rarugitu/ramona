@@ -11,6 +11,7 @@ import {
   JOYSTICK,
   JOYSTICK_KEYS,
   JOYSTICK_LAYOUTS,
+  JOYSTICK_SWITCHES,
   layoutKeys,
   readCustomKeys,
 } from '../../src/app/joystick-layouts.ts';
@@ -85,7 +86,7 @@ test('a Kickstart can be chosen among the stored ones that the table names for t
 test('every layout has the four directions and a fire button', () => {
   for (const layout of JOYSTICK_LAYOUTS) {
     const bits = Object.values(layoutKeys(layout, DEFAULT_CUSTOM_KEYS));
-    for (const [name, bit] of Object.entries(JOYSTICK)) assert.ok(bits.includes(bit), `${layout} has ${name}`);
+    for (const name of JOYSTICK_SWITCHES) assert.ok(bits.includes(JOYSTICK[name]), `${layout} has ${name}`);
   }
   assert.deepEqual(layoutKeys('arrows-space', DEFAULT_CUSTOM_KEYS), JOYSTICK_KEYS);
   assert.deepEqual(layoutKeys('custom', { up: 'KeyQ', down: 'KeyA', left: 'KeyO', right: 'KeyP', fire: 'ShiftLeft' }), {
@@ -119,7 +120,12 @@ test('only what changed in a session is written to its game', () => {
   assert.deepEqual(changedSession(before, { ...before, joystickCustom: { ...before.joystickCustom } }), {});
   const now = { ...before, secondDrive: true, port1: 'none' as const };
   assert.deepEqual(changedSession(before, now), { secondDrive: true, port1: 'none' });
-  assert.deepEqual(controlsPart({ secondDrive: true, port1: 'none', joystickUpKey: null }), { port1: 'none', joystickUpKey: null });
+  assert.deepEqual(controlsPart({ secondDrive: true, port1: 'none', joystickUpKey: null, joystickFire2Key: 'KeyC', fastLoading: true }), {
+    port1: 'none',
+    joystickUpKey: null,
+    joystickFire2Key: 'KeyC',
+    fastLoading: true,
+  });
 });
 
 test('another machine is offered only where this version has one that can start (requirement LIB-13)', async () => {

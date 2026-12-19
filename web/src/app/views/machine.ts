@@ -49,7 +49,7 @@ import {
   setGameMachine,
   storing,
 } from '../library.ts';
-import { compareNames, diskPlace } from '../library-model.ts';
+import { compareNames, diskPlace, onlyFormatted } from '../library-model.ts';
 import { chosenKickstart, otherMachines, type MachineStatus as RomStatus } from '../machines.ts';
 import { changePlaySettings, playSettings, type Scaling } from '../play-settings.ts';
 import { fullScreenSupported, isFullScreen, Screen, toggleFullScreen } from '../screen.ts';
@@ -72,6 +72,9 @@ function chosenStatus(): RomStatus | null {
   const chosen = playSettings.get().preset;
   return statuses.find((status) => status.machine.id === chosen) ?? null;
 }
+
+/** Above this, a speed is that of fast loading: without it a machine is never ahead of real time by more than a moment. */
+const FAST_PERCENT = 110;
 
 /** Hands the picture on the screen to the browser as a file, and says so. */
 async function takeScreenshot(): Promise<string> {
@@ -237,13 +240,14 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     statusRow.dataset['phase'] = state.phase;
     statusRow.dataset['frames'] = String(measured?.frames ?? 0);
     statusRow.dataset['dropped'] = String(measured?.droppedFrames ?? 0);
+    statusRow.dataset['ahead'] = String(measured?.framesAhead ?? 0);
     statusRow.dataset['speed'] = measured?.sample == null ? '' : measured.sample.speedPercent.toFixed(1);
     statusRow.dataset['frameMs'] = measured?.sample == null ? '' : measured.sample.frameMs.toFixed(3);
     statusRow.dataset['frameMsMax'] = measured?.sample == null ? '' : measured.sample.frameMsMax.toFixed(3);
     if (state.phase === 'off' || state.phase === 'starting') speed.textContent = t.speedOff;
     else if (state.phase === 'paused') speed.textContent = t.speedPaused;
     else if (measured?.sample == null) speed.textContent = t.speedMeasuring;
-    else speed.textContent = t.speed(Math.round(measured.sample.speedPercent));
+    else speed.textContent = t.speed(Math.round(measured.sample.speedPercent), playSettings.get().fastLoading && measured.sample.speedPercent > FAST_PERCENT);
     const lost = measured?.droppedFrames ?? 0;
     dropped.textContent = lost > 0 ? t.dropped(lost) : '';
     dropped.hidden = lost === 0;
@@ -681,30 +685,34 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
       const diskId = inDrive();
       const name = driveSlots.get()[drive]?.name ?? '';
       if (diskId === null) return;
+      // A disk that was made here has no original: it can be emptied.
+      const held = diskById(diskId)?.disk;
+      const own = held?.blank === true;
+      const words = texts.library;
       const close = (): void => {
         setChildren(confirm);
         confirm.hidden = true;
       };
       const yes = button(
-        t.restoreYes,
+        own ? words.emptyYes : t.restoreYes,
         () => {
           close();
           insert.focus();
           void restoreOriginal(diskId).then(() => {
-            announce.textContent = t.restored(name);
+            announce.textContent = own ? words.emptied(name) : t.restored(name);
           });
         },
         { class: 'danger' },
       );
       const no = button(
-        t.restoreNo,
+        own ? words.emptyNo : t.restoreNo,
         () => {
           close();
           restore.focus();
         },
         { class: 'secondary' },
       );
-      setChildren(confirm, h('p', {}, t.restoreConfirm(name)), h('p', { class: 'buttons' }, no, yes));
+      setChildren(confirm, h('p', {}, own ? `${words.emptyConfirm(name, held.formatted !== undefined)} ${t.emptyRunning}` : t.restoreConfirm(name)), h('p', { class: 'buttons' }, no, yes));
       confirm.hidden = false;
       no.focus();
     },
@@ -829,6 +837,8 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
     const diskId = slot.disk?.diskId ?? null;
     const state = diskId === null ? undefined : storing.get().get(diskId);
     const summary = diskId === null ? undefined : changeSets.get().find((entry) => entry.diskId === diskId);
+    const own = held?.disk.blank === true;
+    const untouched = held !== null && onlyFormatted(held.disk, summary);
     const waiting = now?.unsaved === true || (state?.pending ?? 0) > 0;
     const failed = state?.problem ?? null;
     unsaved.textContent =
@@ -837,12 +847,16 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
         : waiting
           ? t.storingChanges
           : hasDisk && summary !== undefined
-            ? t.changesStored(summary.tracks, summary.bitCellTracks)
+            ? own
+              ? t.saveDiskStored
+              : t.changesStored(summary.tracks, summary.bitCellTracks)
             : '';
     unsaved.hidden = unsaved.textContent === '';
     element.dataset['unsaved'] = String(waiting || failed !== null);
-    element.dataset['changed'] = String(hasDisk && summary !== undefined);
-    restore.hidden = !(hasDisk && summary !== undefined);
+    element.dataset['changed'] = String(hasDisk && summary !== undefined && !untouched);
+    restore.hidden = !(hasDisk && summary !== undefined) || untouched;
+    restore.textContent = own ? texts.library.emptyDisk : t.restore;
+    restore.setAttribute('aria-label', own ? t.emptyNamed(drive) : t.restoreNamed(drive));
     restore.disabled = slot.busy;
     if (!hasDisk && !confirm.hidden) {
       setChildren(confirm);

@@ -590,12 +590,15 @@ test('Help has its pages, the version and what is new in it, and true notices', 
   const requests = watchRequests(page, baseURL);
   await openApp(page, '#/help');
   const contents = page.getByRole('navigation', { name: 'What is here' });
-  for (const name of ['Getting started', 'Importing games', 'Controls', 'Troubleshooting', 'Legal notes', 'Keyboard map and shortcuts', 'Saves: two kinds', 'About Ramona', 'What\'s new', 'Diagnostics', 'Licence and third-party notices']) {
+  for (const name of ['Getting started', 'Choosing a machine', 'Importing games', 'Disks to save on', 'Fast loading', 'Controls', 'Troubleshooting', 'Legal notes', 'Keyboard map and shortcuts', 'Saves: two kinds', 'About Ramona', 'What\'s new', 'Diagnostics', 'Licence and third-party notices']) {
     const link = contents.getByRole('link', { name, exact: true });
     await link.click();
     await expect(page.locator('#view-help').getByRole('heading', { name, exact: true })).toBeFocused();
   }
   await expect(page.locator('#view-help')).toContainText('Old games can contain flashing images');
+  await expect(page.locator('#view-help')).toContainText('The battery-backed clock of the Amiga 500 Plus is not there');
+  await screenshots(page, 'help-machines', page.getByRole('heading', { name: 'Choosing a machine', exact: true }));
+  await screenshots(page, 'help-loading', page.getByRole('heading', { name: 'Fast loading', exact: true }));
   // The version in the header leads to what is new in it.
   const version = page.locator('a.brand-version');
   await expect(version).toHaveText(/^Preview \d+\.\d+\.\d+/);

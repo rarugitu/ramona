@@ -19,6 +19,7 @@ import { collectPickedFiles } from '../file-drop.ts';
 import { isChosenState, useAutomaticPicture, useCover, useStatePicture } from '../game-picture.ts';
 import {
   addBlankDisk,
+  addFormattedDisk,
   changeSets,
   chosenPicture,
   diskAsFile,
@@ -52,6 +53,7 @@ import {
   type LibraryImportReport,
   type Sort,
   type StoredGame,
+  onlyFormatted,
 } from '../library-model.ts';
 import type { ChangeSummary } from '../library-store.ts';
 import { MAX_IMPORT_FILES } from '../rom-import.ts';
@@ -62,7 +64,7 @@ import { drawPicture, PICTURE_HEIGHT, PICTURE_WIDTH } from '../state-picture.ts'
 import { texts } from '../texts.ts';
 import type { MachineStatus } from '../machines.ts';
 import { exportReminder } from './data-notices.ts';
-import { joystickFields, machineFields } from './play-fields.ts';
+import { fastLoadingField, joystickFields, machineFields } from './play-fields.ts';
 import { checkbox, currentStatuses, download, machineSummaryList, section, viewFrame, viewLink, watchMachines, type View } from './common.ts';
 
 const t = texts.library;
@@ -250,6 +252,9 @@ const view = {
 
 /** Notes that were typed and are not stored yet, by game: a redraw of the card keeps them. */
 const noteDrafts = new Map<string, string>();
+/** The same for the name of a disk to be formatted, and what was wrong with the last one. */
+const volumeDrafts = new Map<string, string>();
+const volumeProblems = new Map<string, string>();
 
 let redraw: () => void = () => undefined;
 /**
@@ -349,34 +354,37 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
   );
 
   const question = `restore:${disk.id}`;
+  // For a disk that was made here there is no original: it can be emptied.
+  const own = disk.blank === true;
+  const untouched = onlyFormatted(disk, summary);
   const restore =
-    summary === undefined
+    summary === undefined || untouched
       ? null
       : keyed(
           button(
-            t.restore,
+            own ? t.emptyDisk : t.restore,
             () => {
               view.asking = question;
               focusTarget.next = `${key}:restore-no`;
               redraw();
             },
-            { class: 'secondary', 'aria-label': t.restoreNamed(disk.name) },
+            { class: 'secondary', 'aria-label': own ? t.emptyDiskNamed(disk.name) : t.restoreNamed(disk.name) },
           ),
           `${key}:restore`,
         );
   const confirm =
-    view.asking !== question || summary === undefined
+    view.asking !== question || summary === undefined || untouched
       ? null
       : h(
           'div',
           { class: 'problem', role: 'alert' },
-          h('p', {}, t.restoreConfirm(disk.name)),
+          h('p', {}, own ? t.emptyConfirm(disk.name, disk.formatted !== undefined) : t.restoreConfirm(disk.name)),
           h(
             'p',
             { class: 'buttons' },
             keyed(
               button(
-                t.restoreNo,
+                own ? t.emptyNo : t.restoreNo,
                 () => {
                   view.asking = null;
                   focusTarget.next = `${key}:restore`;
@@ -388,11 +396,11 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
             ),
             keyed(
               button(
-                t.restoreYes,
+                own ? t.emptyYes : t.restoreYes,
                 () => {
                   view.asking = null;
                   focusTarget.next = `${key}:download`;
-                  void restoreOriginal(disk.id).then(() => say(t.restored(disk.name)));
+                  void restoreOriginal(disk.id).then(() => say(own ? t.emptied(disk.name) : t.restored(disk.name)));
                 },
                 { class: 'danger' },
               ),
@@ -402,9 +410,12 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
         );
 
   const facts = [
-    disk.blank === true ? t.blankDisk : null,
-    disk.blank === true ? null : (around.volumes.get(disk.sha256) ?? null),
-    summary === undefined ? (disk.blank === true ? null : t.unchanged) : t.changed(summary.tracks, summary.bitCellTracks),
+    ...(own
+      ? [
+          disk.formatted !== undefined ? t.formattedDisk(disk.formatted.name) : summary === undefined ? t.blankDisk : t.saveDisk,
+          summary === undefined ? null : untouched ? t.formattedEmpty : t.saveDiskWritten(summary.tracks, summary.bitCellTracks),
+        ]
+      : [around.volumes.get(disk.sha256) ?? null, summary === undefined ? t.unchanged : t.changed(summary.tracks, summary.bitCellTracks)]),
     drive === undefined ? null : t.inDrive(drive),
   ].filter((fact) => fact !== null);
 
@@ -492,6 +503,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   const spreadHintId = uniqueId('game-spread-hint');
   spread.input.setAttribute('aria-describedby', spreadHintId);
   keyed(spread.input, `${key}:spread`);
+  const fast = fastLoadingField(source);
   const joystick = joystickFields(source);
 
   // Merging (requirement LIB-4).
@@ -525,7 +537,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   });
 
   // Removing (requirement LIB-10).
-  const withChanges = game.disks.filter((disk) => around.changes.has(disk.id)).length;
+  const withChanges = game.disks.filter((disk) => around.changes.has(disk.id) && !onlyFormatted(disk, around.changes.get(disk.id))).length;
   const withStates = around.states.get(game.id)?.count ?? 0;
   const anySaves = withChanges > 0 || withStates > 0;
   const savesToo = checkbox(t.removeSaves(withChanges, withStates), () => undefined);
@@ -584,6 +596,31 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
           ),
         );
 
+  // A disk to save on (requirement DISK-6).
+  const volumeId = uniqueId('format-name');
+  const saveDiskHintId = uniqueId('save-disk-hint');
+  const volume = keyed(h('input', { type: 'text', id: volumeId, autocomplete: 'off', 'aria-describedby': saveDiskHintId }), `${key}:format-name`);
+  volume.value = volumeDrafts.get(game.id) ?? t.blankStem;
+  volume.addEventListener('input', () => volumeDrafts.set(game.id, volume.value));
+  const addFormatted = async (): Promise<void> => {
+    const name = volume.value.trim();
+    const problem = await addFormattedDisk(game.id, name);
+    if (problem === null) {
+      volumeDrafts.delete(game.id);
+      volumeProblems.delete(game.id);
+      focusTarget.next = `${key}:format`;
+      say(t.formatAdded(name));
+    } else {
+      volumeProblems.set(game.id, problem);
+      redraw();
+    }
+  };
+  volume.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') void addFormatted();
+  });
+  const nameProblem = volumeProblems.get(game.id);
+  if (nameProblem !== undefined) volume.setAttribute('aria-invalid', 'true');
+  const format = keyed(button(t.addFormatted, () => void addFormatted(), { class: 'secondary' }), `${key}:format`);
   const blank = keyed(button(t.addBlank, () => void addBlankDisk(game.id), { class: 'secondary' }), `${key}:blank`);
 
   // The file of this game's saves (requirement DATA-4).
@@ -620,12 +657,16 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
       setup.element,
       spread.row,
       h('p', { class: 'hint', id: spreadHintId }, t.spreadHint),
+      fast.element,
       joystick.element,
     ),
     h('h4', {}, t.disksHeading),
     h('ol', { class: 'game-disks' }, ...game.disks.map((disk, index) => diskItem(game, disk, index, around))),
+    h('h5', {}, t.saveDiskHeading),
+    h('p', { class: 'hint', id: saveDiskHintId }, t.saveDiskHint),
+    h('p', { class: 'field' }, h('label', { for: volumeId }, t.formatName), volume, format),
+    nameProblem === undefined ? null : h('p', { class: 'problem', role: 'alert' }, nameProblem),
     h('p', { class: 'buttons' }, blank),
-    h('p', { class: 'hint' }, t.addBlankHint),
     ...pictureFields(game, around),
     h('h4', {}, t.savesHeading),
     h('p', { class: 'game-saves' }, t.savesFacts(withStates, withChanges)),
@@ -895,7 +936,7 @@ function gamesPanel(): HTMLElement {
         machines,
         game.disks.map((disk) => [changes.get(disk.id) ?? null, drives.get(disk.id) ?? null, volumes.get(disk.sha256) ?? null]),
         states.get(game.id) ?? null,
-        open ? [view.asking, view.note, around.others, around.status, statesOf(game.id).map((record) => [record.id, record.createdAt, stateLabel(record)])] : null,
+        open ? [view.asking, view.note, volumeProblems.get(game.id) ?? null, around.others, around.status, statesOf(game.id).map((record) => [record.id, record.createdAt, stateLabel(record)])] : null,
       ]);
       const before = drawn.get(game.id);
       if (before !== undefined && before.signature === signature) return before.element;

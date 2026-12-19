@@ -46,6 +46,16 @@
 //! which image it came from and which tracks differ from it, so a saved
 //! state holds those tracks only and names the image.
 //!
+//! # Fast loading
+//!
+//! [`Session::set_fast_loading`] switches the option on and off, and
+//! [`Session::may_run_unthrottled`] says after a field whether the shell may
+//! run the next one at once instead of waiting for its time (requirement
+//! DISK-5). What the machine does is the same either way: only the waiting
+//! is left out. The setting belongs to the machine: it starts switched off
+//! with every machine that is built, and a saved state carries it, so the
+//! shell sets it again after a start and after a load.
+//!
 //! # Saved states
 //!
 //! The state of the running machine as bytes, and back: see [`saved`].
@@ -71,7 +81,8 @@
 //!
 //! Flags of the machine: bit 0 [`FLAG_ON`], bit 1 [`FLAG_POWER_LED`], bit 2
 //! [`FLAG_INTERLACE`], bit 3 [`FLAG_LONG_FRAME`], bit 4 [`FLAG_FIELD_ENDED`],
-//! bit 5 [`FLAG_AUDIO_FILTER`], bit 6 [`FLAG_CAPS_LOCK`].
+//! bit 5 [`FLAG_AUDIO_FILTER`], bit 6 [`FLAG_CAPS_LOCK`], bit 7
+//! [`FLAG_FAST_LOADING`], bit 8 [`FLAG_LOADING`].
 //!
 //! Flags of a drive: bit 0 [`DRIVE_CONNECTED`], bit 1 [`DRIVE_HAS_DISK`], bit
 //! 2 [`DRIVE_MOTOR`], bit 3 [`DRIVE_WRITE_PROTECTED`], bit 4
@@ -88,7 +99,9 @@ use ramona_core::machine::{
 };
 use ramona_disk::adf::{ADF_SIZE, TRACK_SIZE};
 use ramona_disk::mfm::{MfmTrack, encode_track};
-use ramona_disk::{FoundImage, Packing, SkipReason, UnsupportedFormat};
+use ramona_disk::{
+    DiskDate, FoundImage, Packing, SkipReason, UnsupportedFormat, VolumeNameError, blank_data_disk,
+};
 
 use crate::changes::{self, TrackChange};
 use crate::json::JsonWriter;
@@ -133,6 +146,11 @@ pub const FLAG_FIELD_ENDED: u32 = 1 << 4;
 pub const FLAG_AUDIO_FILTER: u32 = 1 << 5;
 /// The light in the Caps Lock key is on.
 pub const FLAG_CAPS_LOCK: u32 = 1 << 6;
+/// The fast loading option is switched on.
+pub const FLAG_FAST_LOADING: u32 = 1 << 7;
+/// The machine is loading from a disk, as far as the core can tell (see
+/// `Machine::is_loading`), whether the option is on or not.
+pub const FLAG_LOADING: u32 = 1 << 8;
 
 /// The machine has this drive.
 pub const DRIVE_CONNECTED: u8 = 1 << 0;
@@ -154,6 +172,8 @@ pub mod joystick {
     pub const LEFT: u32 = 1 << 2;
     pub const RIGHT: u32 = 1 << 3;
     pub const FIRE: u32 = 1 << 4;
+    /// The second fire button (requirement IN-8).
+    pub const FIRE2: u32 = 1 << 5;
 }
 
 /// Mouse buttons as the shell passes them: bits of one number.
@@ -172,12 +192,11 @@ pub const MOUSE_STEP_LIMIT: i32 = 127;
 /// (`a500`, `a500plus`, `a1200`), or `None` if this version of the core
 /// cannot start it.
 ///
-/// Only the Amiga 500 starts. The core has a configuration for the A500
-/// Plus, but its chips implement the Enhanced Chip Set only in part, so that
-/// preset is not offered yet; there is no Amiga 1200 at all.
+/// The Amiga 500 and the Amiga 500 Plus start; there is no Amiga 1200 yet.
 pub fn preset_config(preset: &str) -> Option<MachineConfig> {
     match preset {
         "a500" => Some(MachineConfig::a500()),
+        "a500plus" => Some(MachineConfig::a500_plus()),
         _ => None,
     }
 }
@@ -477,6 +496,9 @@ pub struct Session {
     /// The disk images of the last [`Session::inspect_file`], until the
     /// shell has taken them.
     inspected: Vec<FoundImage>,
+    /// The image of the last [`Session::format_disk`], until the shell has
+    /// taken it.
+    formatted: Vec<u8>,
     /// Whether the last `run_frame` ended with a complete field.
     field_ended: bool,
     /// The state of the last [`Session::save_state`], until the shell has
@@ -502,6 +524,7 @@ impl Session {
             slots: [const { None }; DRIVE_SLOTS],
             status: [0; STATUS_LEN],
             export: Vec::new(),
+            formatted: Vec::new(),
             changes: Vec::new(),
             inspected: Vec::new(),
             field_ended: false,
@@ -652,6 +675,27 @@ impl Session {
         }
     }
 
+    /// Switches fast loading on or off (see `Machine::set_fast_loading`).
+    /// `false` if the machine is off.
+    pub fn set_fast_loading(&mut self, on: bool) -> bool {
+        match &mut self.machine {
+            Some(machine) => {
+                machine.set_fast_loading(on);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether the shell may run the next field at once: fast loading is
+    /// on and the machine is loading. The answer holds for one field; the
+    /// shell asks again after each.
+    pub fn may_run_unthrottled(&self) -> bool {
+        self.machine
+            .as_ref()
+            .is_some_and(Machine::may_run_unthrottled)
+    }
+
     /// Pulls the reset line. `false` if the machine is off.
     pub fn reset(&mut self) -> bool {
         match &mut self.machine {
@@ -692,6 +736,7 @@ impl Session {
             right: bits & joystick::RIGHT != 0,
         };
         machine.set_joystick(port, directions, bits & joystick::FIRE != 0);
+        machine.set_second_fire(port, bits & joystick::FIRE2 != 0);
         true
     }
 
@@ -1120,6 +1165,33 @@ impl Session {
         self.export = Vec::new();
     }
 
+    /// Makes the image of an empty, formatted disk with the name `name`
+    /// (requirement DISK-6), for the shell to take with
+    /// [`formatted`](Self::formatted). `seconds` is the time since the start
+    /// of 1 January 1970 as the user's clock shows it, so shifted to local
+    /// time: an Amiga knows no time zones. No drive is touched.
+    ///
+    /// # Errors
+    ///
+    /// [`VolumeNameError`] if an Amiga disk cannot have this name; there is
+    /// no image then.
+    pub fn format_disk(&mut self, name: &str, seconds: i64) -> Result<(), VolumeNameError> {
+        self.formatted = Vec::new();
+        self.formatted = blank_data_disk(name, DiskDate::from_unix_seconds(seconds))?;
+        Ok(())
+    }
+
+    /// The image of the last [`format_disk`](Self::format_disk).
+    pub fn formatted(&self) -> &[u8] {
+        &self.formatted
+    }
+
+    /// Forgets the image of the last [`format_disk`](Self::format_disk),
+    /// once the shell has taken it.
+    pub fn release_formatted(&mut self) {
+        self.formatted = Vec::new();
+    }
+
     // ----- Status -----
 
     /// Brings the status block up to date and returns it. See the
@@ -1137,6 +1209,8 @@ impl Session {
                 (FLAG_FIELD_ENDED, self.field_ended),
                 (FLAG_AUDIO_FILTER, machine.audio_filter()),
                 (FLAG_CAPS_LOCK, machine.caps_lock_led()),
+                (FLAG_FAST_LOADING, machine.fast_loading()),
+                (FLAG_LOADING, machine.is_loading()),
             ] {
                 if on {
                     flags |= flag;
@@ -1456,6 +1530,38 @@ pub fn export_json(report: Option<&ExportReport>) -> String {
     writer.finish()
 }
 
+/// The answer to [`Session::format_disk`].
+///
+/// ```json
+/// {"ok":true,"size":901120,"error":null,"message":null}
+/// {"ok":false,"size":0,"error":"character",
+///  "message":"the name of a disk cannot contain ':'"}
+/// ```
+///
+/// `error` is `empty`, `too-long` or `character`; `message` is the core's
+/// own sentence about it, without a capital letter or a full stop.
+pub fn format_json(result: &Result<(), VolumeNameError>, length: usize) -> String {
+    let mut writer = JsonWriter::new();
+    writer.begin_object().key("ok").boolean(result.is_ok());
+    match result {
+        Ok(()) => {
+            writer.key("size").number(size(length));
+            writer.key("error").null().key("message").null();
+        }
+        Err(error) => {
+            let name = match error {
+                VolumeNameError::Empty => "empty",
+                VolumeNameError::TooLong { .. } => "too-long",
+                VolumeNameError::Character(_) => "character",
+            };
+            writer.key("size").number(0).key("error").string(name);
+            writer.key("message").string(&error.to_string());
+        }
+    }
+    writer.end_object();
+    writer.finish()
+}
+
 /// The keys of the Amiga keyboard and the keys of the host that act as
 /// them: `ramona_core::keyboard::KEY_TABLE` as a document, so that the shell
 /// has no table of its own.
@@ -1550,21 +1656,25 @@ mod tests {
     }
 
     #[test]
-    fn only_the_a500_starts() {
-        assert!(preset_config("a500").is_some());
-        for preset in ["a500plus", "a1200"] {
-            assert!(preset_is_known(preset));
+    fn the_a500_and_the_a500_plus_start_and_the_a1200_does_not() {
+        for preset in ["a500", "a500plus"] {
+            assert!(preset_is_known(preset) && preset_config(preset).is_some());
             let mut session = Session::new();
-            let result = session.start(preset, test_rom(), 48_000, 1);
-            assert_eq!(result, Err(StartError::NotAvailable), "{preset}");
-            assert!(!session.is_on());
-            assert_eq!(
-                start_json(preset, &result),
-                format!(
-                    r#"{{"ok":false,"preset":"{preset}","error":"not-available","message":"This machine is not available yet."}}"#
-                )
-            );
+            let facts = session
+                .start(preset, test_rom(), 48_000, 1)
+                .expect("the preset starts");
+            assert_eq!(facts.preset, preset);
+            assert_eq!(session.run_frame(), Some(true), "{preset}");
         }
+        assert!(preset_is_known("a1200"));
+        let mut session = Session::new();
+        let result = session.start("a1200", test_rom(), 48_000, 1);
+        assert_eq!(result, Err(StartError::NotAvailable));
+        assert!(!session.is_on());
+        assert_eq!(
+            start_json("a1200", &result),
+            r#"{"ok":false,"preset":"a1200","error":"not-available","message":"This machine is not available yet."}"#
+        );
         let mut session = Session::new();
         assert_eq!(
             session.start("a4000", test_rom(), 48_000, 1),
@@ -1595,6 +1705,20 @@ mod tests {
     }
 
     #[test]
+    fn the_a500_plus_is_an_enhanced_chip_set_machine_with_one_megabyte() {
+        let mut session = Session::new();
+        // A Kickstart 2.04 has 512 KB; the preset takes a ROM of either size.
+        let mut rom = test_rom();
+        rom.resize(0x8_0000, 0);
+        let facts = session.start("a500plus", rom, 48_000, 1).expect("starts");
+        assert_eq!(facts.chip_memory, 0x10_0000);
+        assert_eq!(facts.slow_memory, 0);
+        assert_eq!(facts.video, VideoStandard::Pal);
+        let model = session.machine().expect("on").config().model;
+        assert_eq!(model, MachineConfig::a500_plus().model);
+    }
+
+    #[test]
     fn a_wrong_rom_or_configuration_is_an_error_and_not_a_panic() {
         let mut session = Session::new();
         let result = session.start("a500", vec![0; 1000], 48_000, 1);
@@ -1616,11 +1740,21 @@ mod tests {
 
     #[test]
     fn every_option_of_a_preset_builds_a_machine_and_nothing_else_does() {
-        assert_eq!(preset_options("a500plus"), None);
+        assert_eq!(preset_options("a1200"), None);
         assert_eq!(preset_options("a4000"), None);
-        let options = preset_options("a500").expect("the A500 starts");
-        assert_eq!(options.chip_memory, [0x4_0000, 0x8_0000]);
-        assert_eq!(options.default_chip_memory, 0x8_0000);
+        check_options("a500", &[0x4_0000, 0x8_0000], 0x8_0000, 0x8_0000);
+        let sizes = [0x4_0000, 0x8_0000, 0x10_0000];
+        check_options("a500plus", &sizes, 0x10_0000, 0);
+    }
+
+    /// Builds every machine the options of `preset` offer, and some that
+    /// they do not. `chip` are the sizes of chip memory it can have;
+    /// `default_chip` and `default_slow` are the preset's own memory.
+    fn check_options(preset: &str, chip: &[usize], default_chip: usize, default_slow: usize) {
+        let options = preset_options(preset).expect("the preset starts");
+        assert_eq!(options.chip_memory, chip);
+        assert_eq!(options.default_chip_memory, default_chip);
+        assert_eq!(options.default_slow_memory, default_slow);
         assert_eq!(options.slow_memory.first(), Some(&0));
         assert_eq!(options.slow_memory.last(), Some(&0x18_0000));
         assert!(options.slow_memory.contains(&options.default_slow_memory));
@@ -1633,7 +1767,7 @@ mod tests {
                 slow_memory: Some(slow),
                 video: Some(video),
             };
-            session.start_with("a500", test_rom(), 48_000, drives, choice)
+            session.start_with(preset, test_rom(), 48_000, drives, choice)
         };
         for &chip in &options.chip_memory {
             for &slow in &options.slow_memory {
@@ -1657,7 +1791,7 @@ mod tests {
             (0, 0, 1),
             (0x2_0000, 0, 1),
             (0x6_0000, 0, 1),
-            (0x10_0000, 0, 1),
+            (2 * chip.last().expect("a size"), 0, 1),
             (0x8_0000, 0x1_0000, 1),
             (0x8_0000, 0x1C_0000, 1),
             (0x8_0000, 0, 5),
@@ -1669,11 +1803,112 @@ mod tests {
             );
         }
         // What is not chosen is the preset's.
-        let facts = session.start("a500", test_rom(), 48_000, 1).unwrap();
+        let facts = session.start(preset, test_rom(), 48_000, 1).unwrap();
         assert_eq!(
             (facts.chip_memory, facts.slow_memory, facts.video),
-            (0x8_0000, 0x8_0000, VideoStandard::Pal)
+            (default_chip, default_slow, VideoStandard::Pal)
         );
+    }
+
+    /// A program that shows the lines of the second fire buttons in the
+    /// background colour.
+    ///
+    /// The second button is on pin 9 of a port. It is read at POTGOR
+    /// ($DFF016): bit 14 for port 1 and bit 10 for port 0, low while pressed,
+    /// after POTGO ($DFF034) has made the lines outputs and set them high
+    /// (Amiga Hardware Reference Manual, chapter 8 and appendix A).
+    ///
+    /// ```text
+    /// 000008  41F9 00DF F000  LEA    $DFF000,A0
+    /// 00000E  317C FF00 0034  MOVE.W #$FF00,$34(A0)   POTGO: outputs, high
+    /// 000014  3028 0016       MOVE.W $16(A0),D0       POTGOR
+    /// 000018  E048            LSR.W  #8,D0
+    /// 00001A  3140 0180       MOVE.W D0,$180(A0)      COLOR00
+    /// 00001E  60F4            BRA.S  $000014
+    /// ```
+    fn second_fire_rom() -> Vec<u8> {
+        let mut rom = vec![0u8; 0x4_0000];
+        let words: [u16; 16] = [
+            0x00C1, 0x0000, 0x00F8, 0x0008, 0x41F9, 0x00DF, 0xF000, 0x317C, 0xFF00, 0x0034, 0x3028,
+            0x0016, 0xE048, 0x3140, 0x0180, 0x60F4,
+        ];
+        for (index, word) in words.iter().enumerate() {
+            rom[2 * index..2 * index + 2].copy_from_slice(&word.to_be_bytes());
+        }
+        rom
+    }
+
+    #[test]
+    fn the_second_fire_button_is_a_line_of_its_own_in_each_port() {
+        let mut session = Session::new();
+        session
+            .start("a500", second_fire_rom(), 48_000, 1)
+            .expect("the test ROM starts");
+        // Bits 14 and 10 arrive as bits 6 and 2 of the colour: green and blue.
+        let mut lines = |port: usize, bits: u32| {
+            assert!(session.set_joystick(port, bits));
+            for _ in 0..3 {
+                session.run_frame();
+            }
+            let at = (140 * FRAME_WIDTH + 300) * BYTES_PER_PIXEL;
+            let frame = session.frame();
+            let (green, blue) = (frame[at + 1] / 17, frame[at + 2] / 17);
+            (blue & 4 == 0, green & 4 == 0)
+        };
+        assert_eq!(lines(1, 0), (false, false));
+        assert_eq!(lines(1, joystick::FIRE2), (false, true));
+        assert_eq!(lines(0, joystick::FIRE2 | joystick::UP), (true, true));
+        assert_eq!(lines(1, joystick::FIRE), (true, false));
+        assert_eq!(lines(0, 0), (false, false));
+    }
+
+    #[test]
+    fn fast_loading_is_off_until_it_is_switched_on_and_needs_a_machine() {
+        let mut session = Session::new();
+        assert!(!session.set_fast_loading(true));
+        assert!(!session.may_run_unthrottled());
+        let mut session = started();
+        let flags = |session: &mut Session| u32_at(session.status(), offset::FLAGS);
+        assert_eq!(flags(&mut session) & (FLAG_FAST_LOADING | FLAG_LOADING), 0);
+        assert!(session.set_fast_loading(true));
+        assert_eq!(
+            flags(&mut session) & (FLAG_FAST_LOADING | FLAG_LOADING),
+            FLAG_FAST_LOADING
+        );
+        // On, but nothing is being loaded.
+        session.run_frame();
+        assert!(!session.may_run_unthrottled());
+        // It stays over a reset and a power cycle, and not over a new start.
+        session.reset();
+        session.power_cycle();
+        assert_ne!(flags(&mut session) & FLAG_FAST_LOADING, 0);
+        session.start("a500", test_rom(), 48_000, 1).unwrap();
+        assert_eq!(flags(&mut session) & FLAG_FAST_LOADING, 0);
+    }
+
+    #[test]
+    fn a_formatted_disk_has_its_name_and_is_handed_over_once() {
+        let mut session = Session::new();
+        let result = session.format_disk("Saves", 0);
+        assert_eq!(
+            format_json(&result, session.formatted().len()),
+            r#"{"ok":true,"size":901120,"error":null,"message":null}"#
+        );
+        let image = session.formatted().to_vec();
+        let report = session.inspect_file("disk.adf", &image);
+        assert!(report.contains(r#""volume":"Saves""#), "{report}");
+        session.release_formatted();
+        assert!(session.formatted().is_empty());
+        for (name, error) in [
+            ("", "empty"),
+            ("1234567890123456789012345678901", "too-long"),
+            ("A:B", "character"),
+        ] {
+            let result = session.format_disk(name, 0);
+            let text = format_json(&result, 0);
+            assert!(text.contains(&format!(r#""error":"{error}""#)), "{text}");
+            assert!(session.formatted().is_empty());
+        }
     }
 
     #[test]

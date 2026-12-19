@@ -7,12 +7,15 @@ Versions before 1.0 are previews: expect things that do not work, and save state
 The first preview. It is still being put together.
 
 - An Amiga 500 with 256 or 512 KB of chip memory, up to 1.5 MB of slow memory, PAL or NTSC, and up to four disk drives. It starts from a Kickstart ROM that you add.
+- An Amiga 500 Plus with the Enhanced Chip Set and 1 MB of chip memory, for a Kickstart 2.04 that you add. A game can be tried on the other machine with one button. The battery-backed clock is not there yet.
+- Fast loading from disks, switched on for each game by itself.
+- Disks to save on: formatted, with a name of your choice, or blank.
 - A library for your games: import ADF and ADZ files, ZIP archives and whole folders. What a game writes to its disks is stored beside the image you imported.
 - Entries of your own: save the setup of the Machine view as a new entry, mark favourites, write a note for a game, and choose its picture from any save, from the screen or from a file.
 - Save states: quick save, named slots, and a resume point that is written when you leave a game. Saves can be exported to a file, and Ramona reminds you when several are in no file; the reminder can be switched off.
 - An overlay over the picture, also in full screen, with pause, saves, disks, sound and settings.
 - The picture without its border, or with it, in the right proportions, and interlaced pictures put together from both fields.
-- Keyboard, mouse, a joystick from the keyboard in several layouts, and gamepads. Each game remembers what is in the two ports, and "up" can be on a key or a button of its own. "Controls" in the overlay shows how the game is controlled. Amiga keys below the picture for what a browser keeps for itself.
+- Keyboard, mouse, a joystick from the keyboard in several layouts, and gamepads. Each game remembers what is in the two ports, and "up" can be on a key or a button of its own. Games that use a second fire button have one, on the End key and on the shoulder buttons of a gamepad. "Controls" in the overlay shows how the game is controlled. Amiga keys below the picture for what a browser keeps for itself.
 - The lights of the disk drives are visible in full screen too, below the picture.
 - A picture can be saved to a file with "Save a screenshot".
 - A ROM that Ramona does not know can be kept and chosen by hand.

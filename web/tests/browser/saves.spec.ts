@@ -657,7 +657,7 @@ test('a state whose Kickstart or disk is not stored any more is not loaded, and 
   await (await openDetails(page, 'Twin Quest')).getByRole('button', { name: 'Make program.adf a game of its own' }).click();
   const split = await openDetails(page, 'program');
   await split.getByRole('button', { name: 'Remove program…' }).click();
-  await split.locator('.problem[role="alert"]').last().getByRole('button', { name: 'Remove it' }).click();
+  await split.locator('.problem[role="alert"]').last().getByRole('button', { name: 'Remove it', exact: true }).click();
   await expect(game(page, 'program')).toHaveCount(0);
 
   await card.getByRole('button', { name: 'Continue Twin Quest where you left it' }).click();

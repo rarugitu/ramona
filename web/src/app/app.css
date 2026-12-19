@@ -875,6 +875,11 @@ input[type="search"] {
   border-top: 1px solid var(--border);
 }
 
+.game-details h5 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+
 .game-details h4 {
   margin: 0.75rem 0 0.5rem;
 }

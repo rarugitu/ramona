@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
 import { Core, CoreError, unpack } from '../../src/core/core.ts';
-import { parseInspection } from '../../src/core/disk-json.ts';
+import { parseFormatAnswer, parseInspection } from '../../src/core/disk-json.ts';
 import { parseKnownRoms, parseMachines, parseRomInfo } from '../../src/core/rom-json.ts';
+import { diffImages } from '../../src/emu/disk-changes.ts';
 import { builtCore, encodedRomBytes, madeUpBytes } from './helpers.ts';
 import { diskBytes, DISK_SIZE, dmsLikeBytes, namedDisk } from '../disks.ts';
 import { storedZip } from '../zip.ts';
@@ -36,6 +37,9 @@ test('the core module imports nothing and exports the documented interface', () 
     'function ramona_disk_export',
     'function ramona_disk_export_data',
     'function ramona_disk_export_release',
+    'function ramona_disk_format',
+    'function ramona_disk_format_data',
+    'function ramona_disk_format_release',
     'function ramona_disk_insert',
     'function ramona_disk_insert_image',
     'function ramona_disk_inspect',
@@ -50,10 +54,12 @@ test('the core module imports nothing and exports the documented interface', () 
     'function ramona_last_panic',
     'function ramona_machine_audio',
     'function ramona_machine_audio_clear',
+    'function ramona_machine_fast_loading',
     'function ramona_machine_frame',
     'function ramona_machine_joystick',
     'function ramona_machine_key',
     'function ramona_machine_key_code',
+    'function ramona_machine_may_run_unthrottled',
     'function ramona_machine_mouse_buttons',
     'function ramona_machine_mouse_move',
     'function ramona_machine_power_cycle',
@@ -72,6 +78,31 @@ test('the core module imports nothing and exports the documented interface', () 
     'function ramona_version',
     'memory memory',
   ]);
+});
+
+test('the core formats a disk with a name, and says what is wrong with one that cannot be (requirement DISK-6)', async () => {
+  const core = await Core.load(builtCore());
+  const made = await core.formatDisk('Highscores é', Date.UTC(2026, 4, 4, 10, 0, 0) / 1000);
+  assert.equal(parseFormatAnswer(made.json), null);
+  assert.equal(made.image?.length, 901_120);
+  // Only the boot block's track and the root block's track hold anything: that is what is stored for the disk.
+  assert.deepEqual(diffImages(new Uint8Array(901_120), made.image as Uint8Array).map((change) => [change.track, change.form]), [
+    [0, 'sectors'],
+    [80, 'sectors'],
+  ]);
+  const read = await core.inspectDisks('Highscores.adf', made.image as Uint8Array);
+  assert.deepEqual(parseInspection(read.json).images.map((image) => [image.volume, image.dos, image.bootable]), [['Highscores é', true, false]]);
+
+  for (const [name, reason] of [
+    ['', /^The disk has no name\.$/],
+    ['x'.repeat(31), /^The name of the disk has 31 characters, and 30 is the most\.$/],
+    ['a:b', /^The name of a disk cannot contain ':'\.$/],
+  ] as const) {
+    const refused = await core.formatDisk(name, 0);
+    assert.equal(refused.image, null);
+    assert.match(parseFormatAnswer(refused.json) ?? '', reason);
+  }
+  assert.equal(core.stops, 0);
 });
 
 test('the core tells its version, its table and its machines', async () => {

@@ -24,6 +24,16 @@
 // worker catches up by running at most `MAX_FRAMES_PER_TICK` fields in a
 // row before it lets its messages in again.
 
+//
+// # Fast loading
+//
+// While a machine loads with the option on (requirement DISK-5), the worker
+// fills the wait for the next field with further fields. The pacer is not
+// told about them: they move the machine's time on, and not the time at
+// which the next field is due. So there is nothing to catch up with and
+// nothing to wait for when loading is over. `SpareTime` says whether one
+// more field fits before the next one is due.
+
 /** The machine time of one PAL field in milliseconds: 312 lines of 227 colour clocks of 2 clock periods. */
 export const PAL_FRAME_MS = (312 * 227 * 2 * 1000) / 7_093_790;
 
@@ -78,6 +88,26 @@ export class Pacer {
   /** Fields of machine time given up so far because the emulation was too far behind. */
   get droppedFrames(): number {
     return this.#dropped;
+  }
+}
+
+/**
+ * Whether a further field fits into the time that is left. What it will take
+ * is judged by the fields before it: by the last one, or by the slowest of
+ * the last few if that was slower, because their cost goes up and down.
+ */
+export class SpareTime {
+  #expected = 0;
+
+  /** A field took `costMs`. */
+  took(costMs: number): void {
+    // A slow field is remembered for a while: it loses a tenth of its weight with each that follows.
+    this.#expected = Math.max(costMs, this.#expected * 0.9);
+  }
+
+  /** Whether a field started now would be over before the next one is due, `waitMs` from now. */
+  fits(waitMs: number): boolean {
+    return waitMs - EARLY_MS > this.#expected;
   }
 }
 

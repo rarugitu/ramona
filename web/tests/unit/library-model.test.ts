@@ -16,6 +16,7 @@ import {
   mergeGames,
   moveDisk,
   nextDiskOf,
+  onlyFormatted,
   parseDiskName,
   planImport,
   readGameSettings,
@@ -372,6 +373,13 @@ test('a game that an earlier version stored gets the settings that came later', 
     spreadDisks: false,
   });
   assert.deepEqual(readGameSettings({}), DEFAULT_GAME_SETTINGS);
+  // As the version before the second fire button stored a game whose gamepad was never changed, and one where it was.
+  const pads = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
+  const before = { joystickLayout: 'numpad', joystickUpKey: 'KeyX', padActions: pads, spreadDisks: true };
+  const read = readGameSettings(before);
+  assert.deepEqual([read.joystickLayout, read.joystickUpKey, read.joystickFire2Key, read.fastLoading], ['numpad', 'KeyX', 'End', false]);
+  assert.deepEqual(read.padActions, DEFAULT_SESSION_SETTINGS.padActions);
+  assert.deepEqual(readGameSettings({ ...before, padActions: ['up', ...pads.slice(1)] }).padActions, ['up', ...pads.slice(1)]);
 });
 
 test('the picture the user chose stays with the target of a merge, or comes from the source if the target has none', () => {
@@ -418,4 +426,16 @@ test('a file name with the AGA marker chooses the machine for it, if this versio
   const machines = (agaMachine: string | null) => planImport([], plans, { ...services(), agaMachine }).changed.map((entry) => entry.machine).sort();
   assert.deepEqual(machines('a1200'), ['a1200', 'a500']);
   assert.deepEqual(machines(null), ['a500', 'a500']);
+});
+
+test('a save disk that was only formatted holds nothing that could be lost, and keeps its name when games are merged', () => {
+  const at = '2026-05-04T10:00:00.000Z';
+  const formatted: GameDisk = { ...disk('s1', 'zero', 'Scores.adf'), blank: true, formatted: { name: 'Scores', at } };
+  assert.ok(onlyFormatted(formatted, { updatedAt: at }));
+  assert.ok(!onlyFormatted(formatted, { updatedAt: '2026-05-04T10:00:01.000Z' }));
+  assert.ok(!onlyFormatted(formatted, undefined));
+  // A blank disk as earlier versions stored it, and one from a file of saves.
+  assert.ok(!onlyFormatted({ ...disk('s2', 'zero', 'Save disk.adf'), blank: true }, { updatedAt: at }));
+  const { merged } = mergeGames(game('g1', 'A', [disk('d1', 'a', 'a.adf')]), game('g2', 'B', [formatted]));
+  assert.deepEqual(merged.disks[1], formatted);
 });

@@ -104,7 +104,7 @@ test('favourites and notes are kept, the search finds a note, and the overlay sh
 
   await game(page, 'Moon Rally').getByRole('button', { name: 'Play Moon Rally' }).click();
   await expectPicture(page, testRomColour());
-  // One machine is available: there is no other to try.
+  // The other machine has no Kickstart here, so there is none to try (`plus.spec.ts` has both).
   await expect(page.locator('#machine-try-other')).toBeHidden();
   await page.keyboard.press('Control+Alt+KeyO');
   await overlayButton(page, 'Controls').click();
@@ -253,7 +253,7 @@ test('when stored data has gone, the app says what is missing and how to bring i
   // What the user deletes is not missing.
   const moon = await openDetails(page, 'Moon Rally');
   await moon.getByRole('button', { name: /^Remove Moon Rally/ }).click();
-  await moon.getByRole('button', { name: 'Remove it' }).click();
+  await moon.getByRole('button', { name: 'Remove it', exact: true }).click();
   await expect(game(page, 'Moon Rally')).toHaveCount(0);
   await page.reload();
   await expect(game(page, 'Lone Star')).toBeVisible();

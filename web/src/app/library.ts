@@ -22,9 +22,9 @@
 // after a load the stored changes follow the tracks the state carries.
 
 import { describeError } from '../core/core.ts';
-import { parseInspection } from '../core/disk-json.ts';
+import { parseFormatAnswer, parseInspection } from '../core/disk-json.ts';
 import type { InsertReport } from '../core/machine-json.ts';
-import { applyChanges, decodeChanges, DISK_BYTES, DISK_TRACKS, encodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
+import { applyChanges, decodeChanges, DISK_BYTES, DISK_TRACKS, diffImages, encodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
 import { adfFileName } from '../shared/format.ts';
 import { Observable } from './dom.ts';
 import {
@@ -56,6 +56,7 @@ import {
   mergeGames,
   moveDisk,
   nextDiskOf,
+  onlyFormatted,
   planImport,
   splitDisk,
   type ChosenPicture,
@@ -543,16 +544,60 @@ export async function addBlankDisk(gameId: string): Promise<void> {
   await act('Adding a blank disk', async () => {
     const game = gameById(gameId);
     if (game === null) return;
-    const image = new Uint8Array(DISK_BYTES);
-    const sha256 = await sha256Hex(image);
-    await need().putDisk({ sha256, size: image.length, volume: null, bootable: false, addedAt: new Date().toISOString() }, image);
-    const taken = new Set(game.disks.map((disk) => disk.name));
-    let number = 1;
-    while (taken.has(texts.library.blankName(number))) number += 1;
-    const disk: GameDisk = { id: newId(), sha256, name: texts.library.blankName(number), number: null, writeProtected: false, blank: true };
-    await putGame({ ...game, disks: [...game.disks, disk] });
+    const blank = await blankImage();
+    await need().putDisk(blank.disk, blank.data);
+    await putGame({ ...game, disks: [...game.disks, newSaveDisk(game, blank.disk.sha256, texts.library.blankStem)] });
   });
   await refreshStorageState();
+}
+
+/** A blank disk for a game, with a file name that no other disk of the game has. */
+function newSaveDisk(game: StoredGame, sha256: string, stem: string): GameDisk {
+  const taken = new Set(game.disks.map((disk) => disk.name));
+  let number = 1;
+  while (taken.has(texts.library.blankName(stem, number))) number += 1;
+  return { id: newId(), sha256, name: texts.library.blankName(stem, number), number: null, writeProtected: false, blank: true };
+}
+
+/**
+ * What formatting writes to a blank disk, as changed tracks. The date on
+ * the disk is the user's local time, because an Amiga knows no time zones.
+ * A name that cannot be the name of a disk gives the reason.
+ */
+async function formatting(name: string, now: Date): Promise<{ tracks: TrackChange[] } | { problem: string }> {
+  const core = coreState.get();
+  if (core.status !== 'ready') return { problem: texts.library.formatFailed };
+  const { json, image } = await core.core.formatDisk(name, Math.floor(now.getTime() / 1000) - now.getTimezoneOffset() * 60);
+  const problem = parseFormatAnswer(json);
+  if (problem !== null) return { problem };
+  if (image === null) return { problem: texts.library.formatFailed };
+  return { tracks: diffImages(new Uint8Array(DISK_BYTES), image) };
+}
+
+/**
+ * Adds a formatted, empty disk with a name to a game (requirement DISK-6).
+ * It is a blank disk like the others with the formatting written to it, so
+ * states, exports and imports treat it as what it is: a save disk. Returns
+ * what is wrong with the name, or `null` if the disk was added.
+ */
+export async function addFormattedDisk(gameId: string, text: string): Promise<string | null> {
+  const name = text.trim();
+  const answer = await act('Adding a formatted disk', async (): Promise<{ problem: string | null }> => {
+    const game = gameById(gameId);
+    if (game === null) return { problem: texts.library.formatFailed };
+    const now = new Date();
+    const made = await formatting(name, now);
+    if ('problem' in made) return made;
+    const blank = await blankImage();
+    const disk: GameDisk = { ...newSaveDisk(game, blank.disk.sha256, name), formatted: { name, at: now.toISOString() } };
+    await need().putDisk(blank.disk, blank.data);
+    setSummary(disk.id, await need().storeChanges(disk.id, disk.sha256, made.tracks, [], now));
+    await putGame({ ...game, disks: [...game.disks, disk] });
+    return { problem: null };
+  });
+  await refreshStorageState();
+  // Without an answer it failed, and the library says why.
+  return answer === null ? texts.library.formatFailed : answer.problem;
 }
 
 /** Opens or closes the write-protect tab of a disk, and remembers it with the disk (requirement DISK-9). */
@@ -576,17 +621,26 @@ export async function setDiskProtected(diskId: string, on: boolean): Promise<voi
 /**
  * "Restore original disk" (requirement DISK-3): forgets everything that was
  * written to one disk of a game. If the disk is in a drive, the machine
- * gets the imported image in its place.
+ * gets the imported image in its place. A blank disk is empty again, and one
+ * that Ramona formatted is formatted again.
  */
 export async function restoreOriginal(diskId: string): Promise<void> {
   await act('Restoring a disk', async () => {
     // What is on its way into storage arrives first, and is deleted with the rest.
     await settleChanges();
     retire([diskId]);
+    const found = diskById(diskId);
+    const now = new Date();
+    const again = found?.disk.formatted === undefined ? null : await formatting(found.disk.formatted.name, now);
     await need().deleteChanges([diskId]);
     setSummary(diskId, null);
     setStoring(diskId, () => ({ pending: 0, problem: null }));
-    log('info', 'A disk was restored to its imported image.');
+    if (found?.disk.formatted !== undefined && again !== null && 'tracks' in again) {
+      setSummary(diskId, await need().storeChanges(diskId, found.disk.sha256, again.tracks, [], now));
+      const formatted = { name: found.disk.formatted.name, at: now.toISOString() };
+      await putGame({ ...found.game, disks: found.game.disks.map((disk) => (disk.id === diskId ? { ...disk, formatted } : disk)) });
+    }
+    log('info', 'A disk was restored to what it was when it was added.');
   });
   const drive = driveOf(diskId);
   if (drive >= 0) await insertGameDisk(drive, diskId);
@@ -826,7 +880,9 @@ export async function removeGame(id: string, withSaves: boolean): Promise<boolea
     ejectDisksOf(diskIds);
     await settleChanges();
     if (withSaves) retire(diskIds);
-    await need().changeGames({ remove: [id], forget: withSaves ? diskIds : [] });
+    // The formatting of a save disk that nothing was saved on is no save: it goes either way.
+    const empty = game.disks.filter((disk) => onlyFormatted(disk, changeSets.get().find((entry) => entry.diskId === disk.id)));
+    await need().changeGames({ remove: [id], forget: withSaves ? diskIds : empty.map((disk) => disk.id) });
     await gameRemoved?.(id, withSaves);
     await reload();
     if (playingGame.get() === id) playingGame.set(null);

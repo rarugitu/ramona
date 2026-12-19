@@ -197,7 +197,7 @@ pub extern "C" fn ramona_key_map() -> u64 {
 // ---------------------------------------------------------------------------
 
 /// Builds the machine of a preset and turns it on. The preset is named by
-/// the UTF-8 text at `preset_ptr` (`a500`), the ROM image is the `rom_len`
+/// the UTF-8 text at `preset_ptr` (`a500` or `a500plus`), the ROM image is the `rom_len`
 /// bytes at `rom_ptr`; both buffers stay with the host. `audio_rate` is in
 /// samples per second and `drives` is the number of floppy drives, 1 to 4.
 /// `chip_memory` and `slow_memory` are sizes in bytes, `video` is 0 for PAL
@@ -286,6 +286,25 @@ pub extern "C" fn ramona_machine_audio_clear() {
     with_session(Session::clear_audio);
 }
 
+/// Switches fast loading on (`on` not 0) or off (requirement DISK-5). A
+/// machine that is built starts with it off, and a loaded state brings its
+/// own setting, so the host sets it after either. Returns 1, or 0 if the
+/// machine is off.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_fast_loading(on: u32) -> u32 {
+    u32::from(with_session(|session| session.set_fast_loading(on != 0)))
+}
+
+/// Whether the host may run the next field at once instead of waiting for
+/// its time: 1 if fast loading is on and the machine is loading, otherwise
+/// 0. The answer holds for one field: the host asks again after each.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_machine_may_run_unthrottled() -> u32 {
+    u32::from(with_session(|session| session.may_run_unthrottled()))
+}
+
 /// Brings the status block up to date and lends it as a packed address and
 /// length. Its layout is in the documentation of `session`. Valid until the
 /// next call of this function.
@@ -311,8 +330,9 @@ pub extern "C" fn ramona_machine_power_cycle() -> u32 {
 }
 
 /// Sets the switches of a joystick in controller port `port` (0 or 1):
-/// bit 0 up, bit 1 down, bit 2 left, bit 3 right, bit 4 fire. Returns 1, or
-/// 0 if the machine is off or there is no such port.
+/// bit 0 up, bit 1 down, bit 2 left, bit 3 right, bit 4 fire, bit 5 the
+/// second fire button. Returns 1, or 0 if the machine is off or there is no
+/// such port.
 // SAFETY: the symbol name is unique, as for `ramona_init`.
 #[unsafe(no_mangle)]
 pub extern "C" fn ramona_machine_joystick(port: u32, bits: u32) -> u32 {
@@ -445,6 +465,50 @@ pub extern "C" fn ramona_disk_export_data() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ramona_disk_export_release() {
     with_session(Session::release_export);
+}
+
+/// Makes the image of an empty, formatted disk for a game to save on, with
+/// the name given by the UTF-8 text at `name_ptr`, which stays with the
+/// host. `seconds` is the time since the start of 1 January 1970, shifted
+/// to the user's local time. No drive is touched.
+///
+/// Returns a packed JSON document (see `session::format_json`). The image
+/// itself is fetched with `ramona_disk_format_data`.
+///
+/// # Safety
+///
+/// Unless `name_len` is zero, `name_ptr` must be the address of `name_len`
+/// readable bytes that stay unchanged for the duration of the call.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_disk_format(
+    name_ptr: *const u8,
+    name_len: usize,
+    seconds: i64,
+) -> u64 {
+    // SAFETY: the caller's contract is the contract of `host_text`.
+    let name = unsafe { host_text(name_ptr, name_len, "ramona_disk_format: name") };
+    give(with_session(|session| {
+        let result = session.format_disk(&name, seconds);
+        session::format_json(&result, session.formatted().len())
+    }))
+}
+
+/// The image of the last `ramona_disk_format`, lent as a packed address and
+/// length in bytes. Valid until the next such call or
+/// `ramona_disk_format_release`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_format_data() -> u64 {
+    with_session(|session| lend(session.formatted()))
+}
+
+/// Frees the image of the last `ramona_disk_format`, after the host has
+/// copied it.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_format_release() {
+    with_session(Session::release_formatted);
 }
 
 /// Reads the file of `data_len` bytes at `data_ptr`, named by the UTF-8

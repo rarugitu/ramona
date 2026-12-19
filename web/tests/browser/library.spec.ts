@@ -316,7 +316,7 @@ test('a game is renamed, found by search, sorted, and removed after a question',
   expect(await storedCounts(page)).toMatchObject({ 'disk-meta': 6, games: 3 });
 
   await card.getByRole('button', { name: 'Remove River Quest…' }).click();
-  await confirm.getByRole('button', { name: 'Remove it' }).click();
+  await confirm.getByRole('button', { name: 'Remove it', exact: true }).click();
   await expect(game(page, 'River Quest')).toHaveCount(0);
   expect(await titles(page)).toEqual(['Moon Rally', 'Zenith Run']);
   await expect(page.locator('#library-games')).toContainText('River Quest was removed.');
@@ -456,7 +456,7 @@ test('a game set up for two drives starts with its second disk in DF1, and remem
   await expect(card.getByRole('checkbox', { name: 'Start with disk 2 in DF1' })).toBeEnabled();
   await expect(card.getByRole('checkbox', { name: 'Start with disk 2 in DF1' })).toBeChecked();
   await card.getByRole('checkbox', { name: 'Arrow keys and space bar are the joystick in port 2' }).uncheck();
-  // The Amiga 500 is the machine; the others are named and cannot be chosen yet.
+  // The Amiga 500 is the machine; those this version does not have are named and cannot be chosen.
   const machine = card.getByLabel('Machine', { exact: true });
   await expect(machine).toHaveValue('a500');
   for (const entry of coreFacts.machines.machines.filter((candidate) => !candidate.available)) {
@@ -621,7 +621,7 @@ test('a track in a game’s own format is kept as it is, survives a reload, and 
   const confirm = card.locator('.problem[role="alert"]').last();
   const savesToo = confirm.getByRole('checkbox', { name: 'Also delete what the machine wrote to its disk' });
   await expect(savesToo).not.toBeChecked();
-  await confirm.getByRole('button', { name: 'Remove it' }).click();
+  await confirm.getByRole('button', { name: 'Remove it', exact: true }).click();
   await expect(game(page, 'Own Format')).toHaveCount(0);
   expect(await storedCounts(page)).toEqual({ 'disk-meta': 0, 'disk-data': 0, games: 0, 'disk-changes': 1, 'disk-changes-meta': 1 });
   // The drive is empty: the disk went with its game.
@@ -642,7 +642,7 @@ test('a track in a game’s own format is kept as it is, survives a reload, and 
   // Removed with its saves this time, nothing is left.
   await card.getByRole('button', { name: 'Remove Renamed…' }).click();
   await card.locator('.problem[role="alert"]').last().getByRole('checkbox', { name: 'Also delete what the machine wrote to its disk' }).check();
-  await card.locator('.problem[role="alert"]').last().getByRole('button', { name: 'Remove it' }).click();
+  await card.locator('.problem[role="alert"]').last().getByRole('button', { name: 'Remove it', exact: true }).click();
   await expect(game(page, 'Renamed')).toHaveCount(0);
   expect(await storedCounts(page)).toEqual({ 'disk-meta': 0, 'disk-data': 0, games: 0, 'disk-changes': 0, 'disk-changes-meta': 0 });
   expect(errors).toEqual([]);

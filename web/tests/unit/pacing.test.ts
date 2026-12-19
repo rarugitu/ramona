@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { EARLY_MS, MAX_FRAMES_PER_TICK, MAX_LAG_FRAMES, Pacer, PAL_FRAME_MS, SpeedMeter } from '../../src/emu/pacing.ts';
+import { EARLY_MS, MAX_FRAMES_PER_TICK, MAX_LAG_FRAMES, Pacer, PAL_FRAME_MS, SpareTime, SpeedMeter } from '../../src/emu/pacing.ts';
 
 const near = (actual: number, expected: number, slack = 1e-6): void => {
   assert.ok(Math.abs(actual - expected) <= slack, `${actual} is not ${expected}`);
@@ -140,4 +140,45 @@ test('speed is machine time over real time', () => {
   meter.restart();
   assert.equal(meter.frame(now + 5_000, PAL_FRAME_MS, 1), null);
   assert.equal(meter.frame(now + 5_020, PAL_FRAME_MS, 1), null);
+});
+
+test('a further field is run only if it would be over in time', () => {
+  const spare = new SpareTime();
+  spare.took(5);
+  assert.ok(spare.fits(5 + EARLY_MS + 0.1));
+  assert.ok(!spare.fits(5 + EARLY_MS));
+  assert.ok(!spare.fits(0));
+  // One slow field makes it careful for a while, and not for ever.
+  spare.took(12);
+  spare.took(5);
+  assert.ok(!spare.fits(10));
+  for (let field = 0; field < 10; field += 1) spare.took(5);
+  assert.ok(spare.fits(10));
+});
+
+test('fields run ahead while loading leave nothing to catch up with and nothing to wait for (requirement DISK-5)', () => {
+  // The worker's turn, with a clock of its own: fields of 3 ms, and loading from 1 s to 3 s.
+  const pacer = new Pacer();
+  const spare = new SpareTime();
+  const due: number[] = [];
+  let ahead = 0;
+  let now = 0;
+  pacer.restart(now);
+  while (now < 5000) {
+    if (pacer.wait(now) <= EARLY_MS) {
+      due.push(now);
+      pacer.ran(PAL_FRAME_MS);
+    } else if (now >= 1000 && now < 3000 && spare.fits(pacer.wait(now))) ahead += 1;
+    else {
+      now += pacer.wait(now);
+      continue;
+    }
+    now += 3;
+    spare.took(3);
+  }
+  // Four to five further fields in each of the hundred waits.
+  assert.ok(ahead > 350 && ahead < 560, `${ahead} fields ahead`);
+  assert.equal(pacer.droppedFrames, 0);
+  // The fields of real time come in their rhythm before, during and after.
+  for (let index = 1; index < due.length; index += 1) near((due[index] ?? 0) - (due[index - 1] ?? 0), PAL_FRAME_MS, EARLY_MS + 0.01);
 });

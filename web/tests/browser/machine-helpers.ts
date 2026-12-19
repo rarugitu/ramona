@@ -10,7 +10,7 @@ import { openApp } from './helpers.ts';
 
 /**
  * Stores the test ROM in the app's own storage, under the identity of the
- * Kickstart that the Amiga 500 prefers, and opens the Machine view. The app
+ * Kickstart that the Amiga 500 (or each of `presets`) prefers, and opens the Machine view. The app
  * then starts the machine the way a user would: with the Start button, on
  * the ROM it finds in its storage. No Kickstart is involved: the bytes are
  * the program of `tests/test-rom.ts`.
@@ -19,11 +19,14 @@ export async function openMachineWithTestRom(
   page: Page,
   installHooks: (page: Page) => Promise<void>,
   coreFacts: CoreFacts,
-  options: TestRomOptions & { url?: string } = {},
+  options: TestRomOptions & { url?: string; presets?: readonly string[] } = {},
 ): Promise<void> {
-  const machine = coreFacts.machines.machines.find((entry) => entry.id === 'a500');
-  const entry = coreFacts.table.find((rom) => rom.id === machine?.preferred[0]);
-  if (entry === undefined) throw new Error('the core lists no Kickstart for the Amiga 500');
+  const entries = (options.presets ?? ['a500']).map((preset) => {
+    const machine = coreFacts.machines.machines.find((entry) => entry.id === preset);
+    const entry = coreFacts.table.find((rom) => rom.id === machine?.preferred[0]);
+    if (entry === undefined) throw new Error(`the core lists no Kickstart for ${preset}`);
+    return entry;
+  });
 
   const rom = testRom(options);
   // Only the beginning of the image is anything but zero: that much travels.
@@ -38,18 +41,19 @@ export async function openMachineWithTestRom(
   }
   await installHooks(page);
   const stored = await page.evaluate(
-    async ({ entry, start, size }) => {
+    async ({ entries, start, size }) => {
       const hooks = (globalThis as typeof globalThis & { __ramonaTest: TestHooks }).__ramonaTest;
       const store = await hooks.RomStore.open();
       const data = new Uint8Array(size);
       data.set(start);
-      const result = await store.put(entry, data, entry.sha1);
+      const results: string[] = [];
+      for (const entry of entries) results.push(await store.put(entry, data, entry.sha1));
       store.close();
-      return result;
+      return results;
     },
-    { entry, start: Array.from(rom.subarray(0, head)), size: rom.length },
+    { entries, start: Array.from(rom.subarray(0, head)), size: rom.length },
   );
-  expect(['added', 'already-stored']).toContain(stored);
+  for (const result of stored) expect(['added', 'already-stored']).toContain(result);
 
   // After a restart the app knows what is stored.
   await page.reload();
@@ -76,8 +80,8 @@ export function pictureColour(page: Page): Promise<number[]> {
 }
 
 /** Waits until the picture has a colour. */
-export async function expectPicture(page: Page, colour: readonly number[], message?: string): Promise<void> {
-  const options = message === undefined ? { timeout: 10_000 } : { message, timeout: 10_000 };
+export async function expectPicture(page: Page, colour: readonly number[], message?: string, timeout = 10_000): Promise<void> {
+  const options = message === undefined ? { timeout } : { message, timeout };
   await expect.poll(() => pictureColour(page), options).toEqual([...colour]);
 }
 

@@ -3,6 +3,7 @@
 
 import { afterExport, newerSaves, readExportMemory, readInventory, takeInventory, whatIsGone, writeText, type ExportMemory, type Gone, type Inventory } from './data-care.ts';
 import { Observable } from './dom.ts';
+import { onlyFormatted } from './library-model.ts';
 import { changeSets, diskById, games, libraryReady, storedDisks } from './library.ts';
 import { log } from './log.ts';
 import { stateRecords } from './saves.ts';
@@ -51,7 +52,12 @@ export function startDataWatch(): void {
   if (storeProblem.get() !== null || !libraryReady.get()) return;
 
   const count = (): void => {
-    unexported.set(newerSaves(exportMemory.get(), stateRecords.get(), changeSets.get(), (diskId) => diskById(diskId)?.game.id ?? null));
+    // A save disk that was only formatted holds nothing yet.
+    const written = changeSets.get().filter((entry) => {
+      const found = diskById(entry.diskId);
+      return found === null || !onlyFormatted(found.disk, entry);
+    });
+    unexported.set(newerSaves(exportMemory.get(), stateRecords.get(), written, (diskId) => diskById(diskId)?.game.id ?? null));
   };
   exportMemory.watch(count);
   stateRecords.watch(count);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { describePorts, describeSpecialKeys, keysAreJoystick } from '../../src/app/controls.ts';
-import { JOYSTICK } from '../../src/app/joystick-layouts.ts';
+import { JOYSTICK, JOYSTICK_LAYOUTS } from '../../src/app/joystick-layouts.ts';
 import {
   connect,
   DEFAULT_PAD_ACTIONS,
@@ -80,6 +80,18 @@ test('one more key does "up" with every layout, unless the layout uses it', () =
   assert.equal(joystickKeysOf({ ...DEFAULT_SESSION_SETTINGS, joystickUpKey: 'Space' })['Space'], JOYSTICK.fire);
 });
 
+test('the second fire button has one key with every layout, and gives way to every other use (requirement IN-8)', () => {
+  for (const joystickLayout of JOYSTICK_LAYOUTS) {
+    const keys = joystickKeysOf({ ...DEFAULT_SESSION_SETTINGS, joystickLayout });
+    assert.equal(keys['End'], JOYSTICK.fire2);
+    assert.equal(Object.values(keys).filter((bits) => bits === JOYSTICK.fire2).length, 1);
+  }
+  // The key is one that the Amiga does not have: a game with one button loses none.
+  assert.equal(joystickKeysOf({ ...DEFAULT_SESSION_SETTINGS, joystickFire2Key: null })['End'], undefined);
+  assert.equal(joystickKeysOf({ ...DEFAULT_SESSION_SETTINGS, joystickFire2Key: 'Space' })['Space'], JOYSTICK.fire);
+  assert.equal(joystickKeysOf({ ...DEFAULT_SESSION_SETTINGS, joystickFire2Key: 'KeyX', joystickUpKey: 'KeyX' })['KeyX'], JOYSTICK.up);
+});
+
 test('the controls panel says what the settings say', () => {
   const describe = (change: Partial<SessionSettings>, pads = NO_PADS) => describePorts({ ...DEFAULT_SESSION_SETTINGS, ...change }, pads, false);
   const row = (rows: { does: string; with: string }[], does: string): string | undefined => rows.find((entry) => entry.does === does)?.with;
@@ -90,7 +102,9 @@ test('the controls panel says what the settings say', () => {
   assert.equal(stick?.heading, 'Port 2: joystick');
   assert.equal(row(stick?.rows ?? [], 'Up'), 'Up arrow');
   assert.match(row(stick?.rows ?? [], 'Fire') ?? '', /^Space bar or lower button \(A or cross\) or /);
+  assert.match(row(stick?.rows ?? [], 'Second fire') ?? '', /^End or .* or /);
   assert.match(stick?.note ?? '', /No gamepad is connected/);
+  assert.equal(row(describe({ joystickFire2Key: null, padActions: Array.from({ length: 8 }, () => 'fire' as const) })[1]?.rows ?? [], 'Second fire'), undefined);
 
   // A key and a button for "up", the numeric pad's diagonals, a connected gamepad.
   const jump = describe({ joystickUpKey: 'KeyX', padActions: ['up', 'fire', 'none', 'none', 'none', 'none', 'none', 'none'] }, { usable: ['Pad A'], ports: [1], unknown: [] } as never)[1];

@@ -6,7 +6,8 @@
 // buttons 12 to 15 are the directional pad (up, down, left, right), buttons
 // 0 to 3 the four on the right side, and axes 0 and 1 the left stick (right
 // and down are positive). Any of the four buttons on the right is the fire
-// button to begin with; what each button does can be changed (`ports.ts`).
+// button to begin with, and the two at the shoulders are the second one; what
+// each button does can be changed (`ports.ts`).
 
 import { JOYSTICK } from './joystick-layouts.ts';
 import { DEFAULT_PAD_ACTIONS, type PadAction, type Port } from './ports.ts';
@@ -60,7 +61,7 @@ export function padBits(pad: PadLike, actions: readonly PadAction[] = DEFAULT_PA
   actions.forEach((action, index) => {
     if (action === 'none' || !pressed(index)) return;
     // "Up" on a button is for jumping: it wins over a direction that is held down.
-    bits = action === 'fire' ? bits | JOYSTICK.fire : (bits & ~JOYSTICK.down) | JOYSTICK.up;
+    bits = action === 'up' ? (bits & ~JOYSTICK.down) | JOYSTICK.up : bits | JOYSTICK[action];
   });
   return bits;
 }

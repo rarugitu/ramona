@@ -9,7 +9,8 @@ import { describeError } from '../core/core.ts';
 import { MachineCore, type OfferedDisk } from '../core/machine-core.ts';
 import { DRIVE_SLOTS, STATUS_LEN, statusClock, statusDriveWork, statusFrames, type MachineFacts } from '../core/machine-json.ts';
 import type { RestoreAnswer, StateFailure } from '../core/state-json.ts';
-import { EARLY_MS, MAX_FRAMES_PER_TICK, Pacer, SpeedMeter } from '../emu/pacing.ts';
+import { AudioSeam } from '../emu/audio-seam.ts';
+import { EARLY_MS, MAX_FRAMES_PER_TICK, Pacer, SpareTime, SpeedMeter } from '../emu/pacing.ts';
 import {
   AUDIO_CHUNK_VALUES,
   CHANGES_INTERVAL_MS,
@@ -37,7 +38,12 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 
 const pacer = new Pacer();
 const meter = new SpeedMeter();
+const spare = new SpareTime();
+const seam = new AudioSeam();
+/** The option of the game, as the page has it: a loaded state carries a setting of its own, which does not count. */
+let fastLoading = false;
 let picturesSkipped = 0;
+let framesAhead = 0;
 
 /** Picture buffers that are free to be filled. */
 let frameBuffers: ArrayBuffer[] = [];
@@ -165,15 +171,16 @@ function unschedule(): void {
 }
 
 function reportSpeed(sample: ReturnType<SpeedMeter['frame']>, frames: number): void {
-  post({ type: 'speed', sample, frames, droppedFrames: pacer.droppedFrames, picturesSkipped });
+  post({ type: 'speed', sample, frames, droppedFrames: pacer.droppedFrames, picturesSkipped, framesAhead });
 }
 
 /** Hands the samples of the last field to the worklet, or throws them away if nobody listens. */
 function sendAudio(machine: MachineCore): void {
   const samples = machine.audio();
-  if (audioPort !== null && samples.length > 0 && samples.length <= AUDIO_CHUNK_VALUES) {
+  if (audioPort !== null && facts !== null && samples.length > 0 && samples.length <= AUDIO_CHUNK_VALUES) {
     const buffer = audioBuffers.pop() ?? new ArrayBuffer(AUDIO_CHUNK_VALUES * 2);
     new Int16Array(buffer).set(samples);
+    seam.join(new Int16Array(buffer, 0, samples.length), facts.audioRate);
     const message: ToWorklet = { type: 'samples', samples: buffer, values: samples.length };
     audioPort.postMessage(message, [buffer]);
   }
@@ -222,34 +229,61 @@ function framesOf(machine: MachineCore): number {
   return statusFrames(statusView(machine));
 }
 
-function runField(machine: MachineCore, clockHz: number): void {
+/**
+ * Runs one field. `shown`: it is one of those that make up real time, with
+ * its picture and its sound. Otherwise it is run ahead while the machine
+ * loads: nobody sees or hears it, and the next field is due when it was due
+ * before (see `pacing.ts`).
+ */
+function runField(machine: MachineCore, clockHz: number, shown: boolean): void {
   applyMouse(machine);
   const clockBefore = statusClock(statusView(machine));
   const started = performance.now();
+  // The core ends a field that has no end after the time of two long ones
+  // and says so. The clock has moved on all the same, so the pace is right
+  // and messages get their turn; the picture sent is the last complete one.
   machine.runFrame();
   const ended = performance.now();
   // The machine time this field covered, from the core's own clock: a long
   // field of an interlaced picture is one line longer than a short one.
   const emulatedMs = ((statusClock(statusView(machine)) - clockBefore) * 1000) / clockHz;
-  pacer.ran(emulatedMs);
-  sendAudio(machine);
+  if (shown) {
+    pacer.ran(emulatedMs);
+    sendAudio(machine);
+  } else {
+    machine.clearAudio();
+    seam.skipped();
+    framesAhead += 1;
+  }
   watchDisks(machine, ended);
-  sendPicture(machine);
+  if (shown) sendPicture(machine);
+  spare.took(performance.now() - started);
+  // Every field counts for the speed: while a machine loads faster, the number says by how much.
   const sample = meter.frame(ended, emulatedMs, ended - started);
   if (sample !== null) reportSpeed(sample, framesOf(machine));
+}
+
+/** Whether the machine may run ahead (requirement DISK-5) and there is time for a field before the next one is due. */
+function canRunAhead(machine: MachineCore, wait: number): boolean {
+  return fastLoading && spare.fits(wait) && machine.mayRunUnthrottled();
 }
 
 function tick(): void {
   if (!running || core === null || facts === null) return;
   try {
     const droppedBefore = pacer.droppedFrames;
-    for (let ran = 0; ran < MAX_FRAMES_PER_TICK; ran += 1) {
+    let ran = 0;
+    for (; ran < MAX_FRAMES_PER_TICK; ran += 1) {
       if (pacer.wait(performance.now()) > EARLY_MS) break;
-      runField(core, facts.clockHz);
+      runField(core, facts.clockHz, true);
     }
+    // One field ahead per turn: what the user does, a pause and a disk that
+    // is changed get theirs in between.
+    if (ran === 0 && canRunAhead(core, pacer.wait(performance.now()))) runField(core, facts.clockHz, false);
     // A stretch with dropped fields is not a measure of anything.
     if (pacer.droppedFrames !== droppedBefore) meter.restart();
-    schedule(pacer.wait(performance.now()));
+    const wait = pacer.wait(performance.now());
+    schedule(canRunAhead(core, wait) ? 0 : wait);
   } catch (error) {
     crashed(error);
   }
@@ -333,8 +367,10 @@ function loadState(machine: MachineCore, message: Extract<ToWorker, { type: 'loa
   if (answer.built) {
     halt();
     // A machine that was on keeps the place its sound goes to.
-    if (!wasOn) setAudioPort(message.audio);
-    else message.audio?.close();
+    if (!wasOn) {
+      setAudioPort(message.audio);
+      seam.restart();
+    } else message.audio?.close();
   } else {
     message.audio?.close();
   }
@@ -347,6 +383,8 @@ function loadState(machine: MachineCore, message: Extract<ToWorker, { type: 'loa
   }
   for (const pending of mouse) pending.dx = pending.dy = 0;
   controlsAfterLoad(machine, message.keys);
+  // The state carries the setting of its own moment; the game's option counts.
+  machine.fastLoading(fastLoading);
 
   const disks: (LoadedDisk | null)[] = [];
   const transfer: Transferable[] = savedTransfers(before);
@@ -404,10 +442,14 @@ function handle(message: ToWorker): void {
         return;
       }
       facts = result.facts;
+      fastLoading = message.fastLoading;
+      machine.fastLoading(fastLoading);
+      seam.restart();
       frameLength = frameBufferLength(facts);
       frameBuffers = [];
       frameBufferCount = 0;
       picturesSkipped = 0;
+      framesAhead = 0;
       for (const pending of mouse) pending.dx = pending.dy = 0;
       forgetControls();
       post({ type: 'started', facts, status: statusCopy(machine) });
@@ -436,6 +478,10 @@ function handle(message: ToWorker): void {
       break;
     case 'power-cycle':
       machine.powerCycle();
+      break;
+    case 'fast-loading':
+      fastLoading = message.on;
+      machine.fastLoading(message.on);
       break;
     case 'key':
       if (machine.key(message.raw, message.down)) {

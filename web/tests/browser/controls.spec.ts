@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 
 import { diskBytes } from '../disks.ts';
-import { bothPortsColour } from '../test-rom.ts';
+import { bothPortsColour, secondFireColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, watchErrors } from './helpers.ts';
 import { addGames, game, openDetails, overlayButton, screenshots } from './library-helpers.ts';
@@ -180,5 +180,73 @@ test('"up" on a key and on a button of the gamepad, kept for the game, and the c
   await again.getByRole('button', { name: 'Remove it: the key added for up' }).click();
   await expect(again.getByRole('button', { name: 'One more key for up: none' })).toBeVisible();
   await expect(game(page, 'Jumper').locator('select').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the second fire button: a key and the shoulder buttons, in both ports, kept for the game (requirement IN-8)', async ({ page, installHooks, coreFacts }, testInfo) => {
+  testInfo.annotations.push({ type: 'not tested', description: MADE_UP_PADS });
+  const errors = watchErrors(page);
+  await installPads(page);
+  await openMachineWithTestRom(page, installHooks, coreFacts, { secondFire: true });
+  await page.goto('app/#/library');
+  await addGames(page, [
+    { name: 'Two Buttons.adf', bytes: diskBytes(5) },
+    { name: 'Lone Star.adf', bytes: diskBytes(3) },
+  ]);
+  const card = await openDetails(page, 'Two Buttons');
+  await expect(card.getByRole('button', { name: 'Key for the second fire button: End', exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Play Two Buttons' }).click();
+  await expectPicture(page, secondFireColour(false, false));
+
+  // The key and the shoulder buttons in port 2, where the joystick is; the first button is none of them.
+  await page.keyboard.down('Space');
+  await page.keyboard.down('End');
+  await expectPicture(page, secondFireColour(false, true), 'the key');
+  await page.keyboard.up('End');
+  await expectPicture(page, secondFireColour(false, false));
+  await page.keyboard.up('Space');
+  await connectPad(page, 0, true);
+  for (const button of [4, 5]) {
+    await pressPad(page, 0, button, true);
+    await expectPicture(page, secondFireColour(false, true), `button ${button}`);
+    await pressPad(page, 0, button, false);
+    await expectPicture(page, secondFireColour(false, false));
+  }
+
+  // The panel names both; another key is chosen on the Machine view.
+  const view = page.locator('#view-machine');
+  await page.keyboard.press('Control+Alt+KeyO');
+  await overlayButton(page, 'Controls').click();
+  const second = page.locator('.controls-sheet .controls-port[data-port="2"] tr', { has: page.getByRole('rowheader', { name: 'Second fire', exact: true }) });
+  await expect(second).toContainText('End or left shoulder button');
+  await screenshots(page, 'overlay-second-fire', page.locator('.controls-sheet'));
+  await page.keyboard.press('Escape');
+  const key = view.locator('.joystick-fields').first().getByRole('button', { name: /^Key for the second fire button/ });
+  await key.click();
+  await page.keyboard.press('Space');
+  await expect(view.locator('.joystick-fields').first()).toContainText('Space bar is a key of the joystick already.');
+  await page.keyboard.press('KeyC');
+  await expect(key).toHaveText('Key for the second fire button: C');
+
+  // Port 1, with the keys.
+  await view.getByLabel('Controller port 1', { exact: true }).selectOption('keys');
+  await page.locator('.screen').focus();
+  await page.keyboard.down('KeyC');
+  await expectPicture(page, secondFireColour(true, false), 'port 1');
+  await page.keyboard.up('KeyC');
+  await expectPicture(page, secondFireColour(false, false));
+
+  // Kept for this game and for no other.
+  await page.getByRole('button', { name: 'Quit to the library', exact: true }).click();
+  await expect(page.locator('#view-library')).toBeVisible();
+  await page.reload();
+  await expect((await openDetails(page, 'Lone Star')).getByRole('button', { name: 'Key for the second fire button: End' })).toBeVisible();
+  const again = await openDetails(page, 'Two Buttons');
+  await expect(again.getByRole('button', { name: 'Key for the second fire button: C' })).toBeVisible();
+  await screenshots(page, 'library-second-fire', again.locator('.joystick-fields'));
+  await again.getByRole('button', { name: 'Remove it: the key for the second fire button' }).click();
+  await expect(again.getByRole('button', { name: 'Key for the second fire button: none' })).toBeVisible();
+  await expectBasicAccessibility(page);
+  await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);
 });

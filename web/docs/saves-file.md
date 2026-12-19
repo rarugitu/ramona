@@ -9,7 +9,7 @@ The file holds:
 - save states, with their pictures and names;
 - resume points and quick saves, which are save states of a kind;
 - what machines wrote to the disks of games;
-- save disks: the blank disks that were added to a game in Ramona.
+- save disks: the disks to save on that were added to a game in Ramona, formatted or blank.
 
 The file never holds a Kickstart ROM, and it never holds a disk image that you imported. A save state names its ROM and its disks by checksum. A disk of a game is in the file only as the tracks that the machine has written and that differ from the image you imported; the image itself is named by its SHA-256 checksum. To use the file you need the same disk images, and for a save state the same Kickstart, in the library of the Ramona that imports it.
 
@@ -95,7 +95,7 @@ The names of folders and files are for people. A reader goes by the list of cont
 - `format` is always `ramona-saves`. `version` is the version of this format. Ramona reads the version first and refuses a file of a version it does not know, before it looks at anything else.
 - `app` is the version of Ramona that wrote the file, and `created` the time of writing.
 - A game has a `title`, which is `null` for the save states of a machine that ran without a game, and for saves whose game was no longer in the library.
-- A disk has a `key` that is unique in its game, and a `name`. Its `kind` is `image` for a disk that was imported and `save-disk` for a blank disk made in Ramona.
+- A disk has a `key` that is unique in its game, and a `name`. Its `kind` is `image` for a disk that was imported and `save-disk` for a disk to save on that was made in Ramona, formatted or blank.
 - A disk of the kind `image` has the `sha256` of the imported disk image and may have `tracks`. It never has an `adf`.
 - A disk of the kind `save-disk` has an `adf`, and `tracks` only for tracks that an ADF file cannot hold. Its `sha256` is `null`.
 - `foreign` is `true` for a disk that is listed only because a save state had it in a drive although it belongs to another game. Such a disk has no content in this game.
@@ -136,7 +136,7 @@ To get the disk as the game left it, take the imported image and replace each tr
 
 ## What is stored in which form, and why
 
-**Save disks are whole ADF files.** A save disk began as a blank disk in Ramona, so everything on it is yours, and an ADF file is the form that other programs can use. If a game wrote a track in a format of its own to a save disk, the ADF file has zeroes there and the track is in a `.tracks` file beside it.
+**Save disks are whole ADF files.** A save disk was made in Ramona, so everything on it is yours, and an ADF file is the form that other programs can use. If a game wrote a track in a format of its own to a save disk, the ADF file has zeroes there and the track is in a `.tracks` file beside it.
 
 **Disks of games are changed tracks only.** A disk of a game is mostly the game, and the game is not yours to pass on in a file of saves. The file therefore holds only the tracks the machine has written. Be aware that a track is stored whole: its 11 sectors include the sectors on that track that the game did not alter, so a `.tracks` file of a game disk contains a small part of the original disk: 5,632 bytes for each changed track. It is not a usable copy of the game, and it needs the imported image to become a disk again.
 

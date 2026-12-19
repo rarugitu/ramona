@@ -155,10 +155,82 @@ export function startRom(status: MachineStatus | null, settings: SessionSettings
 /** Which sources have the buttons of the gamepad open: a place that is drawn anew opens them again. */
 const padOpen = new Set<string>();
 
+/** A key that goes with every layout: a button that asks for it, and one that takes it away. */
+function extraKey(
+  source: Omit<FieldSource, 'status' | 'locked'>,
+  keyed: <T extends HTMLElement>(element: T, name: string) => T,
+  mac: boolean,
+  does: 'up' | 'fire2',
+  key: string,
+  setting: 'joystickUpKey' | 'joystickFire2Key',
+): Fields {
+  const words = t.extraKey[does];
+  const said = h('p', { class: 'hint', role: 'status' });
+  let asking = false;
+  const control = keyed(
+    button(
+      '',
+      () => {
+        asking = true;
+        said.textContent = t.customAsk(t.switchName[does]);
+        control.focus();
+        refresh();
+      },
+      { class: 'secondary' },
+    ),
+    key,
+  );
+  control.addEventListener('keydown', (event) => {
+    if (!asking || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.code !== 'Escape' && !assignable(event.code)) return;
+    if (event.code === 'Escape') said.textContent = '';
+    else if (event.code in joystickKeysOf({ ...source.get(), [setting]: null })) {
+      said.textContent = t.extraKeyTaken(keyName(event.code, mac));
+      return;
+    } else {
+      said.textContent = t.customSet(words.name, keyName(event.code, mac));
+      source.change({ [setting]: event.code });
+    }
+    asking = false;
+    refresh();
+  });
+  control.addEventListener('keyup', (event) => {
+    if (asking || (event.code === source.get()[setting] && said.textContent !== '')) event.preventDefault();
+  });
+  control.addEventListener('blur', () => {
+    if (!asking) return;
+    asking = false;
+    said.textContent = '';
+    refresh();
+  });
+  const remove = keyed(
+    button(
+      t.extraKeyRemove,
+      () => {
+        control.focus();
+        source.change({ [setting]: null });
+        said.textContent = words.removed;
+        refresh();
+      },
+      { class: 'secondary', 'aria-label': words.removeNamed },
+    ),
+    `${key}-remove`,
+  );
+  const refresh = (): void => {
+    const code = source.get()[setting];
+    control.textContent = asking ? t.customPress(words.name) : t.customKey(words.name, code === null ? t.extraKeyNone : keyName(code, mac));
+    remove.hidden = code === null;
+  };
+  return { element: h('div', { class: 'joystick-custom' }, h('p', { class: 'buttons' }, control, remove), h('p', { class: 'hint' }, words.hint), said), refresh };
+}
+
 /**
  * What is in the two controller ports (requirement IN-7); the joystick
- * keys: on or off, which layout, a layout of the user's own and one more key
- * for "up"; and what the buttons of a gamepad do.
+ * keys: on or off, which layout, a layout of the user's own, one more key
+ * for "up" and the one of the second fire button; and what the buttons of a
+ * gamepad do.
  */
 export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): Fields {
   const keyed = <T extends HTMLElement>(element: T, name: string): T => {
@@ -237,67 +309,15 @@ export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): 
     said,
   );
 
-  // One more key for "up", with any layout.
-  const upSaid = h('p', { class: 'hint', role: 'status' });
-  let askingUp = false;
-  const upKey = keyed(
-    button(
-      '',
-      () => {
-        askingUp = true;
-        upSaid.textContent = t.customAsk(t.switchName.up);
-        upKey.focus();
-        refresh();
-      },
-      { class: 'secondary' },
-    ),
-    'up-key',
-  );
-  upKey.addEventListener('keydown', (event) => {
-    if (!askingUp || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.code !== 'Escape' && !assignable(event.code)) return;
-    if (event.code === 'Escape') upSaid.textContent = '';
-    else if (event.code in joystickKeysOf({ ...source.get(), joystickUpKey: null })) {
-      upSaid.textContent = t.upKeyTaken(keyName(event.code, mac));
-      return;
-    } else {
-      upSaid.textContent = t.customSet(t.upKeyName, keyName(event.code, mac));
-      source.change({ joystickUpKey: event.code });
-    }
-    askingUp = false;
-    refresh();
-  });
-  upKey.addEventListener('keyup', (event) => {
-    if (askingUp || (event.code === source.get().joystickUpKey && upSaid.textContent !== '')) event.preventDefault();
-  });
-  upKey.addEventListener('blur', () => {
-    if (!askingUp) return;
-    askingUp = false;
-    upSaid.textContent = '';
-    refresh();
-  });
-  const upRemove = keyed(
-    button(
-      t.upKeyRemove,
-      () => {
-        upKey.focus();
-        source.change({ joystickUpKey: null });
-        upSaid.textContent = t.upKeyRemoved;
-        refresh();
-      },
-      { class: 'secondary', 'aria-label': t.upKeyRemoveNamed },
-    ),
-    'up-key-remove',
-  );
+  // Keys beside the layout, with any layout: one more for "up", and the one of the second fire button.
+  const extraKeys = [extraKey(source, keyed, mac, 'up', 'up-key', 'joystickUpKey'), extraKey(source, keyed, mac, 'fire2', 'fire2-key', 'joystickFire2Key')];
   const keyFields = h(
     'div',
     {},
     on.row,
     field(t.layout, layout),
     custom,
-    h('div', { class: 'joystick-custom' }, h('p', { class: 'buttons' }, upKey, upRemove), h('p', { class: 'hint' }, t.upKeyHint), upSaid),
+    ...extraKeys.map((entry) => entry.element),
   );
 
   // The buttons of a gamepad.
@@ -329,8 +349,7 @@ export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): 
     if (label !== null) label.textContent = t.joystickKeys(settings.joystickLayout, mac, (keysIn ?? 1) + 1);
     layout.value = settings.joystickLayout;
     custom.hidden = settings.joystickLayout !== 'custom';
-    upKey.textContent = askingUp ? t.customPress(t.upKeyName) : t.customKey(t.upKeyName, settings.joystickUpKey === null ? t.upKeyNone : keyName(settings.joystickUpKey, mac));
-    upRemove.hidden = settings.joystickUpKey === null;
+    for (const entry of extraKeys) entry.refresh();
     for (const { name, control } of keys) {
       control.textContent =
         asking === name ? t.customPress(t.switchName[name]) : t.customKey(t.switchName[name], keyName(settings.joystickCustom[name], mac));
@@ -340,8 +359,21 @@ export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): 
   return { element: h('div', { class: 'joystick-fields' }, ...ports.map((entry) => entry.row), portsHint, keyFields, padFields), refresh };
 }
 
+/** Fast loading (requirement DISK-5): for the settings of a session, and for a game. */
+export function fastLoadingField(source: Omit<FieldSource, 'status' | 'locked'>): Fields {
+  const box = checkbox(t.fastLoading, (checked) => source.change({ fastLoading: checked }));
+  box.input.dataset['key'] = `${source.key}:fast-loading`;
+  const hint = h('p', { class: 'hint', id: uniqueId('fast-loading') }, t.fastLoadingHint);
+  box.input.setAttribute('aria-describedby', hint.id);
+  const refresh = (): void => {
+    box.input.checked = source.get().fastLoading;
+  };
+  refresh();
+  return { element: h('div', { class: 'fast-loading' }, box.row, hint), refresh };
+}
+
 /**
- * Sound, joystick and picture: the play settings that can be changed while a
+ * Sound, loading, joystick and picture: the play settings that can be changed while a
  * machine runs. `dispose` ends the updates, for a place that comes and goes.
  */
 export function playControls(): { element: HTMLElement; dispose: () => void } {
@@ -349,7 +381,9 @@ export function playControls(): { element: HTMLElement; dispose: () => void } {
   const volume = h('input', { type: 'range', min: '0', max: '100', step: '1' });
   volume.addEventListener('input', () => changePlaySettings({ volume: Number(volume.value) / 100 }));
   const mute = checkbox(m.mute, (checked) => changePlaySettings({ muted: checked }));
-  const joystick = joystickFields({ key: uniqueId('play'), get: () => playSettings.get(), change: changePlaySettings });
+  const source = { key: uniqueId('play'), get: () => playSettings.get(), change: changePlaySettings };
+  const fast = fastLoadingField(source);
+  const joystick = joystickFields(source);
   const pads = h('p', { class: 'hint gamepad-note', role: 'status' });
   const scaling = h('select', {}, ...SCALINGS.map((value) => h('option', { value }, m.scalingOption[value])));
   scaling.addEventListener('change', () => changePlaySettings({ scaling: scaling.value as Scaling }));
@@ -362,6 +396,7 @@ export function playControls(): { element: HTMLElement; dispose: () => void } {
       const percent = String(Math.round(settings.volume * 100));
       if (volume.value !== percent) volume.value = percent;
       mute.input.checked = settings.muted;
+      fast.refresh();
       joystick.refresh();
       scaling.value = settings.scaling;
       border.input.checked = settings.showBorder;
@@ -379,6 +414,7 @@ export function playControls(): { element: HTMLElement; dispose: () => void } {
       { class: 'play-controls' },
       field(m.volume, volume),
       mute.row,
+      fast.element,
       joystick.element,
       h('p', { class: 'hint' }, m.joystickHint),
       pads,

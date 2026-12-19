@@ -6,7 +6,7 @@
 import { JOYSTICK, JOYSTICK_SWITCHES } from './joystick-layouts.ts';
 import { keyName } from './keyboard-layout.ts';
 import type { PadSummary } from './gamepad.ts';
-import { deviceIn, joystickKeysOf, keysPort, PORTS, usesGamepad, usesKeys, type Port, type PortDevice } from './ports.ts';
+import { deviceIn, joystickKeysOf, keysPort, PORTS, usesGamepad, usesKeys, type PadAction, type Port, type PortDevice } from './ports.ts';
 import type { SessionSettings } from './session-settings.ts';
 import { texts } from './texts.ts';
 
@@ -41,11 +41,11 @@ function joystickRows(settings: SessionSettings, device: PortDevice, mac: boolea
   const row = (does: string, ways: readonly string[]): void => {
     if (ways.length > 0) rows.push({ does, with: ways.join(t.or) });
   };
-  const buttons = (action: 'fire' | 'up'): string[] => (pad ? settings.padActions.flatMap((does, index) => (does === action ? [t.padButton[index] ?? ''] : [])) : []);
+  const buttons = (action: PadAction): string[] => (pad ? settings.padActions.flatMap((does, index) => (does === action ? [t.padButton[index] ?? ''] : [])) : []);
   if (pad) row(t.directions, [t.padDirections]);
-  for (const name of JOYSTICK_SWITCHES) {
+  for (const name of [...JOYSTICK_SWITCHES, 'fire2'] as const) {
     const ways = keys ? keysFor(settings, JOYSTICK[name], mac) : [];
-    if (name === 'fire' || name === 'up') ways.push(...buttons(name));
+    if (name === 'fire' || name === 'fire2' || name === 'up') ways.push(...buttons(name));
     row(texts.setup.switchName[name], ways);
   }
   if (keys) row(t.diagonals, DIAGONALS.flatMap((bits) => keysFor(settings, bits, mac)));

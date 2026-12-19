@@ -48,6 +48,19 @@ export interface GameDisk {
    * so their checksum says nothing about which disk it is.
    */
   blank?: boolean;
+  /**
+   * A blank disk that Ramona formatted: the name it gave the disk, and when.
+   * The formatting is stored like anything else that is written to a disk,
+   * and `at` is the time of that: as long as nothing newer is stored, the
+   * disk is empty. Absent for a blank disk that is not formatted, and for
+   * one that came from a file of saves, which does not say.
+   */
+  formatted?: { name: string; at: string };
+}
+
+/** Whether what is stored for a disk is its formatting and nothing else: there is nothing on it that could be lost. */
+export function onlyFormatted(disk: GameDisk, changes: { updatedAt: string } | undefined): boolean {
+  return disk.formatted !== undefined && changes !== undefined && changes.updatedAt === disk.formatted.at;
 }
 
 /** Whether a disk of a game is the imported image with this checksum. */

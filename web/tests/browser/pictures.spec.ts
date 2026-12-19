@@ -153,7 +153,7 @@ test('the overlay chooses the picture too, and the picture goes along when games
   expect(await pictures()).toBe(1);
   const merged = await openDetails(page, 'Saver');
   await merged.getByRole('button', { name: /^Remove Saver/ }).click();
-  await merged.getByRole('button', { name: 'Remove it' }).click();
+  await merged.getByRole('button', { name: 'Remove it', exact: true }).click();
   await expect(game(page, 'Saver')).toHaveCount(0);
   expect(await pictures()).toBe(0);
 });

@@ -94,20 +94,34 @@ export interface KeySettings {
   joystickCustom: CustomKeys;
   /** One more key for "up", by the `code` of its keyboard events, or `null`. */
   joystickUpKey: string | null;
+  /** The key for the second fire button (requirement IN-8), or `null`. */
+  joystickFire2Key: string | null;
 }
 
-/** The keys of the joystick. The key added for "up" gives way to a use the layout has for it. */
+/**
+ * The key of the second fire button to begin with. The Amiga keyboard has no
+ * End key and the core's table has no use for it, so a game with one fire
+ * button loses nothing by it: every key it can ask for still arrives.
+ */
+export const DEFAULT_FIRE2_KEY = 'End';
+
+/**
+ * The keys of the joystick. A key has one meaning: what the layout uses it
+ * for comes first, then "up", then the second fire button.
+ */
 export function joystickKeysOf(settings: KeySettings): JoystickKeys {
-  const layout = layoutKeys(settings.joystickLayout, settings.joystickCustom);
-  return settings.joystickUpKey === null || settings.joystickUpKey in layout ? layout : { ...layout, [settings.joystickUpKey]: JOYSTICK.up };
+  const keys: Record<string, number> = { ...layoutKeys(settings.joystickLayout, settings.joystickCustom) };
+  if (settings.joystickUpKey !== null) keys[settings.joystickUpKey] ??= JOYSTICK.up;
+  if (settings.joystickFire2Key !== null) keys[settings.joystickFire2Key] ??= JOYSTICK.fire2;
+  return keys;
 }
 
 // ---------------------------------------------------------------------------
 // The buttons of a gamepad
 
 /** What a button of the gamepad does. */
-export type PadAction = 'fire' | 'up' | 'none';
-export const PAD_ACTIONS: readonly PadAction[] = ['fire', 'up', 'none'];
+export type PadAction = 'fire' | 'fire2' | 'up' | 'none';
+export const PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire2', 'up', 'none'];
 
 /**
  * The first eight buttons of the browsers' standard layout (W3C, "Gamepad",
@@ -116,10 +130,26 @@ export const PAD_ACTIONS: readonly PadAction[] = ['fire', 'up', 'none'];
  */
 export const PAD_BUTTONS = 8;
 
-/** The four buttons on the right fire: a joystick of the time has one button (requirement IN-6). */
-export const DEFAULT_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
+/**
+ * The four buttons on the right fire: a joystick of the time has one button
+ * (requirement IN-6), and most games know no other. The second fire button
+ * (IN-8) is on the two shoulder buttons, which did nothing before: a game
+ * with one button loses none of its four, and the index finger of either
+ * hand reaches the second one while a thumb is on the first.
+ */
+export const DEFAULT_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'none', 'none'];
 
-export function readPadActions(value: unknown): readonly PadAction[] {
+/** What the buttons did to begin with before there was a second fire button. */
+const EARLIER_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
+
+/**
+ * Reads what is stored about the buttons. `earlier` says that the settings
+ * were stored before there was a second fire button: buttons that were
+ * never changed then get it where a new setup has it. What the user chose
+ * stays, then and now.
+ */
+export function readPadActions(value: unknown, earlier = false): readonly PadAction[] {
+  if (earlier && JSON.stringify(value) === JSON.stringify(EARLIER_PAD_ACTIONS)) return DEFAULT_PAD_ACTIONS;
   if (!Array.isArray(value) || value.length !== PAD_BUTTONS) return DEFAULT_PAD_ACTIONS;
   return value.every((entry) => PAD_ACTIONS.includes(entry as PadAction)) ? (value as PadAction[]) : DEFAULT_PAD_ACTIONS;
 }

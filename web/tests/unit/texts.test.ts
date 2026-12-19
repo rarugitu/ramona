@@ -97,7 +97,8 @@ test('the Machine view’s texts carry the facts', () => {
   assert.equal(t.driveLight(0, 'idle', 3), 'DF0: idle');
   assert.equal(t.dropped(1), '1 frame dropped');
   assert.equal(t.dropped(1234), '1,234 frames dropped');
-  assert.equal(t.speed(100), 'Speed: 100 % of a real machine');
+  assert.equal(t.speed(100, false), 'Speed: 100 % of a real machine');
+  assert.equal(t.speed(412, true), 'Speed: 412 % of a real machine, loading fast');
   assert.ok(t.downloadedPartly('Game.adf', 2).includes('2 tracks'));
   assert.ok(t.downloadedPartly('Game.adf', 1).includes('1 track '));
   // The way out of the captured keyboard is named wherever the capture is.

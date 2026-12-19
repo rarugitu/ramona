@@ -19,6 +19,9 @@ export interface CoreExports {
   ramona_disk_inspect(namePtr: number, nameLen: number, dataPtr: number, dataLen: number): bigint;
   ramona_disk_inspect_image(index: number): bigint;
   ramona_disk_inspect_release(): void;
+  ramona_disk_format(namePtr: number, nameLen: number, seconds: bigint): bigint;
+  ramona_disk_format_data(): bigint;
+  ramona_disk_format_release(): void;
   ramona_state_inspect(ptr: number, len: number): bigint;
 }
 
@@ -35,6 +38,9 @@ export const CORE_FUNCTIONS = [
   'ramona_disk_inspect',
   'ramona_disk_inspect_image',
   'ramona_disk_inspect_release',
+  'ramona_disk_format',
+  'ramona_disk_format_data',
+  'ramona_disk_format_release',
   'ramona_state_inspect',
 ] as const;
 
@@ -221,6 +227,29 @@ export class Core {
       }
       exports.ramona_disk_inspect_release();
       return { json, images };
+    });
+  }
+
+  /**
+   * Makes an empty, formatted disk with a name (requirement DISK-6).
+   * `localSeconds` is the time it is given as its date: seconds since the
+   * start of 1970, counted in the user's local time. The answer is a JSON
+   * document for `parseFormatAnswer`; the image is `null` if the name cannot
+   * be the name of a disk.
+   */
+  formatDisk(volume: string, localSeconds: number): Promise<{ json: string; image: Uint8Array<ArrayBuffer> | null }> {
+    return this.#run((exports) => {
+      const name = new TextEncoder().encode(volume);
+      const ptr = name.length === 0 ? 0 : exports.ramona_alloc(name.length);
+      if (ptr === 0 && name.length > 0) throw new CoreError('out-of-memory', 'The core has no memory left for this disk.');
+      if (ptr !== 0) new Uint8Array(exports.memory.buffer, ptr, name.length).set(name);
+      const packed = exports.ramona_disk_format(ptr, name.length, BigInt(Math.trunc(localSeconds)));
+      if (ptr !== 0) exports.ramona_free(ptr, name.length);
+      const json = takeText(exports, packed);
+      const data = unpack(exports.ramona_disk_format_data());
+      const image = data.len === 0 ? null : new Uint8Array(exports.memory.buffer, data.ptr, data.len).slice();
+      exports.ramona_disk_format_release();
+      return { json, image };
     });
   }
 

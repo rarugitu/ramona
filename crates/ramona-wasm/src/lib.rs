@@ -31,16 +31,18 @@
 //!
 //! | Export | Meaning |
 //! |---|---|
-//! | `ramona_machine_start(preset_ptr, preset_len, rom_ptr, rom_len, audio_rate, drives, chip_memory, slow_memory, video) -> packed` | Builds the machine of a preset (`a500`) on a ROM image, with the memory (in bytes) and the television standard (0 PAL, 1 NTSC) asked for, each the preset's own if the number is the largest there is, and turns it on; a JSON document with its facts or the error. |
+//! | `ramona_machine_start(preset_ptr, preset_len, rom_ptr, rom_len, audio_rate, drives, chip_memory, slow_memory, video) -> packed` | Builds the machine of a preset (`a500` or `a500plus`) on a ROM image, with the memory (in bytes) and the television standard (0 PAL, 1 NTSC) asked for, each the preset's own if the number is the largest there is, and turns it on; a JSON document with its facts or the error. |
 //! | `ramona_machine_stop()` | Turns the machine off. Disks stay in their drives. |
 //! | `ramona_machine_run_frame() -> i32` | Runs to the start of the next field: 1 a field ended, 0 none did, -1 the machine is off. |
 //! | `ramona_machine_frame() -> lent` | The last completed field: 736 by 284 pixels of four bytes, red, green, blue, alpha. |
 //! | `ramona_machine_audio() -> lent` | The samples made since the last clear: address and count of signed 16-bit values, interleaved left, right. |
 //! | `ramona_machine_audio_clear()` | Empties the sample buffer. |
 //! | `ramona_machine_status() -> lent` | The status block: lights, counters and drives in 56 bytes (layout in [`session`]). |
+//! | `ramona_machine_fast_loading(on) -> u32` | Switches fast loading on or off. Set it after every start and after every load of a state. |
+//! | `ramona_machine_may_run_unthrottled() -> u32` | 1 if the next field may be run at once: fast loading is on and the machine is loading. Ask after every field. |
 //! | `ramona_machine_reset() -> u32` | Pulls the reset line. |
 //! | `ramona_machine_power_cycle() -> u32` | Off and on again; disks stay in. |
-//! | `ramona_machine_joystick(port, bits) -> u32` | Joystick switches: bit 0 up, 1 down, 2 left, 3 right, 4 fire. |
+//! | `ramona_machine_joystick(port, bits) -> u32` | Joystick switches: bit 0 up, 1 down, 2 left, 3 right, 4 fire, 5 the second fire button. |
 //! | `ramona_machine_mouse_move(port, dx, dy) -> u32` | Mouse movement in counts, at most 127 per call and axis. |
 //! | `ramona_machine_mouse_buttons(port, bits) -> u32` | Mouse buttons: bit 0 left, 1 right, 2 middle. |
 //! | `ramona_machine_key(raw, down) -> u32` | A key by its raw key code. |
@@ -51,6 +53,9 @@
 //! | `ramona_disk_export(drive) -> packed` | Makes a standard image of the disk as it is now; a JSON document about it. |
 //! | `ramona_disk_export_data() -> lent` | The image of the last export. |
 //! | `ramona_disk_export_release()` | Frees that image. |
+//! | `ramona_disk_format(name_ptr, name_len, seconds) -> packed` | Makes the image of an empty, formatted disk with a name, for a game to save on; `seconds` (64 bits) is the local time counted from 1970. A JSON document. No drive is touched. |
+//! | `ramona_disk_format_data() -> lent` | That image. |
+//! | `ramona_disk_format_release()` | Frees it. |
 //! | `ramona_disk_inspect(name_ptr, name_len, data_ptr, data_len) -> packed` | Reads an ADF, ADZ or ZIP file for the game library; a JSON document about the disk images in it, with their volume names, and about what was left out. No drive is touched. |
 //! | `ramona_disk_inspect_image(index) -> lent` | The plain image number `index` of the last inspection. |
 //! | `ramona_disk_inspect_release()` | Frees those images. |

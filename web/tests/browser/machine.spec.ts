@@ -73,7 +73,7 @@ test('without a Kickstart the Machine view says what is missing and where to add
       await expect(choice).toContainText('Not available in this version');
     }
   }
-  expect(coreFacts.machines.machines.filter((machine) => machine.available).map((machine) => machine.id)).toEqual(['a500']);
+  expect(coreFacts.machines.machines.filter((machine) => machine.available).map((machine) => machine.id)).toEqual(['a500', 'a500plus']);
   await expect(view.locator('label.choice[data-machine="a500"] input')).toBeChecked();
 
   await expectBasicAccessibility(page);

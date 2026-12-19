@@ -48,6 +48,8 @@ interface MachineExports extends CoreExports {
   ramona_machine_audio(): bigint;
   ramona_machine_audio_clear(): void;
   ramona_machine_status(): bigint;
+  ramona_machine_fast_loading(on: number): number;
+  ramona_machine_may_run_unthrottled(): number;
   ramona_machine_reset(): number;
   ramona_machine_power_cycle(): number;
   ramona_machine_joystick(port: number, bits: number): number;
@@ -125,6 +127,8 @@ export const MACHINE_FUNCTIONS = [
   'ramona_machine_audio',
   'ramona_machine_audio_clear',
   'ramona_machine_status',
+  'ramona_machine_fast_loading',
+  'ramona_machine_may_run_unthrottled',
   'ramona_machine_reset',
   'ramona_machine_power_cycle',
   'ramona_machine_joystick',
@@ -285,6 +289,20 @@ export class MachineCore {
     });
   }
 
+  /**
+   * Switches fast loading on or off (requirement DISK-5). A machine that is
+   * built starts with it off and a loaded state brings its own setting, so
+   * this is said again after either. `false`: the machine is off.
+   */
+  fastLoading(on: boolean): boolean {
+    return this.#run((exports) => exports.ramona_machine_fast_loading(on ? 1 : 0) !== 0);
+  }
+
+  /** Whether the next field may be run at once instead of at its time: fast loading is on, and the machine is loading. Asked after every field. */
+  mayRunUnthrottled(): boolean {
+    return this.#run((exports) => exports.ramona_machine_may_run_unthrottled() !== 0);
+  }
+
   reset(): boolean {
     return this.#run((exports) => exports.ramona_machine_reset() !== 0);
   }
@@ -293,7 +311,7 @@ export class MachineCore {
     return this.#run((exports) => exports.ramona_machine_power_cycle() !== 0);
   }
 
-  /** Joystick switches in controller port `port`: bit 0 up, 1 down, 2 left, 3 right, 4 fire. */
+  /** Joystick switches in controller port `port`: bit 0 up, 1 down, 2 left, 3 right, 4 fire, 5 the second fire button. */
   joystick(port: number, bits: number): boolean {
     return this.#run((exports) => exports.ramona_machine_joystick(port, bits) !== 0);
   }

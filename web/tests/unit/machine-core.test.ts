@@ -12,7 +12,7 @@ import { parseStatus, STATUS_LEN, statusClock, statusDriveWork, statusLooksDiffe
 import { applyChanges, decodeChanges, encodeChanges, TRACK_BYTES } from '../../src/emu/disk-changes.ts';
 import { builtCore, madeUpBytes } from './helpers.ts';
 import { standardTrackWords } from '../mfm.ts';
-import { keyboardByte, testRom, testRomColour, testTrackData } from '../test-rom.ts';
+import { keyboardByte, loadedColour, LOADING_COLOUR, secondFireColour, testRom, testRomColour, testTrackData } from '../test-rom.ts';
 import { storedZip } from '../zip.ts';
 
 const WIDTH = 736;
@@ -204,15 +204,18 @@ test('reset and power cycle', async () => {
   assert.equal(core.key(0x20, true), false);
 });
 
-test('only the Amiga 500 starts, and a wrong ROM is refused in words', async () => {
+test('the Amiga 500 and the Amiga 500 Plus start, the Amiga 1200 does not yet, and a wrong ROM is refused in words', async () => {
   const core = await MachineCore.load(builtCore());
-  for (const preset of ['a500plus', 'a1200']) {
-    assert.deepEqual(core.start(preset, testRom(), 48_000, 1), {
-      ok: false,
-      error: 'not-available',
-      message: 'This machine is not available yet.',
-    });
-  }
+  assert.deepEqual(core.start('a1200', testRom(), 48_000, 1), {
+    ok: false,
+    error: 'not-available',
+    message: 'This machine is not available yet.',
+  });
+  const plus = core.start('a500plus', testRom(), 48_000, 1);
+  assert.ok(plus.ok);
+  assert.deepEqual([plus.facts.preset, plus.facts.frameWidth, plus.facts.frameHeight], ['a500plus', WIDTH, HEIGHT]);
+  run(core, 3);
+  runUntilColour(core, testRomColour());
   const unknown = core.start('a4000', testRom(), 48_000, 1);
   assert.ok(!unknown.ok && unknown.error === 'unknown-preset');
   const short = core.start('a500', madeUpBytes(2048), 48_000, 1);
@@ -528,4 +531,68 @@ test('a core that stops says why, and is of no more use', async () => {
   );
   assert.equal(core.stopped, true);
   assert.throws(() => core.runFrame(), /The core stopped: panicked at/);
+});
+
+test('the second fire button of each port is a line of its own (requirement IN-8)', async () => {
+  const core = await MachineCore.load(builtCore());
+  assert.ok(core.start('a500', testRom({ secondFire: true }), 48_000, 1).ok);
+  runUntilColour(core, secondFireColour(false, false));
+  core.joystick(1, 32);
+  runUntilColour(core, secondFireColour(false, true));
+  core.joystick(0, 32);
+  runUntilColour(core, secondFireColour(true, true));
+  core.joystick(1, 16);
+  runUntilColour(core, secondFireColour(true, false));
+  core.joystick(0, 0);
+  runUntilColour(core, secondFireColour(false, false));
+});
+
+test('a machine whose picture never ends gives the host its turn all the same', async () => {
+  const core = await MachineCore.load(builtCore());
+  assert.ok(core.start('a500plus', testRom({ resets: true }), 48_000, 1).ok);
+  const clockHz = 3_546_895;
+  for (let call = 0; call < 5; call += 1) {
+    const before = statusClock(new DataView(core.status().slice().buffer));
+    assert.equal(core.runFrame(), 0);
+    const ms = ((statusClock(new DataView(core.status().slice().buffer)) - before) * 1000) / clockHz;
+    assert.ok(ms > 20 && ms < 100, `${ms} ms of machine time`);
+  }
+  assert.equal(status(core).on, true);
+});
+
+test('a program loads the same data with fast loading, and only what the host is told differs (requirement DISK-5)', async () => {
+  const image = madeUpBytes(DISK_SIZE, 60);
+  const cylinders = 4;
+  const load = async (fast: boolean): Promise<{ fields: number; ahead: number; state: ReturnType<typeof status>; picture: string }> => {
+    const core = await MachineCore.load(builtCore());
+    assert.equal(core.fastLoading(true), false, 'there is no machine yet');
+    assert.equal(core.insertDisk(0, 'Game.adf', image, false).error, null);
+    assert.ok(core.start('a500', testRom({ diskLoad: cylinders }), 48_000, 1).ok);
+    assert.equal(status(core).fastLoading, false, 'off to begin with');
+    assert.equal(core.fastLoading(fast), true);
+    let fields = 0;
+    let ahead = 0;
+    let blue = false;
+    for (; fields < 400 && middle(core).join() !== loadedColour(image, cylinders).join(); fields += 1) {
+      core.runFrame();
+      blue = blue || middle(core).join() === LOADING_COLOUR.join();
+      if (core.mayRunUnthrottled()) {
+        ahead += 1;
+        assert.ok(status(core).loading && fast);
+      }
+    }
+    assert.ok(blue, 'it was seen loading');
+    assert.deepEqual(middle(core), loadedColour(image, cylinders));
+    for (let more = 0; more < 60; more += 1) core.runFrame();
+    assert.equal(core.mayRunUnthrottled(), false, 'loading is over');
+    assert.equal(status(core).loading, false);
+    return { fields, ahead, state: status(core), picture: Buffer.from(core.frame()).toString('base64') };
+  };
+  const plain = await load(false);
+  const fast = await load(true);
+  assert.equal(plain.ahead, 0);
+  assert.ok(fast.ahead > plain.fields * 0.8, `${fast.ahead} of ${fast.fields} fields may run at once`);
+  assert.equal(fast.fields, plain.fields);
+  assert.equal(fast.picture, plain.picture);
+  assert.deepEqual({ ...fast.state, fastLoading: false }, plain.state);
 });

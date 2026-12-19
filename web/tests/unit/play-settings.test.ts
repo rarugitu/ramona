@@ -25,9 +25,11 @@ const CHOSEN: PlaySettings = {
   joystickLayout: 'custom',
   joystickCustom: { up: 'KeyQ', down: 'KeyA', left: 'KeyO', right: 'KeyP', fire: 'Space' },
   joystickUpKey: 'KeyX',
+  joystickFire2Key: 'KeyC',
   port1: 'keys',
   port2: 'gamepad',
-  padActions: ['fire', 'up', 'none', 'none', 'fire', 'none', 'none', 'none'],
+  padActions: ['fire', 'up', 'none', 'none', 'fire2', 'none', 'none', 'none'],
+  fastLoading: true,
   showBorder: true,
   keyStrip: true,
   volume: 0.25,
@@ -53,9 +55,11 @@ test('the defaults are the safe ones', () => {
     joystickLayout: 'arrows-space',
     joystickCustom: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', fire: 'Space' },
     joystickUpKey: null,
+    joystickFire2Key: 'End',
     port1: 'mouse',
     port2: 'joystick',
-    padActions: ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'],
+    padActions: ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'none', 'none'],
+    fastLoading: false,
     showBorder: false,
     keyStrip: false,
     scaling: 'sharp',
@@ -109,6 +113,21 @@ test('each value is checked by itself: a bad one falls back, the others are kept
   assert.deepEqual(read(undefined), DEFAULT_PLAY_SETTINGS);
   // Values this version does not know are ignored, not kept.
   assert.deepEqual(Object.keys(read({ ...CHOSEN, turbo: true })).sort(), Object.keys(CHOSEN).sort());
+});
+
+test('settings of the version before the second fire button keep what was chosen, and get the new button where nothing was', () => {
+  const { joystickFire2Key: _key, fastLoading: _fast, ...rest } = CHOSEN;
+  const read = (values: unknown): PlaySettings => readStoredSettings(JSON.stringify({ version: 1, values })).settings;
+  const own = ['up', 'fire', 'none', 'none', 'none', 'none', 'none', 'fire'];
+  const chosen = read({ ...rest, padActions: own });
+  assert.deepEqual(chosen, { ...CHOSEN, padActions: own, joystickFire2Key: 'End', fastLoading: false });
+  const before = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
+  assert.deepEqual(read({ ...rest, padActions: before }).padActions, DEFAULT_PLAY_SETTINGS.padActions);
+  // Settings of this version that say the same were chosen, and a key that was taken away stays away.
+  const taken = read({ ...CHOSEN, padActions: before, joystickFire2Key: null });
+  assert.deepEqual(taken.padActions, before);
+  assert.equal(taken.joystickFire2Key, null);
+  assert.equal(read({ ...CHOSEN, joystickFire2Key: 'Escape' }).joystickFire2Key, 'End');
 });
 
 test('the text of a newer version gives the defaults, and says that it must stay', () => {
