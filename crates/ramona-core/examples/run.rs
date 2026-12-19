@@ -3,47 +3,140 @@
 //! no window, no sound output, standard library only.
 //!
 //! ```text
-//! cargo run --release -p ramona-core --example run -- --rom <file>
-//!     [--df0 <adf>] [--frames N] [--screenshot out.ppm] [--trace [M]]
+//! cargo run --release -p ramona-core --example run -- --rom <file> [options]
 //! ```
 //!
-//! - `--rom <file>`: the ROM image, 262,144 or 524,288 bytes. Nothing is
-//!   built in and nothing is downloaded: you supply the file.
+//! Nothing is built in and nothing is downloaded: you supply the ROM file.
+//! The report holds addresses, counts, names and values of hardware
+//! registers, and processor registers. It never prints the contents of the
+//! ROM or of memory; the README of this crate says how to report a problem
+//! with it.
+//!
+//! # The machine
+//!
+//! - `--rom <file>`: the ROM image, 262,144 or 524,288 bytes.
 //! - `--df0 <adf>`: an ADF image of 901,120 bytes for the internal drive.
+//! - `--chip <KB>`: Chip memory, 256 or 512 (default 512).
+//! - `--slow <KB>`: slow memory at `$C00000`, 0 to 1536 in steps of 256
+//!   (default 512).
+//! - `--ntsc`: an NTSC machine instead of a PAL one.
+//!
+//! # How long, and when to stop
+//!
 //! - `--frames N`: how many fields to run (default 50, one second).
+//! - `--stop`: stop before that, and say why, when
+//!   - the processor halts (a double bus or address fault, UM 6.3.9),
+//!   - the processor is about to execute outside ROM and RAM, or
+//!   - the processor has been in the same small loop, or stopped by STOP
+//!     with no interrupt to wake it, for more than `--loop-frames` fields.
+//!
+//!   Without `--stop` the same things are noticed and reported at the end.
+//!   A program that waits for something, a disk for instance, with few
+//!   instructions is such a loop too, and nothing is wrong with it.
+//! - `--loop-frames N`: how many fields a loop has to last (default 100);
+//!   0 means that loops are not looked for.
+//!
+//! # What to print
+//!
+//! By default: the state of the machine at the end and a few lines of
+//! notes. More on request:
+//!
+//! - `--report`: everything below that is a list (`--exceptions`,
+//!   `--accesses`, `--colours`, `--where`), and `--stop`. The switch to
+//!   start with when a ROM does not come up.
+//! - `--exceptions`: the exceptions taken, by vector, with the address of
+//!   the first one of each.
+//! - `--accesses`: the first access to each address where the machine has
+//!   nothing, each write to the ROM, and each access to a custom chip
+//!   register in the direction it does not have or to an address in the
+//!   register block that is not a register: address, kind, how often, and
+//!   the address of the instruction that did it first.
+//! - `--colours`: the values the processor wrote to COLOR00, the
+//!   background colour, in order. A ROM may show what it is doing or what
+//!   it found wrong in that colour. The manuals this project works from do
+//!   not say which colour means what, so the values are printed as they
+//!   are. `--colour-notes <file>` gives meanings of your own: a text file
+//!   with lines of a three-digit hexadecimal colour and a text, such as
+//!   `0F0 my note`; the text is printed next to a value that matches.
+//! - `--where`: where the processor is after the run (one more field is run
+//!   on a copy of the machine): how many instructions at how many
+//!   addresses, and if it is a small loop, its addresses and the hardware
+//!   registers it reads and writes, with the values. It is printed
+//!   without being asked for when one of the things `--stop` looks for
+//!   was found.
+//! - `--frame-log [K]`: one line every K fields (default 1): program
+//!   counter, beam position, DMACON, INTENA, INTREQ, BPLCON0, the Copper's
+//!   two location registers, COLOR00, motor and cylinder of each drive,
+//!   the power light and the overlay.
 //! - `--screenshot out.ppm`: writes the last field as a binary PPM picture
 //!   of 736 by 284 pixels (pixels are half as wide as they are high).
+//! - `--screenshot-every K`: with `--screenshot out.ppm`, also writes
+//!   every K-th field, as `out-000050.ppm`, `out-000100.ppm` and so on.
 //! - `--trace [M]`: prints the address of each of the first M instructions
 //!   (default 1000) before it is executed.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use ramona_core::agnus::VideoStandard;
 use ramona_core::cia::{Cia, reg};
+use ramona_core::cpu::State;
 use ramona_core::floppy::Disk;
-use ramona_core::machine::{FRAME_HEIGHT, FRAME_WIDTH, Machine, MachineConfig};
+use ramona_core::machine::access::{AccessKind, AccessLog};
+use ramona_core::machine::{
+    FRAME_HEIGHT, FRAME_WIDTH, Machine, MachineConfig, RUN_FRAME_LIMIT_CLOCKS,
+};
 
 /// What the command line asks for.
 struct Options {
     rom: String,
     df0: Option<String>,
+    chip_kb: usize,
+    slow_kb: usize,
+    ntsc: bool,
     frames: u64,
+    stop: bool,
+    loop_frames: u64,
+    exceptions: bool,
+    accesses: bool,
+    colours: bool,
+    colour_notes: Option<String>,
+    whereabouts: bool,
+    frame_log: u64,
     screenshot: Option<String>,
+    screenshot_every: u64,
     trace: u64,
 }
 
-const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--frames N] \
-[--screenshot out.ppm] [--trace [M]]";
+const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--chip KB] [--slow KB] [--ntsc]
+           [--frames N] [--stop] [--loop-frames N]
+           [--report] [--exceptions] [--accesses] [--colours]
+           [--colour-notes <file>] [--where] [--frame-log [K]]
+           [--screenshot out.ppm] [--screenshot-every K] [--trace [M]]
+The options are described at the top of crates/ramona-core/examples/run.rs.";
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut options = Options {
         rom: String::new(),
         df0: None,
+        chip_kb: 512,
+        slow_kb: 512,
+        ntsc: false,
         frames: 50,
+        stop: false,
+        loop_frames: 100,
+        exceptions: false,
+        accesses: false,
+        colours: false,
+        colour_notes: None,
+        whereabouts: false,
+        frame_log: 0,
         screenshot: None,
+        screenshot_every: 0,
         trace: 0,
     };
     let mut index = 0;
@@ -53,30 +146,62 @@ fn parse(args: &[String]) -> Result<Options, String> {
             .cloned()
             .ok_or_else(|| format!("{name} needs a value"))
     };
+    let number = |index: &mut usize, name: &str| -> Result<u64, String> {
+        value(index, name)?
+            .parse()
+            .map_err(|_| format!("{name} needs a number"))
+    };
+    // A count that may be left out.
+    let optional = |index: &mut usize, default: u64| -> u64 {
+        match args.get(*index + 1).and_then(|next| next.parse().ok()) {
+            Some(count) => {
+                *index += 1;
+                count
+            }
+            None => default,
+        }
+    };
     while index < args.len() {
         match args[index].as_str() {
             "--rom" => options.rom = value(&mut index, "--rom")?,
             "--df0" => options.df0 = Some(value(&mut index, "--df0")?),
+            "--chip" => options.chip_kb = number(&mut index, "--chip")? as usize,
+            "--slow" => options.slow_kb = number(&mut index, "--slow")? as usize,
+            "--ntsc" => options.ntsc = true,
+            "--frames" => options.frames = number(&mut index, "--frames")?,
+            "--stop" => options.stop = true,
+            "--loop-frames" => options.loop_frames = number(&mut index, "--loop-frames")?,
+            "--report" => {
+                options.stop = true;
+                options.exceptions = true;
+                options.accesses = true;
+                options.colours = true;
+                options.whereabouts = true;
+            }
+            "--exceptions" => options.exceptions = true,
+            "--accesses" => options.accesses = true,
+            "--colours" => options.colours = true,
+            "--colour-notes" => {
+                options.colour_notes = Some(value(&mut index, "--colour-notes")?);
+                options.colours = true;
+            }
+            "--where" => options.whereabouts = true,
+            "--frame-log" => options.frame_log = optional(&mut index, 1).max(1),
             "--screenshot" => options.screenshot = Some(value(&mut index, "--screenshot")?),
-            "--frames" => {
-                options.frames = value(&mut index, "--frames")?
-                    .parse()
-                    .map_err(|_| "--frames needs a number".to_string())?;
+            "--screenshot-every" => {
+                options.screenshot_every = number(&mut index, "--screenshot-every")?;
             }
-            "--trace" => {
-                // The count is optional.
-                options.trace = 1000;
-                if let Some(count) = args.get(index + 1).and_then(|next| next.parse().ok()) {
-                    options.trace = count;
-                    index += 1;
-                }
-            }
+            "--trace" => options.trace = optional(&mut index, 1000),
+            "--help" | "-h" => return Err(String::new()),
             other => return Err(format!("unknown argument {other}")),
         }
         index += 1;
     }
     if options.rom.is_empty() {
         return Err("--rom is required".to_string());
+    }
+    if options.screenshot_every > 0 && options.screenshot.is_none() {
+        return Err("--screenshot-every needs --screenshot <file>".to_string());
     }
     Ok(options)
 }
@@ -86,7 +211,10 @@ fn main() -> ExitCode {
     let options = match parse(&args) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("{message}\n{USAGE}");
+            if !message.is_empty() {
+                eprintln!("{message}");
+            }
+            eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -99,10 +227,265 @@ fn main() -> ExitCode {
     }
 }
 
+// ----- Watching the processor -----
+
+/// How many different instruction addresses still make a "small loop".
+const LOOP_ADDRESSES: usize = 48;
+/// How many instruction addresses are remembered for the report of a
+/// stop.
+const TRAIL: usize = 24;
+
+/// The instruction addresses of one field, as long as they are few.
+#[derive(Clone, PartialEq, Eq)]
+struct Addresses {
+    /// A small hash set: 0 is an empty place (the address is stored plus
+    /// one).
+    places: [u32; 128],
+    count: usize,
+    /// More than [`LOOP_ADDRESSES`] different ones: the set is given up.
+    many: bool,
+    lowest: u32,
+    highest: u32,
+}
+
+impl Addresses {
+    fn new() -> Self {
+        Self {
+            places: [0; 128],
+            count: 0,
+            many: false,
+            lowest: u32::MAX,
+            highest: 0,
+        }
+    }
+
+    #[inline]
+    fn add(&mut self, pc: u32) {
+        self.lowest = self.lowest.min(pc);
+        self.highest = self.highest.max(pc);
+        if self.many {
+            return;
+        }
+        let key = pc.wrapping_add(1);
+        let mut place = (pc >> 1) as usize & 127;
+        loop {
+            if self.places[place] == key {
+                return;
+            }
+            if self.places[place] == 0 {
+                break;
+            }
+            place = (place + 1) & 127;
+        }
+        if self.count == LOOP_ADDRESSES {
+            self.many = true;
+        } else {
+            self.places[place] = key;
+            self.count += 1;
+        }
+    }
+
+    fn sorted(&self) -> Vec<u32> {
+        let mut list: Vec<u32> = self
+            .places
+            .iter()
+            .filter(|&&key| key != 0)
+            .map(|key| key.wrapping_sub(1))
+            .collect();
+        list.sort_unstable();
+        list
+    }
+}
+
+/// What is known about the exceptions of one vector.
+#[derive(Clone, Copy)]
+struct ExceptionRecord {
+    count: u64,
+    /// The address of the instruction that was executed, or was about to
+    /// be, when the first one was taken.
+    first_pc: u32,
+    first_field: u64,
+}
+
+/// Why the run was ended before its time, or would have been with
+/// `--stop`.
+enum Finding {
+    Halted {
+        pc: u32,
+        trail: Vec<u32>,
+    },
+    Outside {
+        pc: u32,
+        trail: Vec<u32>,
+    },
+    Loop {
+        addresses: Vec<u32>,
+        fields: u64,
+        stopped: bool,
+    },
+}
+
+/// What the runner keeps while the machine runs.
+struct Watch {
+    /// The areas an instruction can be in: Chip memory (or the ROM over
+    /// it), slow memory, the ROM.
+    chip_end: u32,
+    slow_end: u32,
+    exceptions: BTreeMap<u8, ExceptionRecord>,
+    exceptions_seen: u32,
+    trail: [u32; TRAIL],
+    trail_at: usize,
+    steps: u64,
+    field: Addresses,
+    previous: Option<Addresses>,
+    /// For how many fields in a row the set of addresses has been the
+    /// same small one.
+    same: u64,
+    /// The first finding of each kind (halt, outside, loop), in order.
+    findings: Vec<Finding>,
+    outside_count: u64,
+    loop_reported: bool,
+}
+
+impl Watch {
+    fn new(machine: &Machine) -> Self {
+        Self {
+            chip_end: machine.chip_memory().len() as u32,
+            slow_end: 0xC0_0000 + machine.slow_memory().len() as u32,
+            exceptions: BTreeMap::new(),
+            exceptions_seen: machine.cpu().exception_count(),
+            trail: [0; TRAIL],
+            trail_at: 0,
+            steps: 0,
+            field: Addresses::new(),
+            previous: None,
+            same: 0,
+            findings: Vec::new(),
+            outside_count: 0,
+            loop_reported: false,
+        }
+    }
+
+    /// The last instruction addresses, oldest first.
+    fn trail(&self) -> Vec<u32> {
+        let filled = (self.steps as usize).min(TRAIL);
+        (0..filled)
+            .map(|n| self.trail[(self.trail_at + TRAIL - filled + n) % TRAIL])
+            .collect()
+    }
+
+    fn has(&self, wanted: fn(&Finding) -> bool) -> bool {
+        self.findings.iter().any(wanted)
+    }
+
+    /// Whether `pc` is an address with ROM or RAM behind it.
+    fn inside(&self, pc: u32) -> bool {
+        let pc = pc & 0x00FF_FFFF;
+        pc < self.chip_end || (0xC0_0000..self.slow_end).contains(&pc) || pc >= 0xF8_0000
+    }
+
+    /// Runs one instruction and looks at what it did. Returns `false` if
+    /// there is a new finding of the kind that `--stop` stops for.
+    fn step(&mut self, machine: &mut Machine) -> bool {
+        let pc = machine.cpu().pc();
+        let mut fine = true;
+        if machine.cpu().state() == State::Running {
+            self.field.add(pc);
+            if !self.inside(pc) {
+                self.outside_count += 1;
+                if !self.has(|f| matches!(f, Finding::Outside { .. })) {
+                    self.findings.push(Finding::Outside {
+                        pc,
+                        trail: self.trail(),
+                    });
+                    fine = false;
+                }
+            }
+            self.trail[self.trail_at] = pc;
+            self.trail_at = (self.trail_at + 1) % TRAIL;
+            self.steps += 1;
+        }
+        machine.step_instruction();
+        let count = machine.cpu().exception_count();
+        if count != self.exceptions_seen {
+            // One step takes one exception at most; a second one inside it
+            // is the double fault that halts.
+            self.exceptions_seen = count;
+            let field = machine.frames();
+            self.exceptions
+                .entry(machine.cpu().last_exception_vector())
+                .and_modify(|record| record.count += 1)
+                .or_insert(ExceptionRecord {
+                    count: 1,
+                    first_pc: pc,
+                    first_field: field,
+                });
+        }
+        if machine.cpu().state() == State::Halted
+            && !self.has(|f| matches!(f, Finding::Halted { .. }))
+        {
+            self.findings.push(Finding::Halted {
+                pc,
+                trail: self.trail(),
+            });
+            fine = false;
+        }
+        fine
+    }
+
+    /// Runs to the end of the field like `Machine::run_frame`. Returns
+    /// whether a field ended, and whether nothing was found to stop for.
+    fn run_field(&mut self, machine: &mut Machine, stop: bool) -> (bool, bool) {
+        let frames = machine.frames();
+        let limit = machine.clock() + RUN_FRAME_LIMIT_CLOCKS;
+        while machine.frames() == frames {
+            if machine.clock() >= limit {
+                return (false, true);
+            }
+            if !self.step(machine) && stop {
+                return (false, false);
+            }
+        }
+        (true, true)
+    }
+
+    /// Compares the field that has ended with the one before. Returns
+    /// `false` when the same small loop has lasted `loop_frames` fields.
+    fn end_field(&mut self, machine: &Machine, loop_frames: u64) -> bool {
+        let field = std::mem::replace(&mut self.field, Addresses::new());
+        let small = !field.many;
+        if small && self.previous.as_ref() == Some(&field) {
+            self.same += 1;
+        } else {
+            self.same = 0;
+        }
+        let mut fine = true;
+        if small && loop_frames > 0 && self.same >= loop_frames && !self.loop_reported {
+            self.loop_reported = true;
+            self.findings.push(Finding::Loop {
+                addresses: field.sorted(),
+                fields: self.same,
+                stopped: machine.cpu().state() == State::Stopped,
+            });
+            fine = false;
+        }
+        self.previous = Some(field);
+        fine
+    }
+}
+
+// ----- The run -----
+
 fn run(options: &Options) -> Result<(), String> {
     let rom = fs::read(&options.rom).map_err(|error| format!("{}: {error}", options.rom))?;
-    let mut machine = Machine::new(MachineConfig::a500(), rom)
-        .map_err(|error| format!("{}: {error}", options.rom))?;
+    let mut config = MachineConfig::a500();
+    config.chip_memory = options.chip_kb * 1024;
+    config.slow_memory = options.slow_kb * 1024;
+    if options.ntsc {
+        config.video = VideoStandard::Ntsc;
+    }
+    let mut machine =
+        Machine::new(config, rom).map_err(|error| format!("{}: {error}", options.rom))?;
     if let Some(path) = &options.df0 {
         let image = fs::read(path).map_err(|error| format!("{path}: {error}"))?;
         let disk = Disk::from_adf_bytes(&image)
@@ -111,6 +494,12 @@ fn run(options: &Options) -> Result<(), String> {
             return Err("the machine has no drive 0".to_string());
         }
     }
+    let notes = match &options.colour_notes {
+        Some(path) => colour_notes(path)?,
+        None => BTreeMap::new(),
+    };
+    machine.record_accesses(true);
+    let mut watch = Watch::new(&machine);
 
     let started = Instant::now();
     let clock = machine.clock();
@@ -128,15 +517,36 @@ fn run(options: &Options) -> Result<(), String> {
                 h
             )
             .map_err(|error| error.to_string())?;
-            machine.step_instruction();
+            watch.step(&mut machine);
         }
         out.flush().map_err(|error| error.to_string())?;
     }
     let mut fields = 0u64;
-    for _ in 0..options.frames {
-        fields += u64::from(machine.run_frame());
+    let mut early = false;
+    for index in 0..options.frames {
+        let (ended, fine) = watch.run_field(&mut machine, options.stop);
+        fields += u64::from(ended);
         // Nobody listens: the sample buffer is emptied like a host would.
         machine.clear_audio();
+        if !fine {
+            early = true;
+            break;
+        }
+        if options.frame_log > 0 && (index + 1).is_multiple_of(options.frame_log) {
+            frame_line(&machine);
+        }
+        if options.screenshot_every > 0
+            && (index + 1).is_multiple_of(options.screenshot_every)
+            && let Some(path) = &options.screenshot
+        {
+            let numbered = numbered_path(path, index + 1);
+            write_ppm(&numbered, machine.frame_buffer())
+                .map_err(|error| format!("{numbered}: {error}"))?;
+        }
+        if !watch.end_field(&machine, options.loop_frames) && options.stop {
+            early = true;
+            break;
+        }
     }
     let real = started.elapsed().as_secs_f64();
     let emulated = (machine.clock() - clock) as f64 / f64::from(machine.clock_hz());
@@ -146,11 +556,40 @@ fn run(options: &Options) -> Result<(), String> {
     }
     summary(&machine);
     println!(
-        "ran {fields} fields, {emulated:.3} s emulated in {real:.3} s: {:.2} times real time, {:.0} fields per second",
+        "ran {fields} fields{}, {emulated:.3} s emulated in {real:.3} s: {:.2} times real time, {:.0} fields per second",
+        if early { " and stopped" } else { "" },
         emulated / real.max(1e-9),
         fields as f64 / real.max(1e-9),
     );
+    report(options, &machine, &watch, &notes);
     Ok(())
+}
+
+/// `out.ppm` and 50 give `out-000050.ppm`.
+fn numbered_path(path: &str, field: u64) -> String {
+    let (stem, extension) = match path.rfind('.') {
+        Some(dot) if !path[dot..].contains(['/', '\\']) => path.split_at(dot),
+        _ => (path, ""),
+    };
+    format!("{stem}-{field:06}{extension}")
+}
+
+/// Reads the owner's own notes on background colours: lines of a
+/// three-digit hexadecimal colour and a text.
+fn colour_notes(path: &str) -> Result<BTreeMap<u16, String>, String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let mut notes = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (colour, note) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let colour = u16::from_str_radix(colour.trim_start_matches('$'), 16)
+            .map_err(|_| format!("{path}: {colour} is not a hexadecimal colour"))?;
+        notes.insert(colour & 0x0FFF, note.trim().to_string());
+    }
+    Ok(notes)
 }
 
 /// Writes the frame buffer as a binary PPM (P6): the alpha byte is left
@@ -163,6 +602,42 @@ fn write_ppm(path: &str, frame: &[u8]) -> io::Result<()> {
         out.write_all(&pixel[..3])?;
     }
     out.flush()
+}
+
+// ----- The state of the machine -----
+
+/// One line for `--frame-log`.
+fn frame_line(machine: &Machine) {
+    let (line, h) = machine.beam();
+    let interrupts = machine.paula().interrupts();
+    let copper = machine.agnus().copper();
+    print!(
+        "field {:>5}  pc {:06X}  beam {line:>3},{h:<3}  dmacon {:04X} intena {:04X} intreq {:04X} \
+         bplcon0 {:04X}  cop1 {:06X} cop2 {:06X}  col0 {:03X} ",
+        machine.frames(),
+        machine.cpu().pc(),
+        machine.agnus().dmaconr(),
+        interrupts.intena(),
+        interrupts.intreq(),
+        machine.denise().bplcon0(),
+        copper.location[0],
+        copper.location[1],
+        machine.denise().colour(0),
+    );
+    for unit in 0..machine.drives() {
+        if let Some(drive) = machine.drive(unit) {
+            print!(
+                " df{unit} {} cyl {:>2}",
+                if drive.motor_on() { "on " } else { "off" },
+                drive.cylinder()
+            );
+        }
+    }
+    println!(
+        "  led {}  ovl {}",
+        if machine.power_led() { "bright" } else { "dim" },
+        on_off(machine.overlay()),
+    );
 }
 
 fn summary(machine: &Machine) {
@@ -199,6 +674,7 @@ fn summary(machine: &Machine) {
         },
     );
     let interrupts = machine.paula().interrupts();
+    let copper = machine.agnus().copper();
     println!(
         "chips  dmacon {:04X}  intena {:04X}  intreq {:04X}  adkcon {:04X}  ipl {}",
         machine.agnus().dmaconr(),
@@ -206,6 +682,14 @@ fn summary(machine: &Machine) {
         interrupts.intreq(),
         machine.paula().adkcon(),
         machine.paula().ipl(),
+    );
+    println!(
+        "       bplcon0 {:04X}  cop1lc {:06X}  cop2lc {:06X}  copper pc {:06X}  color00 {:03X}",
+        machine.denise().bplcon0(),
+        copper.location[0],
+        copper.location[1],
+        copper.pc,
+        machine.denise().colour(0),
     );
     cia("cia-a", machine.cia_a());
     cia("cia-b", machine.cia_b());
@@ -268,4 +752,382 @@ fn cia(name: &str, chip: &Cia) {
 
 fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
+}
+
+// ----- The report -----
+
+/// The name of an exception vector (UM Table 6-2).
+fn vector_name(vector: u8) -> String {
+    match vector {
+        2 => "bus error".to_string(),
+        3 => "address error".to_string(),
+        4 => "illegal instruction".to_string(),
+        5 => "zero divide".to_string(),
+        6 => "CHK instruction".to_string(),
+        7 => "TRAPV instruction".to_string(),
+        8 => "privilege violation".to_string(),
+        9 => "trace".to_string(),
+        10 => "line 1010 emulator".to_string(),
+        11 => "line 1111 emulator".to_string(),
+        15 => "uninitialized interrupt vector".to_string(),
+        24 => "spurious interrupt".to_string(),
+        25..=31 => format!("level {} interrupt autovector", vector - 24),
+        32..=47 => format!("TRAP #{}", vector - 32),
+        _ => "unassigned or user vector".to_string(),
+    }
+}
+
+/// The name of the custom chip register at `offset` (HRM Appendix B), or
+/// an empty string.
+fn custom_name(offset: u16) -> String {
+    const LOW: [&str; 80] = [
+        "BLTDDAT", "DMACONR", "VPOSR", "VHPOSR", "DSKDATR", "JOY0DAT", "JOY1DAT", "CLXDAT",
+        "ADKCONR", "POT0DAT", "POT1DAT", "POTGOR", "SERDATR", "DSKBYTR", "INTENAR", "INTREQR",
+        "DSKPTH", "DSKPTL", "DSKLEN", "DSKDAT", "REFPTR", "VPOSW", "VHPOSW", "COPCON", "SERDAT",
+        "SERPER", "POTGO", "JOYTEST", "STREQU", "STRVBL", "STRHOR", "STRLONG", "BLTCON0",
+        "BLTCON1", "BLTAFWM", "BLTALWM", "BLTCPTH", "BLTCPTL", "BLTBPTH", "BLTBPTL", "BLTAPTH",
+        "BLTAPTL", "BLTDPTH", "BLTDPTL", "BLTSIZE", "BLTCON0L", "BLTSIZV", "BLTSIZH", "BLTCMOD",
+        "BLTBMOD", "BLTAMOD", "BLTDMOD", "", "", "", "", "BLTCDAT", "BLTBDAT", "BLTADAT", "",
+        "SPRHDAT", "", "DENISEID", "DSKSYNC", "COP1LCH", "COP1LCL", "COP2LCH", "COP2LCL",
+        "COPJMP1", "COPJMP2", "COPINS", "DIWSTRT", "DIWSTOP", "DDFSTRT", "DDFSTOP", "DMACON",
+        "CLXCON", "INTENA", "INTREQ", "ADKCON",
+    ];
+    let offset = offset & 0x1FE;
+    let index = usize::from(offset / 2);
+    let pointer = |n: u16| if n.is_multiple_of(2) { "H" } else { "L" };
+    match offset {
+        0x000..=0x09E => LOW[index].to_string(),
+        0x0A0..=0x0DE => {
+            let part = ["LCH", "LCL", "LEN", "PER", "VOL", "DAT", "", ""][index & 7];
+            if part.is_empty() {
+                String::new()
+            } else {
+                format!("AUD{}{part}", (offset - 0x0A0) / 0x10)
+            }
+        }
+        0x0E0..=0x0F6 => format!("BPL{}PT{}", (offset - 0x0E0) / 4 + 1, pointer(offset / 2)),
+        0x100..=0x106 => format!("BPLCON{}", (offset - 0x100) / 2),
+        0x108 => "BPL1MOD".to_string(),
+        0x10A => "BPL2MOD".to_string(),
+        0x110..=0x11A => format!("BPL{}DAT", (offset - 0x110) / 2 + 1),
+        0x120..=0x13E => format!("SPR{}PT{}", (offset - 0x120) / 4, pointer(offset / 2)),
+        0x140..=0x17E => format!(
+            "SPR{}{}",
+            (offset - 0x140) / 8,
+            ["POS", "CTL", "DATA", "DATB"][index & 3]
+        ),
+        0x180..=0x1BE => format!("COLOR{:02}", (offset - 0x180) / 2),
+        0x1C0..=0x1CE => [
+            "HTOTAL", "HSSTOP", "HBSTRT", "HBSTOP", "VTOTAL", "VSSTOP", "VBSTRT", "VBSTOP",
+        ][index & 7]
+            .to_string(),
+        0x1DC => "BEAMCON0".to_string(),
+        0x1DE => "HSSTRT".to_string(),
+        0x1E0 => "VSSTRT".to_string(),
+        0x1E2 => "HCENTER".to_string(),
+        0x1E4 => "DIWHIGH".to_string(),
+        _ => String::new(),
+    }
+}
+
+/// The name of a hardware register at `address`: a custom chip register,
+/// or a register of an 8520 (HRM Appendix F), or an empty string.
+fn io_name(address: u32) -> String {
+    const CIA: [&str; 16] = [
+        "PRA", "PRB", "DDRA", "DDRB", "TALO", "TAHI", "TBLO", "TBHI", "TODLO", "TODMID", "TODHI",
+        "", "SDR", "ICR", "CRA", "CRB",
+    ];
+    match address >> 16 & 0xFF {
+        0xDF => custom_name((address & 0x1FE) as u16),
+        0xA0..=0xBF => {
+            let register = CIA[(address >> 8 & 0xF) as usize];
+            match address & 0x3000 {
+                0x2000 => format!("CIA-A {register}"),
+                0x1000 => format!("CIA-B {register}"),
+                0x0000 => format!("CIA-A and CIA-B {register}"),
+                _ => "no 8520 selected".to_string(),
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn seconds(machine: &Machine, clock: u64) -> f64 {
+    clock as f64 / f64::from(machine.clock_hz())
+}
+
+fn report(options: &Options, machine: &Machine, watch: &Watch, notes: &BTreeMap<u16, String>) {
+    let log = machine.access_log();
+    println!("notes");
+    let mut any = false;
+
+    // What ended the run, or would have.
+    for finding in &watch.findings {
+        any = true;
+        match finding {
+            Finding::Halted { pc, trail } => {
+                println!(
+                    "  the processor halted at {pc:06X}: a bus or address fault while it was \
+                     processing one (UM 6.3.9)."
+                );
+                println!(
+                    "  Its supervisor stack pointer is now {:08X}. An odd stack pointer does that \
+                     at the first exception.",
+                    machine.cpu().ssp()
+                );
+                addresses("  the instructions before it", trail);
+            }
+            Finding::Outside { pc, trail } => {
+                println!(
+                    "  the processor executed at {pc:06X}, where there is neither ROM nor RAM \
+                     (instructions executed in such places in all: {}).",
+                    watch.outside_count
+                );
+                addresses("  the instructions before it", trail);
+            }
+            Finding::Loop {
+                addresses: list,
+                fields,
+                stopped,
+            } => {
+                if *stopped && list.len() <= 1 {
+                    println!(
+                        "  the processor has been stopped by a STOP instruction for {fields} \
+                         fields and no interrupt has woken it."
+                    );
+                } else {
+                    println!(
+                        "  the processor has executed at the same {} instruction addresses and no \
+                         others for {fields} fields: a loop, or a program that waits.",
+                        list.len()
+                    );
+                }
+                addresses("  its addresses", list);
+            }
+        }
+    }
+
+    // Exceptions.
+    let faults: Vec<(&u8, &ExceptionRecord)> = watch
+        .exceptions
+        .iter()
+        .filter(|(vector, _)| !(25..=31).contains(*vector))
+        .collect();
+    let interrupts: u64 = watch
+        .exceptions
+        .iter()
+        .filter(|(vector, _)| (25..=31).contains(*vector))
+        .map(|(_, record)| record.count)
+        .sum();
+    if options.exceptions {
+        any = true;
+        if watch.exceptions.is_empty() {
+            println!("  exceptions: none");
+        } else {
+            println!(
+                "  exceptions: vector, name, how often, first one (instruction address, field)"
+            );
+        }
+        for (vector, record) in &watch.exceptions {
+            println!(
+                "    {vector:>3}  {:<32} x{:<8} {:06X}  field {}",
+                vector_name(*vector),
+                record.count,
+                record.first_pc,
+                record.first_field
+            );
+        }
+    } else if !faults.is_empty() {
+        any = true;
+        let list: Vec<String> = faults
+            .iter()
+            .map(|(vector, record)| {
+                format!("{} ({}) x{}", vector, vector_name(**vector), record.count)
+            })
+            .collect();
+        println!(
+            "  exceptions besides {interrupts} interrupts: {}  (--exceptions lists them)",
+            list.join(", ")
+        );
+    }
+
+    // Unusual accesses.
+    if let Some(log) = log {
+        let records = log.records();
+        if options.accesses {
+            any = true;
+            access_list(machine, log);
+        } else if let Some(first) = records.first() {
+            any = true;
+            println!(
+                "  unusual accesses to {} places; the first: {} at {:06X} from the instruction at \
+                 {:06X}  (--accesses lists them)",
+                records.len(),
+                first.kind.label(),
+                first.first_address,
+                first.first_pc
+            );
+        }
+        if options.colours {
+            any = true;
+            colour_list(machine, log, notes);
+        }
+    }
+
+    // Where the processor is.
+    if options.whereabouts || !watch.findings.is_empty() {
+        any = true;
+        whereabouts(machine);
+    }
+    if !any {
+        println!(
+            "  nothing unusual: no exception besides {interrupts} interrupts, no unusual access"
+        );
+    }
+}
+
+/// Prints a list of addresses, eight to a line.
+fn addresses(title: &str, list: &[u32]) {
+    if list.is_empty() {
+        return;
+    }
+    println!("{title}:");
+    for row in list.chunks(8) {
+        let row: Vec<String> = row.iter().map(|address| format!("{address:06X}")).collect();
+        println!("    {}", row.join(" "));
+    }
+}
+
+fn access_list(machine: &Machine, log: &AccessLog) {
+    let records = log.records();
+    if records.is_empty() {
+        println!("  unusual accesses: none");
+        return;
+    }
+    println!(
+        "  unusual accesses, in the order of their first occurrence: address or range, kind, \
+         how often, first one (instruction address, time)"
+    );
+    for record in &records {
+        let place = if record.kind.is_register() {
+            format!(
+                "{:06X} {:<9}",
+                record.first_address,
+                custom_name((record.first_address & 0x1FE) as u16)
+            )
+        } else if record.lowest == record.highest {
+            format!("{:06X}          ", record.lowest)
+        } else {
+            format!("{:06X}-{:06X}   ", record.lowest, record.highest)
+        };
+        println!(
+            "    {place} {:<28} x{:<8} {:06X}  {:.3} s",
+            record.kind.label(),
+            record.count,
+            record.first_pc,
+            seconds(machine, record.first_clock)
+        );
+    }
+    for kind in AccessKind::ALL {
+        let count = log.count(kind);
+        if count > 0 {
+            println!("    {count} in all: {}", kind.label());
+        }
+    }
+}
+
+fn colour_list(machine: &Machine, log: &AccessLog, notes: &BTreeMap<u16, String>) {
+    let writes = log.background_writes();
+    if writes.is_empty() {
+        println!("  COLOR00: the processor never wrote it");
+        return;
+    }
+    println!(
+        "  COLOR00 as the processor wrote it, each change: time, colour (red green blue), \
+         instruction address"
+    );
+    for write in writes {
+        let colour = write.colour;
+        println!(
+            "    {:>8.3} s  {colour:03X} ({:>2} {:>2} {:>2})  {:06X}  {}",
+            seconds(machine, write.clock),
+            colour >> 8,
+            colour >> 4 & 0xF,
+            colour & 0xF,
+            write.pc,
+            notes.get(&colour).map_or("", String::as_str)
+        );
+    }
+    if log.background_writes_dropped() > 0 {
+        println!(
+            "    and {} more changes after these",
+            log.background_writes_dropped()
+        );
+    }
+    if notes.is_empty() {
+        println!(
+            "    (what a colour means is not in the manuals this project works from; \
+             --colour-notes <file> adds notes of your own)"
+        );
+    }
+}
+
+/// Runs one more field on a copy of the machine and says where the
+/// processor is in it and what it does with the hardware.
+fn whereabouts(end: &Machine) {
+    let mut machine = end.clone();
+    machine.watch_io(true);
+    let mut watch = Watch::new(&machine);
+    let before = watch.steps;
+    watch.run_field(&mut machine, false);
+    let field = &watch.field;
+    if watch.steps == before {
+        println!(
+            "  the next field, on a copy: no instruction is executed (processor {:?})",
+            machine.cpu().state()
+        );
+        return;
+    }
+    println!(
+        "  the next field, on a copy: {} instructions at addresses {:06X} to {:06X}{}",
+        watch.steps - before,
+        field.lowest,
+        field.highest,
+        if field.many {
+            format!(", more than {LOOP_ADDRESSES} different ones")
+        } else {
+            format!(", {} different ones", field.count)
+        }
+    );
+    if field.many {
+        return;
+    }
+    addresses("  its addresses", &field.sorted());
+    let Some(log) = machine.access_log() else {
+        return;
+    };
+    // Per register and direction: how often, and the values.
+    let mut uses: BTreeMap<(u32, bool), (u64, Vec<u16>)> = BTreeMap::new();
+    for access in log.io_accesses() {
+        let entry = uses.entry((access.address, access.write)).or_default();
+        entry.0 += 1;
+        if !entry.1.contains(&access.value) && entry.1.len() < 6 {
+            entry.1.push(access.value);
+        }
+    }
+    if uses.is_empty() {
+        println!("  it touched no hardware register");
+        return;
+    }
+    println!("  the hardware registers it used: address, name, direction, how often, values");
+    for ((address, write), (count, values)) in &uses {
+        let values: Vec<String> = values.iter().map(|value| format!("{value:04X}")).collect();
+        println!(
+            "    {address:06X} {:<12} {} x{count:<6} {}{}",
+            io_name(*address),
+            if *write { "write" } else { "read " },
+            values.join(" "),
+            if values.len() == 6 { " ..." } else { "" }
+        );
+    }
 }

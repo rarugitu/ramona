@@ -55,12 +55,27 @@ use crate::chip_memory::ChipMemory;
 
 /// What an address with nothing behind it reads.
 ///
-/// UNDOCUMENTED: the manual does not say what the processor reads from an
-/// address that no device answers, nor that such an access ends at all. Here
-/// it ends like any other, a read gives this value and a write is lost.
-/// There is never a bus error. This covers the reserved areas of Appendix D,
-/// Chip and slow memory that is not fitted, and the half of the data bus
-/// that no 8520 drives.
+/// That such an access ends like any other, without a bus error, is what
+/// the manual says of the expansion bus: "If a Zorro II slave does nothing,
+/// this /DTACK will be driven by the bus controller with no wait states,
+/// making the bus essentially a 4-cycle synchronous bus" (HRM Appendix K,
+/// "Data Transfer Acknowledge"). The A500 has that bus on its side
+/// connector, and here the same holds for every address without a device:
+/// the reserved areas of Appendix D, Chip and slow memory that is not
+/// fitted, and the half of the data bus that no 8520 drives. A write is
+/// lost.
+///
+/// UNDOCUMENTED: what such a read gives. The manual does not say what is on
+/// a data bus that nobody drives. Here it is this value. It matters at
+/// `$E80000`, where software looks for an expansion board that waits to be
+/// configured (Appendix K, "Register Bit Assignments"): register 00 is read
+/// as it is, and its bits 7 and 6 are `11` for a Zorro II board, `10` for a
+/// Zorro III board, and `00` or `01` "Reserved"; the other read registers
+/// are "physically complemented", and the reserved ones among them "must be
+/// 0", which a bus that reads 0 does not give after the inversion. So by
+/// the tables of the manual this value is no board, while all ones would be
+/// the type code of a Zorro II board. How the system software itself decides
+/// that the space is empty is not in the manual.
 pub const UNMAPPED_READ: u16 = 0x0000;
 
 /// How much of the bottom of the address space the overlay covers.

@@ -159,7 +159,13 @@
 //! devices on the serial and parallel ports, the light pen, a second fire
 //! button, proportional controllers (the pot inputs carry only the mouse
 //! buttons), the audio filters, and bus errors.
+//!
+//! A program that reaches for one of these gets what an empty machine
+//! gives: 0 from an address without a device, lines that nothing pulls.
+//! [`Machine::record_accesses`] keeps a record of such accesses ([`access`])
+//! for finding out whether a program that goes wrong went there first.
 
+pub mod access;
 mod audio;
 mod board;
 mod config;
@@ -177,6 +183,7 @@ use crate::floppy::{Disk, DiskController, Drive};
 use crate::keyboard::{Keyboard, RawKey};
 use crate::paula::{Paula, PotInput, PotPin};
 
+use access::AccessLog;
 use board::Board;
 use memory::Area;
 
@@ -335,6 +342,9 @@ impl Machine {
             self.board.reset_chips();
             self.cpu.reset(&mut self.board);
         } else {
+            if let Some(log) = &mut self.board.access_log {
+                log.pc = self.cpu.pc();
+            }
             self.cpu.step(&mut self.board);
             self.instructions += 1;
         }
@@ -798,5 +808,41 @@ impl Machine {
         if let Some(log) = &mut self.board.log {
             log.clear();
         }
+    }
+
+    /// Switches the record of accesses that deserve a second look on or
+    /// off: reads and writes where the machine has nothing, writes to the
+    /// ROM, accesses to custom chip registers in the direction they do not
+    /// have, and the values the processor writes to COLOR00. See
+    /// [`access`]. Switching it on or off empties the record, and
+    /// [`power_on`](Self::power_on) switches it off. It holds addresses
+    /// and counts and no contents of memory, and its size is bounded. A
+    /// machine that records does not compare equal to one that does not.
+    pub fn record_accesses(&mut self, on: bool) {
+        self.board.access_log = on.then(|| Box::new(AccessLog::new()));
+    }
+
+    /// Switches the watch of register accesses on or off: while it is on,
+    /// every access of the processor to a custom chip register or to an
+    /// 8520 is kept, with its value, up to
+    /// [`IO_ACCESSES_KEPT`](access::IO_ACCESSES_KEPT) of them
+    /// ([`AccessLog::io_accesses`]). It is meant for a look at what a
+    /// short stretch of a program does with the hardware. Switching it on
+    /// starts an empty list, and switches the record of accesses on if it
+    /// is off.
+    pub fn watch_io(&mut self, on: bool) {
+        if on && self.board.access_log.is_none() {
+            self.record_accesses(true);
+        }
+        if let Some(log) = &mut self.board.access_log {
+            log.io = on.then(Vec::new);
+        }
+    }
+
+    /// The record of accesses, if it is switched on with
+    /// [`record_accesses`](Self::record_accesses).
+    #[must_use]
+    pub fn access_log(&self) -> Option<&AccessLog> {
+        self.board.access_log.as_deref()
     }
 }

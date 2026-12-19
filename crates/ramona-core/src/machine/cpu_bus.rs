@@ -5,6 +5,7 @@
 
 use crate::bus::{Bus, BusError, FunctionCode, InterruptAck};
 
+use super::access::AccessKind;
 use super::board::{Board, ChipAccess};
 use super::memory::{Area, UNMAPPED_READ};
 
@@ -131,6 +132,9 @@ impl Board {
             Area::Rom(offset) => {
                 self.plain_cycle();
                 // A write to the ROM is lost.
+                if write && self.access_log.is_some() {
+                    self.note_access(AccessKind::RomWrite, address);
+                }
                 if byte {
                     u16::from(self.mem.rom[offset])
                 } else {
@@ -142,10 +146,22 @@ impl Board {
             }
             Area::Cia => {
                 self.e_synchronised_cycle();
-                self.cia_cycle(address, write, byte, data)
+                let value = self.cia_cycle(address, write, byte, data);
+                if self.access_log.is_some() {
+                    self.note_cia_access(address, write, byte, if write { data } else { value });
+                }
+                value
             }
             Area::Unmapped => {
                 self.plain_cycle();
+                if self.access_log.is_some() {
+                    let kind = if write {
+                        AccessKind::UnmappedWrite
+                    } else {
+                        AccessKind::UnmappedRead
+                    };
+                    self.note_access(kind, address);
+                }
                 if byte {
                     UNMAPPED_READ & 0x00FF
                 } else {

@@ -167,6 +167,11 @@ pub struct Cpu {
     last_interrupt_level: u8,
     /// Clock periods used so far in the current step.
     clocks: u32,
+    /// Exception sequences begun since the processor was created, and the
+    /// vector number of the last one. For debuggers; the processor does
+    /// not use them.
+    exceptions: u32,
+    last_vector: u8,
 }
 
 impl Default for Cpu {
@@ -191,6 +196,8 @@ impl Cpu {
             state: State::Halted,
             last_interrupt_level: 0,
             clocks: 0,
+            exceptions: 0,
+            last_vector: 0,
         }
     }
 
@@ -306,6 +313,25 @@ impl Cpu {
     #[must_use]
     pub const fn state(&self) -> State {
         self.state
+    }
+
+    /// How many exception sequences have got as far as reading their
+    /// vector since the processor was created (it wraps after 2^32), the
+    /// reset sequence not counted. With
+    /// [`last_exception_vector`](Self::last_exception_vector) a debugger
+    /// can tell after every step whether the step took an exception, and
+    /// which.
+    #[must_use]
+    pub const fn exception_count(&self) -> u32 {
+        self.exceptions
+    }
+
+    /// The vector number of the last exception counted by
+    /// [`exception_count`](Self::exception_count): 2 to 255 (UM Table
+    /// 6-2).
+    #[must_use]
+    pub const fn last_exception_vector(&self) -> u8 {
+        self.last_vector
     }
 
     /// The two prefetched words: between steps, the words at `pc` and

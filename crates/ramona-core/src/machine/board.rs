@@ -13,6 +13,7 @@ use crate::floppy::{DiskController, DiskDma, DriveKind};
 use crate::keyboard::{Keyboard, ResetStyle};
 use crate::paula::{AudioDmaRequest, AudioPointers, IrqSource, Paula};
 
+use super::access::{AccessKind, AccessLog, IoAccess, RegisterUse, register_use};
 use super::audio::AudioOut;
 use super::config::{MachineConfig, Model};
 use super::memory::{Area, ChipRam, Memory, UNMAPPED_READ};
@@ -268,6 +269,8 @@ pub struct Board {
     fresh: bool,
     /// The record of chip bus uses, if one is kept.
     pub log: Option<Vec<ChipBusEvent>>,
+    /// The record of accesses that deserve a second look, if one is kept.
+    pub access_log: Option<Box<AccessLog>>,
 }
 
 impl Board {
@@ -334,6 +337,7 @@ impl Board {
             reset_line: false,
             fresh: true,
             log: None,
+            access_log: None,
         };
         board.wire_everything();
         board
@@ -675,11 +679,17 @@ impl Board {
                     } else {
                         access.data
                     };
+                    if self.access_log.is_some() {
+                        self.note_register_access(access.address, true, word);
+                    }
                     self.custom_write(offset, word);
                 } else {
                     // The register is read, with whatever a read of it
                     // does, and the processor takes the half it addresses.
                     let word = self.custom_read(offset);
+                    if self.access_log.is_some() {
+                        self.note_register_access(access.address, false, word);
+                    }
                     access.data = if !access.byte {
                         word
                     } else if access.address & 1 == 0 {
@@ -690,6 +700,68 @@ impl Board {
                 }
             }
             Area::Rom(_) | Area::Cia | Area::Unmapped => {}
+        }
+    }
+
+    /// Adds an access of the processor to a custom chip register to the
+    /// record of accesses, if it is one for the record.
+    #[cold]
+    fn note_register_access(&mut self, address: u32, write: bool, value: u16) {
+        let chips = self.config.model.chip_set();
+        let clock = self.clock;
+        let Some(log) = &mut self.access_log else {
+            return;
+        };
+        let offset = (address & 0x01FE) as u16;
+        let kind = match (register_use(offset, chips), write) {
+            (RegisterUse::Read, true) => Some(AccessKind::ReadOnlyRegisterWrite),
+            (RegisterUse::Write, false) => Some(AccessKind::WriteOnlyRegisterRead),
+            (RegisterUse::Unused, true) => Some(AccessKind::UnusedRegisterWrite),
+            (RegisterUse::Unused, false) => Some(AccessKind::UnusedRegisterRead),
+            // A strobe "responds to either a read or a write" (HRM
+            // chapter 1).
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            log.note(kind, address, clock);
+        }
+        if write && offset == crate::denise::registers::COLOR00 {
+            log.note_background(value, clock);
+        }
+        log.note_io(IoAccess {
+            address,
+            write,
+            byte: false,
+            value,
+            pc: 0,
+            clock,
+        });
+    }
+
+    /// Adds an access of the processor to an 8520 to the watch of register
+    /// accesses.
+    #[cold]
+    pub fn note_cia_access(&mut self, address: u32, write: bool, byte: bool, value: u16) {
+        let clock = self.clock;
+        if let Some(log) = &mut self.access_log {
+            log.note_io(IoAccess {
+                address,
+                write,
+                byte,
+                value,
+                pc: 0,
+                clock,
+            });
+        }
+    }
+
+    /// Adds an access of the processor outside the chip bus to the record
+    /// of accesses.
+    #[cold]
+    pub fn note_access(&mut self, kind: AccessKind, address: u32) {
+        let clock = self.clock;
+        if let Some(log) = &mut self.access_log {
+            log.note(kind, address, clock);
         }
     }
 

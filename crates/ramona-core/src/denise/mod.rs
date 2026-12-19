@@ -520,6 +520,21 @@ impl Denise {
         self.collisions.data()
     }
 
+    /// BPLCON0 as it was last written (a write that is still on its way
+    /// through the chip counts when it has taken effect). For debuggers
+    /// and tests.
+    #[must_use]
+    pub fn bplcon0(&self) -> u16 {
+        self.bplcon0
+    }
+
+    /// The twelve bits of colour register `index` (0 is COLOR00), or 0 for
+    /// an index above 31. For debuggers and tests.
+    #[must_use]
+    pub fn colour(&self, index: usize) -> u16 {
+        self.colours.get(index).copied().unwrap_or(0)
+    }
+
     /// Bit n set: sprite n is armed, that is, SPRxDATA was written after the
     /// last write to SPRxCTL. For debuggers and tests.
     #[must_use]

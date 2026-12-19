@@ -69,6 +69,8 @@ impl Cpu {
     /// 6.2.1).
     fn enter_vector<B: Bus + ?Sized>(&mut self, bus: &mut B, vector: u8) -> Step {
         let vector_address = u32::from(vector) * 4;
+        self.exceptions = self.exceptions.wrapping_add(1);
+        self.last_vector = vector;
         self.pc = vector_address;
         let handler = self.read_32(bus, vector_address, FunctionCode::SupervisorData)?;
         self.jump(bus, handler)
