@@ -55,7 +55,7 @@
 //! The Commodore manuals do not say how the two checksums are computed:
 //! appendix C names them and gives their size, and the Trackdisk chapter
 //! lists the errors for a wrong one. The algorithm of [`checksum`] is taken
-//! from a book instead: "Amiga Disk Drives Inside and Out" (Abacus, 1989),
+//! from a book instead: "Amiga Disk Drives Inside and Out" (Abacus, 1988),
 //! sections 9.3.1 and 9.3.3.
 
 use std::fmt;
@@ -285,7 +285,7 @@ pub fn merge_odd_even(odd: u16, even: u16) -> u32 {
 /// The result has bits only in the even positions, and is itself stored on
 /// the track as a longword split into odd and even bits.
 ///
-// Source: "Amiga Disk Drives Inside and Out" (Abacus, 1989). Section 9.3.1:
+// Source: "Amiga Disk Drives Inside and Out" (Abacus, 1988). Section 9.3.1:
 // "Both sums are formed by the coded data and is also stored in MFM format".
 // Section 9.3.3: "The checksum for a block header is calculated only for the
 // information part and the 16 unused bytes. The sync mark isn't included.

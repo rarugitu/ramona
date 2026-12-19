@@ -15,7 +15,7 @@
 //   odd bits followed by all its even bits.
 // - "Amiga Hardware Reference Manual" (third edition), chapter 8: the MFM
 //   rule. A 1 is written as 01; a 0 as 10 after a 0 and as 00 after a 1.
-// - "Amiga Disk Drives Inside and Out" (Abacus, 1989), section 9.3.3: a
+// - "Amiga Disk Drives Inside and Out" (Abacus, 1988), section 9.3.3: a
 //   checksum is the exclusive-or of the encoded longwords of its area, with
 //   the clock bits masked out ($55555555).
 

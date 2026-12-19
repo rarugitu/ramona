@@ -18,7 +18,7 @@
 //!   Devices", 3rd edition.
 //! - **Intern**: "Amiga Intern" (Abacus, 1992), hardware chapters, prose
 //!   only.
-//! - **Drives**: "Amiga Disk Drives Inside and Out" (Abacus, 1989), prose
+//! - **Drives**: "Amiga Disk Drives Inside and Out" (Abacus, 1988), prose
 //!   only.
 //!
 //! # The behaviours, and the test of each

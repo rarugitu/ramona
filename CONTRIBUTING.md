@@ -44,7 +44,7 @@ A **GPL project**, in this policy, is an emulator or a hardware re-implementatio
 3. **All emulation code is our own.** Processors, custom chips, CIAs, floppy drive and controller, keyboard, board logic and disk encoding are written here. Third-party code is accepted only for generic purposes (see [Dependencies](#dependencies)).
 4. **Do not consult GPL projects: not their code, and not their documentation.** Do not read, search, fetch or quote the source code of a GPL-licensed emulator or hardware re-implementation. Do not use its documentation, wiki, website, issue tracker or release notes as a source for anything that goes into this repository: code, tests, data tables or documents. Comments inside source are part of the source. Material from such a project that turns up in a web search or a pasted snippet is covered as well.
 5. **Use only the allowed sources of knowledge.** No emulator's source code is among them, whatever its licence.
-   - Manufacturer documentation: hardware reference manuals, processor manuals, data sheets.
+   - Published manufacturer documentation: hardware reference manuals, processor manuals, data sheets. Commodore's internal documents, such as chip specifications that were never published, are not used, wherever they are found (decision D65).
    - Schematics.
    - Documentation published by rights holders, for example Cloanto's knowledge base and its list of Kickstart versions.
    - Hardware research published in prose outside GPL projects: articles, books, wiki pages and forum posts that describe how the hardware behaves.

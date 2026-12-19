@@ -3,7 +3,7 @@
 //!
 //! # Sources
 //!
-//! *Amiga Disk Drives Inside and Out* (Abacus, 1989), called "the book"
+//! *Amiga Disk Drives Inside and Out* (Abacus, 1988), called "the book"
 //! below, where it describes the layout in words and tables: section 6.2.1
 //! "The boot block", 6.2.3 "The root block", 6.2.8 "The calculation of the
 //! checksum", 6.3 "Connections between the blocks" and 6.5 "The bitmap".

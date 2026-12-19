@@ -31,7 +31,7 @@
 //! - **RKM Devices**: *Amiga ROM Kernel Reference Manual: Devices* (third
 //!   edition, Addison-Wesley 1991), chapter "Trackdisk Device" and appendix
 //!   C.
-//! - **Abacus**: "Amiga Disk Drives Inside and Out" (Abacus, 1989), cited by
+//! - **Abacus**: "Amiga Disk Drives Inside and Out" (Abacus, 1988), cited by
 //!   section. Only its prose is used, and only where the manuals of
 //!   Commodore are silent.
 //!

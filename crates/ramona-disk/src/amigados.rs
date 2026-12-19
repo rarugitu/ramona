@@ -32,7 +32,7 @@
 //!   characters". The third edition gives the values: `T.SHORT` is 2 and
 //!   `ST.ROOT` is 1, and it defines a BCPL string as a length byte followed
 //!   by the characters.
-//! - *Amiga Disk Drives Inside and Out* (Abacus, 1989), chapter 6.2: the
+//! - *Amiga Disk Drives Inside and Out* (Abacus, 1988), chapter 6.2: the
 //!   root block "is located in cylinder 40, upper side sector zero. This is
 //!   block 880".
 

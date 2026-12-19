@@ -10,7 +10,7 @@
 //!
 //! One thing is not from the Commodore manuals, because it is not in them:
 //! the algorithm of the checksums. It is from "Amiga Disk Drives Inside and
-//! Out" (Abacus, 1989), section 9.3.3, and the tests compute it on the
+//! Out" (Abacus, 1988), section 9.3.3, and the tests compute it on the
 //! encoded cells of the track, as the book defines it.
 //!
 //! All sector data is made up by a pseudo-random generator.

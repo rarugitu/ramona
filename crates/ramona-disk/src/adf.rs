@@ -15,7 +15,7 @@
 //!   bytes per track. "Think tracks, not cylinders."
 //! - The same manual, appendix C "Floppy Boot Process and Physical Layout":
 //!   a track holds "11 or 22 sectors of data"; 22 is a high-density disk.
-//! - *Amiga Disk Drives Inside and Out* (Abacus, 1989), on the structure of
+//! - *Amiga Disk Drives Inside and Out* (Abacus, 1988), on the structure of
 //!   a disk: 80 cylinders x 2 tracks x 11 sectors x 512 bytes are 901,120
 //!   bytes; a block is a sector, and the blocks of a disk are "numbered
 //!   sequentially from 0 to 1,759", first the 11 of one side, then the 11 of

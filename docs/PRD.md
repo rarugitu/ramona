@@ -455,7 +455,7 @@ The owner's instructions, given on 2026-12-18: *this code should be a fresh star
 2. **No GPL code.** No code under the GPL, LGPL or AGPL, in any version, enters the repository in any form: not copied, adapted, translated, vendored or linked, and not as a test program or test data.
 3. **All emulation is our own.** Processors, custom chips, CIAs, floppy drive and controller, keyboard, board logic and disk encoding are written here. Third-party code serves only generic purposes such as compression, hashing, WebAssembly bindings, interface and testing tools.
 4. **No consulting of GPL projects.** GPL-licensed emulators and hardware re-implementations are not a source for anything in this repository: neither their source code nor their documentation, wikis, websites, issue trackers or release notes. A licence that is copyleft, mixed or unclear counts as GPL.
-5. **Where knowledge comes from.** Only from manufacturer documentation (hardware reference manuals, processor manuals, data sheets), schematics, documentation published by rights holders such as Cloanto, hardware research published in prose outside GPL projects, measurements on real machines, and the results of test programs. No emulator's source code is among these sources, whatever its licence.
+5. **Where knowledge comes from.** Only from manufacturer documentation (hardware reference manuals, processor manuals, data sheets), schematics, documentation published by rights holders such as Cloanto, hardware research published in prose outside GPL projects, measurements on real machines, and the results of test programs. No emulator's source code is among these sources, whatever its licence. Neither are Commodore's internal documents (decision D65).
 6. **Comparison.** Results are compared with the sources in point 5, with our own tests and with how the games are remembered. The owner has no real Amiga (decision D50), so measurements on real machines count when others provide them. GPL emulators are never run for comparison, neither by people nor by AI, not even as black boxes outside the repository. No data produced with one is used (decision D36).
 7. **For AI and all.** The rule binds AI assistants and agents exactly as it binds people. An assistant is never pointed at a GPL project or asked to reproduce one. It does not fetch or search such projects and does not ask for network access to them. The person who submits a change answers for it.
 8. **Recorded origin.** Hardware behaviour that is not obvious is implemented with a note of where the knowledge came from.
@@ -644,7 +644,7 @@ Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D2
 
 ## 15. Decision log
 
-The owner made decisions D1 to D57 on 2026-12-18, and D58 to D63 on 2026-12-19.
+The owner made decisions D1 to D57 on 2026-12-18, and D58 to D65 on 2026-12-19.
 
 | # | Topic | Decision |
 |---|---|---|
@@ -711,6 +711,8 @@ The owner made decisions D1 to D57 on 2026-12-18, and D58 to D63 on 2026-12-19.
 | D61 | AROS in the help | The ROM guide in the help keeps the link to the AROS project's download page. |
 | D62 | Default joystick keys | The arrow keys and the space bar are the joystick unless the user chooses otherwise. |
 | D63 | Sources of disk facts | Facts about the disk format are cited from manuals and books instead of Wikipedia where those give them. |
+| D64 | Abacus books | The two published books "Amiga Disk Drives Inside and Out" (1988) and "Amiga Intern" (1992) stay as sources for facts. Their program listings are not used. |
+| D65 | Internal documents | Commodore's internal documents, such as unpublished chip specifications, are not used. The Amiga 1200 is built from published sources only. |
 
 ## 16. Glossary
 
