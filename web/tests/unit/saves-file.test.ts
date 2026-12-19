@@ -18,7 +18,7 @@ import {
   writeSavesFile,
   type SavesFile,
 } from '../../src/app/saves-file.ts';
-import { applyChanges, DISK_BYTES, TRACK_BYTES, type TrackChange } from '../../src/emu/disk-changes.ts';
+import { applyChanges, changedSectors, DISK_BYTES, SECTOR_BYTES, TRACK_BYTES, type TrackChange } from '../../src/emu/disk-changes.ts';
 import { crc32, crc32Hex } from '../../src/shared/crc32.ts';
 import { MAX_ENTRIES, readStoredZip, validEntryName, writeStoredZip, ZipFormatError, type ZipEntry } from '../../src/shared/stored-zip.ts';
 import { diskBytes } from '../disks.ts';
@@ -269,7 +269,7 @@ test('changed tracks keep their form in a file of tracks', () => {
   const file = encodeTracks(changes);
   assert.equal(new TextDecoder().decode(file.subarray(0, 8)), 'RAMONATR');
   const view = new DataView(file.buffer);
-  assert.equal(view.getUint32(8, true), 1);
+  assert.equal(view.getUint32(8, true), 2);
   assert.equal(view.getUint32(12, true), 3, 'the later change of track 4 counts');
   const back = decodeTracks(file, 'x.tracks');
   assert.deepEqual(
@@ -282,6 +282,57 @@ test('changed tracks keep their form in a file of tracks', () => {
   );
   assert.deepEqual(Array.from(back[0]!.data), Array.from(madeUpBytes(TRACK_BYTES, 2)));
   assert.deepEqual(decodeTracks(encodeTracks([]), 'x.tracks'), []);
+});
+
+/** The changed sectors `known` of a track, as `changedSectors` gives them. */
+function someSectors(track: number, known: number, seed: number): TrackChange {
+  const data = madeUpBytes(TRACK_BYTES, seed);
+  for (let sector = 0; sector < 11; sector += 1) if ((known & (1 << sector)) === 0) data.fill(0, sector * SECTOR_BYTES, (sector + 1) * SECTOR_BYTES);
+  return { track, form: 'sectors', bits: 0, data, known };
+}
+
+test('of a track with few changed sectors, a file of tracks holds only those (decision D58)', () => {
+  const changes = [someSectors(2, 0b100_0000_0010, 5), bitCells(3, 17, 6), someSectors(9, 0, 7), someSectors(150, 0x7ff, 8)];
+  const file = encodeTracks(changes);
+  assert.equal(file.length, 16 + 4 * 12 + 2 * SECTOR_BYTES + 3 + 0 + TRACK_BYTES);
+  assert.deepEqual(
+    decodeTracks(file, 'x.tracks').map((change) => ({ ...change, data: Array.from(change.data) })),
+    changes.map((change) => ({ ...change, data: Array.from(change.data) })),
+  );
+  const one = encodeTracks([someSectors(2, 0b11, 5)]);
+  const refuse = (change: (view: DataView) => void, what: string): void => {
+    const copy = one.slice();
+    change(new DataView(copy.buffer));
+    assert.throws(() => decodeTracks(copy, 'x.tracks'), (error: unknown) => error instanceof SavesFormatError && error.kind === 'damaged', what);
+  };
+  refuse((view) => view.setUint32(20, 0b111, true), 'more sectors named than there are');
+  refuse((view) => view.setUint32(20, 0b1, true), 'fewer sectors named than there are');
+  refuse((view) => view.setUint32(20, 0b1000_0000_0001, true), 'a twelfth sector');
+  refuse((view) => view.setUint32(8, 1, true), 'changed sectors in version 1 of the layout');
+});
+
+test('a file of tracks of version 1, with every track whole, is still read', () => {
+  // Built here byte by byte, as the version before wrote it.
+  const data = madeUpBytes(TRACK_BYTES, 9);
+  const old = new Uint8Array(16 + 12 + TRACK_BYTES + 12 + 2);
+  const view = new DataView(old.buffer);
+  old.set(new TextEncoder().encode('RAMONATR'));
+  view.setUint32(8, 1, true);
+  view.setUint32(12, 2, true);
+  view.setUint16(16, 4, true);
+  view.setUint8(18, 1);
+  view.setUint32(24, TRACK_BYTES, true);
+  old.set(data, 28);
+  const second = 28 + TRACK_BYTES;
+  view.setUint16(second, 5, true);
+  view.setUint8(second + 2, 2);
+  view.setUint32(second + 4, 10, true);
+  view.setUint32(second + 8, 2, true);
+  old.set([0xab, 0xc0], second + 12);
+  const back = decodeTracks(old, 'x.tracks');
+  assert.deepEqual(back.map((change) => [change.track, change.form, change.bits, change.known]), [[4, 'sectors', 0, undefined], [5, 'bit-cells', 10, undefined]]);
+  assert.deepEqual(Array.from(back[0]!.data), Array.from(data));
+  assert.deepEqual(Array.from(back[1]!.data), [0xab, 0xc0]);
 });
 
 test('a file of tracks is read strictly', () => {
@@ -305,11 +356,13 @@ test('a file of tracks is read strictly', () => {
     return copy;
   };
   refuse(change(0, 0x42), 'other letters at the start');
-  refuse(change(8, 2, 4), 'another version', 'newer');
+  refuse(change(8, 3, 4), 'a later version', 'newer');
+  refuse(change(8, 0, 4), 'no version', 'newer');
   refuse(change(12, 161, 4), 'more records than a disk has tracks');
   refuse(change(12, 3, 4), 'more records than there are');
   refuse(change(16, 160, 2), 'a track no disk has');
-  refuse(change(18, 3), 'an unknown form');
+  refuse(change(18, 4), 'an unknown form');
+  refuse(change(18, 0), 'no form');
   refuse(change(19, 1), 'a byte that must be zero');
   refuse(change(20, 1, 4), 'sectors with a count of bit cells');
   refuse(change(24, TRACK_BYTES - 1, 4), 'sectors of another length');
@@ -412,24 +465,29 @@ test('names inside the archive are plain whatever a title holds', () => {
   for (const entry of readStoredZip(writeSavesFile(odd, WHEN), anyLimit)) assert.equal(validEntryName(entry.name), true, entry.name);
 });
 
-test('a file of saves holds no disk image of a game: only the tracks that changed (DATA-4)', () => {
-  // A game disk as it was imported, and what a machine made of it: two tracks differ.
+test('a file of saves holds no disk image of a game: only the sectors that changed (DATA-4, decision D58)', () => {
+  // A game disk as it was imported, and what a machine made of it: one track is another one, and of one track two sectors.
   const original = diskBytes(21);
   const changed = original.slice();
   changed.set(madeUpBytes(TRACK_BYTES, 50), 10 * TRACK_BYTES);
-  changed.set(madeUpBytes(TRACK_BYTES, 51), 100 * TRACK_BYTES);
-  const tracks: TrackChange[] = [10, 100].map((track) => ({ track, form: 'sectors', bits: 0, data: changed.slice(track * TRACK_BYTES, (track + 1) * TRACK_BYTES) }));
+  changed.set(madeUpBytes(SECTOR_BYTES, 51), 100 * TRACK_BYTES);
+  changed.set(madeUpBytes(SECTOR_BYTES, 52), 100 * TRACK_BYTES + 6 * SECTOR_BYTES);
+  const tracks: TrackChange[] = [10, 100].map((track) =>
+    changedSectors(original, { track, form: 'sectors', bits: 0, data: changed.slice(track * TRACK_BYTES, (track + 1) * TRACK_BYTES) }),
+  );
   const file = writeSavesFile(
     { appVersion: '0.0.0', createdAt: '2026-03-04T05:06:07.000Z', games: [{ title: 'A game', disks: [{ key: 'd1', name: 'A game.adf', kind: 'image', sha256: '5'.repeat(64), foreign: false, tracks }], states: [] }] },
     WHEN,
   );
-  assert.ok(file.length < 3 * TRACK_BYTES + 4096, `the file has ${file.length} bytes`);
+  assert.ok(file.length < TRACK_BYTES + 2 * SECTOR_BYTES + 4096, `the file has ${file.length} bytes`);
   // No track of the original is in the file, except nothing at all: every unchanged track is absent.
   for (let track = 0; track < 160; track += 1) {
     const bytes = original.subarray(track * TRACK_BYTES, (track + 1) * TRACK_BYTES);
     assert.equal(contains(file, bytes), false, `track ${track} of the imported image is in the file`);
-    // Not even a sector of an unchanged track.
-    if (track !== 10 && track !== 100) assert.equal(contains(file, bytes.subarray(0, 512)), false, `a sector of track ${track} is in the file`);
+    // Not even one sector that the game did not change.
+    for (let sector = 0; sector < 11; sector += 1) {
+      assert.equal(contains(file, bytes.subarray(sector * SECTOR_BYTES, (sector + 1) * SECTOR_BYTES)), false, `sector ${sector} of track ${track} is in the file`);
+    }
   }
   // The changed tracks are, and with the image they give the disk again.
   assert.equal(contains(file, changed.subarray(10 * TRACK_BYTES, 11 * TRACK_BYTES)), true);

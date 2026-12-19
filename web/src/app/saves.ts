@@ -31,7 +31,7 @@
 
 import { describeError } from '../core/core.ts';
 import { parseStateInfo, type StateFailure, type StateInfo } from '../core/state-json.ts';
-import { decodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
+import { anyPartial, changedSectors, completeChanges, decodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
 import type { LoadedState, SavedState as WorkerState } from '../emu/protocol.ts';
 import { APP_VERSION } from './build-info.ts';
 import { Observable } from './dom.ts';
@@ -57,6 +57,8 @@ import {
   checksum,
   diskById,
   diskForLoad,
+  type DiskForLoad,
+  diskImage,
   dropInsertions,
   gameById,
   games,
@@ -67,7 +69,6 @@ import {
   replaceLater,
   setGameRemovedHook,
   storedChanges,
-  type DiskForLoad,
 } from './library.ts';
 import type { MachineFacts } from '../core/machine-json.ts';
 import type { GameDisk, StoredGame } from './library-model.ts';
@@ -903,6 +904,26 @@ interface ExportGame {
   states: StateRecord[];
 }
 
+/**
+ * What was written to a disk, for a file of saves: of a disk of a game only
+ * the sectors that differ from the imported image (decision D58). If that
+ * image is gone from the library, nothing tells which sectors those are,
+ * and the tracks stay whole.
+ */
+async function tracksForFile(disk: Pick<GameDisk, 'id' | 'sha256' | 'blank'>): Promise<TrackChange[]> {
+  const tracks = await storedChanges(disk.id);
+  if (disk.blank === true || tracks.length === 0) return tracks;
+  const image = await diskImage(disk.sha256);
+  return image === null ? tracks : tracks.map((change) => changedSectors(image, change));
+}
+
+/** A disk of a file of saves with its tracks whole, if the library has the image they belong to. */
+async function withWholeTracks(disk: SavedDisk): Promise<SavedDisk> {
+  if (disk.sha256 === null || !anyPartial(disk.tracks)) return disk;
+  const image = await diskImage(disk.sha256);
+  return image === null ? disk : { ...disk, tracks: completeChanges(image, disk.tracks) };
+}
+
 async function exportGame(game: ExportGame, from: SaveStore): Promise<SavedGame | null> {
   const disks: SavedDisk[] = [];
   const keys = new Map<string, string>();
@@ -910,7 +931,7 @@ async function exportGame(game: ExportGame, from: SaveStore): Promise<SavedGame 
     const key = `d${disks.length + 1}`;
     keys.set(disk.id, key);
     const blank = disk.blank === true;
-    disks.push({ key, name: disk.name, kind: blank ? 'save-disk' : 'image', sha256: blank ? null : disk.sha256, foreign: false, tracks: await storedChanges(disk.id) });
+    disks.push({ key, name: disk.name, kind: blank ? 'save-disk' : 'image', sha256: blank ? null : disk.sha256, foreign: false, tracks: await tracksForFile(disk) });
   }
   const states: SavedState[] = [];
   for (const record of game.states) {
@@ -1072,7 +1093,8 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
     const allGames = games.get();
     const inDrives = new Set(driveSlots.get().flatMap((slot) => (slot.disk === null ? [] : [slot.disk.diskId])));
 
-    for (const incoming of parsed.games) {
+    for (const found of parsed.games) {
+      const incoming: SavedGame = { ...found, disks: await Promise.all(found.disks.map(withWholeTracks)) };
       // What the core makes of each state: one it calls damaged is left out, and said so.
       const usable: { state: SavedState; sha256: string; info: StateInfo | null }[] = [];
       for (const state of incoming.states) {
@@ -1257,7 +1279,19 @@ async function settleNow(): Promise<void> {
   waiting = waiting.filter((entry) => !empty.includes(entry) && !gone.includes(entry));
 
   const blank = await blankImage();
-  const steps = settleWaiting(waiting, all, (stateId) => records.find((record) => record.id === stateId)?.disks ?? [], blank.disk.sha256, texts.saves.importedMark);
+  const found = settleWaiting(waiting, all, (stateId) => records.find((record) => record.id === stateId)?.disks ?? [], blank.disk.sha256, texts.saves.importedMark);
+  // Tracks that came with only some of their sectors get the others from the image, which is here now.
+  const whole: LoadedTracks[] = [];
+  const without = new Set<string>();
+  for (const { waiting: entry, step } of found) {
+    if (step === 'attach-state' || entry.diskId === null || entry.sha256 === null) continue;
+    const tracks = await storedChanges(entry.diskId);
+    if (!anyPartial(tracks)) continue;
+    const image = await diskImage(entry.sha256);
+    if (image === null) without.add(entry.id);
+    else whole.push({ diskId: entry.diskId, sha256: entry.sha256, name: entry.name, tracks: completeChanges(image, tracks) });
+  }
+  const steps = found.filter((step) => !without.has(step.waiting.id));
   const adopted = records.flatMap((record) => {
     if (owners.has(record.owner) || record.owner.startsWith(WAITING_OWNER)) return [];
     const game = adoptOwner(all, record.disks);
@@ -1292,9 +1326,10 @@ async function settleNow(): Promise<void> {
   }
 
   const done = [...steps.map((step) => step.waiting.id), ...empty.map((entry) => entry.id), ...gone.map((entry) => entry.id)];
-  const change = { games: [...changedGames.values()], blank: needsBlank ? blank : null, states: [...changedStates.values()], done };
+  const change = { games: [...changedGames.values()], blank: needsBlank ? blank : null, changes: whole, states: [...changedStates.values()], done };
   if (change.games.length > 0) await changeLibrary(() => from.settleWaiting(change));
   else await from.settleWaiting(change);
+  if (whole.length > 0) await refreshChanges();
   await readStore();
   log('info', `Saves were put with their games: ${steps.length} that waited, ${adopted.length} whose game had gone.`);
 }

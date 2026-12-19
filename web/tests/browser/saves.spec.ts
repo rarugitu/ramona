@@ -10,6 +10,7 @@
 import type { Download, Locator, Page, TestInfo } from '@playwright/test';
 
 import { readSavesFile } from '../../src/app/saves-file.ts';
+import { SECTOR_BYTES } from '../../src/emu/disk-changes.ts';
 import { readStoredZip } from '../../src/shared/stored-zip.ts';
 import { diskBytes, DISK_SIZE, TRACK_SIZE } from '../disks.ts';
 import { testRom, testRomColour, testTrackData } from '../test-rom.ts';
@@ -25,7 +26,16 @@ interface TestFile {
 const LONE: TestFile = { name: 'Lone Star.adf', bytes: diskBytes(3) };
 const SAVER: TestFile = { name: 'Saver.adf', bytes: diskBytes(21) };
 const PAIR_1: TestFile = { name: 'Pair (Disk 1 of 2).adf', bytes: diskBytes(31) };
+/** The same disk with a first track like the one the test ROM writes, but for its third and its last sector: only those two change. */
+const ALMOST_1: TestFile = { name: PAIR_1.name, bytes: almostWritten(PAIR_1.bytes) };
 const PAIR_2: TestFile = { name: 'Pair (Disk 2 of 2).adf', bytes: diskBytes(32) };
+
+function almostWritten(image: Uint8Array): Uint8Array {
+  const bytes = image.slice();
+  bytes.set(testTrackData());
+  for (const sector of [2, 10]) bytes.set(image.subarray(sector * SECTOR_BYTES, (sector + 1) * SECTOR_BYTES), sector * SECTOR_BYTES);
+  return bytes;
+}
 
 /** The colour the test ROM shows after a key was pressed and let go: the raw code with the top bit set. */
 const AFTER = {
@@ -805,7 +815,7 @@ test('saves are exported to one file that holds no ROM and no game image, and im
   await openMachineWithTestRom(page, installHooks, coreFacts, { diskWrite: 'standard' });
   const rom = testRom({ diskWrite: 'standard' });
   await page.goto('app/#/library');
-  await addGames(page, [LONE, PAIR_1, PAIR_2]);
+  await addGames(page, [LONE, ALMOST_1, PAIR_2]);
   await (await openDetails(page, 'Lone Star')).getByRole('button', { name: 'Add a blank disk' }).click();
   await expect(game(page, 'Lone Star').locator('li.game-disk')).toHaveCount(2);
 
@@ -861,8 +871,9 @@ test('saves are exported to one file that holds no ROM and no game image, and im
   const all = await bytesOf(download);
 
   // No ROM and no imported image is in it, in whole or in part: no piece of any track of any image, and no piece of the ROM's program.
-  for (const file of [LONE, PAIR_1, PAIR_2]) {
-    const found = tracePieces(file.bytes).filter((piece) => holds(all, piece)).length;
+  for (const file of [LONE, ALMOST_1, PAIR_2]) {
+    // (The first track of Pair is, but for two sectors, what the machine writes. The save disk and the states hold that.)
+    const found = tracePieces(file.bytes).filter((piece, track) => (file !== ALMOST_1 || track > 0) && holds(all, piece)).length;
     expect(found, `tracks of ${file.name} in the file of saves`).toBe(0);
   }
   for (const at of [0, 64, 128, 192]) {
@@ -885,9 +896,14 @@ test('saves are exported to one file that holds no ROM and no game image, and im
   // The game disk: known by the checksum of the imported image, with the one track that was written.
   const loneDisk = lone.disks.find((disk) => disk.kind === 'image');
   expect(loneDisk?.sha256).toBe(await sha256(LONE.bytes));
-  expect(loneDisk?.tracks.map((track) => [track.track, track.form])).toEqual([[0, 'sectors']]);
+  expect(loneDisk?.tracks.map((track) => [track.track, track.form, track.known])).toEqual([[0, 'sectors', 0x7ff]]);
   expect(Buffer.from(loneDisk?.tracks[0]?.data ?? []).equals(Buffer.from(testTrackData()))).toBe(true);
-  expect(pair.disks.filter((disk) => disk.tracks.length > 0).map((disk) => disk.sha256)).toEqual([await sha256(PAIR_1.bytes)]);
+  expect(pair.disks.filter((disk) => disk.tracks.length > 0).map((disk) => disk.sha256)).toEqual([await sha256(ALMOST_1.bytes)]);
+  // Of Pair's first disk only two sectors changed, and no more of the disk is in the file (decision D58).
+  const pairDisk = pair.disks.find((disk) => disk.tracks.length > 0);
+  expect(pairDisk?.tracks.map((track) => [track.track, track.form, track.known])).toEqual([[0, 'sectors', (1 << 2) | (1 << 10)]]);
+  const pairTracks = readStoredZip(new Uint8Array(all), () => 64 * 1024 * 1024).find((entry) => entry.name.includes('Pair') && entry.name.endsWith('.tracks'));
+  expect(pairTracks?.data.length).toBe(16 + 12 + 2 * SECTOR_BYTES);
   // The save disk: a whole, ordinary disk image (requirement DATA-8).
   const entries = readStoredZip(new Uint8Array(all), () => 64 * 1024 * 1024);
   const adfs = entries.filter((entry) => entry.name.endsWith('.adf'));
@@ -908,7 +924,7 @@ test('saves are exported to one file that holds no ROM and no game image, and im
   const pairFile = readSavesFile(new Uint8Array(onlyPair));
   expect(pairFile.games.map((entry) => entry.title)).toEqual(['Pair']);
   expect(pairFile.games[0]?.states.length).toBe(2);
-  expect(tracePieces(PAIR_1.bytes).some((piece) => holds(onlyPair, piece))).toBe(false);
+  expect(tracePieces(ALMOST_1.bytes).some((piece, track) => track > 0 && holds(onlyPair, piece))).toBe(false);
   expect(tracePieces(LONE.bytes).some((piece) => holds(onlyPair, piece))).toBe(false);
 
   // Imported into the library it came from: everything is here already, and nothing is there twice (requirement DATA-5).
@@ -1008,9 +1024,19 @@ test('saves are exported to one file that holds no ROM and no game image, and im
   await expect(waiting).toHaveAttribute('data-count', '3');
   await expect(waiting.locator('li')).toHaveText(['Pair: 3 items']);
   await page.goto('app/#/library');
-  await addGames(page, [PAIR_1, PAIR_2]);
+  await addGames(page, [ALMOST_1, PAIR_2]);
   await expect(game(page, 'Pair')).toHaveAttribute('data-states', '2');
-  await expect((await openDetails(page, 'Pair')).locator('.game-saves')).toHaveText('2 save states, 1 disk the machine has written to.');
+  const pairDetails = await openDetails(page, 'Pair');
+  await expect(pairDetails.locator('.game-saves')).toHaveText('2 save states, 1 disk the machine has written to.');
+  // The file had two sectors of the track; the others came from the image when the game did.
+  const [whole] = await Promise.all([page.waitForEvent('download'), pairDetails.getByRole('button', { name: `Download ${ALMOST_1.name} as ADF` }).click()]);
+  expect((await bytesOf(whole)).equals(Buffer.concat([Buffer.from(testTrackData()), Buffer.from(ALMOST_1.bytes.subarray(TRACK_SIZE))]))).toBe(true);
+  // And its states know the disk as it is: the game goes on without a question.
+  await game(page, 'Pair').getByRole('button', { name: 'Continue Pair where you left it' }).click();
+  await expectPicture(page, AFTER.c, 'the imported resume point of Pair is back');
+  await expect(problem(page)).toBeHidden();
+  await page.getByRole('button', { name: 'Power off' }).click();
+  await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'off');
   await page.goto('app/#/storage');
   await expect(waiting).toBeHidden();
   expect(await storedCounts(page)).toMatchObject({ 'waiting-saves': 0, states: 5, 'disk-changes': 3 });

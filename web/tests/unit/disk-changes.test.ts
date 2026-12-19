@@ -6,16 +6,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  ALL_SECTORS,
+  anyPartial,
   applyChanges,
+  changedSectors,
   ChangesFormatError,
+  completeChanges,
   decodeChanges,
   diffImages,
   DISK_BYTES,
   encodeChanges,
+  SECTOR_BYTES,
   sortChanges,
   TRACK_BYTES,
-  trackOf,
   type TrackChange,
+  trackOf,
 } from '../../src/emu/disk-changes.ts';
 import { madeUpBytes } from './helpers.ts';
 
@@ -150,4 +155,39 @@ test('a track that is the same as in the original again is forgotten, not stored
   assert.deepEqual(sortChanges(null, [back]), { store: [back], forget: [] });
   // Bit cells are never compared with the image.
   assert.deepEqual(sortChanges(original, [bitCells(4, 8, 1)]).forget, []);
+});
+
+test('a changed track is cut down to the sectors that differ, and the image makes it whole again (decision D58)', () => {
+  const image = new Uint8Array(DISK_BYTES).map((_, index) => (index * 31 + (index >> 9)) & 0xff);
+  const track = 7;
+  const at = track * TRACK_BYTES;
+  const data = image.slice(at, at + TRACK_BYTES);
+  // One byte in the first sector, the last byte of the fifth, and all of the last.
+  data[3] = (data[3] as number) ^ 1;
+  data[5 * SECTOR_BYTES - 1] = (data[5 * SECTOR_BYTES - 1] as number) ^ 0x80;
+  data.fill(0xee, 10 * SECTOR_BYTES);
+  const whole: TrackChange = { track, form: 'sectors', bits: 0, data };
+  const part = changedSectors(image, whole);
+  assert.equal(part.known, 0b100_0001_0001);
+  assert.equal(part.data.length, TRACK_BYTES);
+  // Nothing of the sectors that did not change is left.
+  for (const sector of [1, 2, 3, 5, 6, 7, 8, 9]) {
+    assert.ok(part.data.subarray(sector * SECTOR_BYTES, (sector + 1) * SECTOR_BYTES).every((byte) => byte === 0), `sector ${sector}`);
+  }
+  assert.equal(anyPartial([whole]), false);
+  assert.equal(anyPartial([whole, part]), true);
+  assert.deepEqual(completeChanges(image, [part]), [whole]);
+  assert.deepEqual(applyChanges(image, [part]), applyChanges(image, [whole]));
+  // Twice is the same as once, and what has no sectors stays as it is.
+  assert.equal(changedSectors(image, part), part);
+  const cells: TrackChange = { track, form: 'bit-cells', bits: 9, data: new Uint8Array(2) };
+  assert.equal(changedSectors(image, cells), cells);
+  // A track with nothing changed, and one with everything changed.
+  const same: TrackChange = { ...whole, data: image.slice(at, at + TRACK_BYTES) };
+  assert.equal(changedSectors(image, same).known, 0);
+  assert.deepEqual(completeChanges(image, [changedSectors(image, same)]), [same]);
+  assert.equal(changedSectors(image, { ...whole, data: image.slice(at, at + TRACK_BYTES).map((byte) => byte ^ 0xff) }).known, ALL_SECTORS);
+  // The core is never given a track in part, and such a track never counts as unchanged.
+  assert.throws(() => encodeChanges([part]), /known only in part/);
+  assert.deepEqual(sortChanges(new Uint8Array(DISK_BYTES), [{ ...whole, data: new Uint8Array(TRACK_BYTES), known: 0 }]).forget, []);
 });

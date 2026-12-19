@@ -34,6 +34,18 @@ export interface StoredTrack {
   /** For bit cells: how many there are. For sectors: 0. */
   bits: number;
   data: ArrayBuffer;
+  /** For a track from a file of saves whose game is not in the library: which sectors are known (`TrackChange.known`). */
+  known?: number;
+}
+
+/** A track as it is stored. */
+export function toStored(change: TrackChange): StoredTrack {
+  return { form: change.form, bits: change.bits, data: ownBuffer(change.data), ...(change.known === undefined ? {} : { known: change.known }) };
+}
+
+/** A stored track as a change. */
+export function fromStored(track: number, value: StoredTrack): TrackChange {
+  return { track, form: value.form, bits: value.bits, data: new Uint8Array(value.data), ...(value.known === undefined ? {} : { known: value.known }) };
 }
 
 /** How much is stored for one disk of one game. */
@@ -182,7 +194,7 @@ export class LibraryStore {
     const [keys, values] = await Promise.all([request(store.getAllKeys(tracksOf(diskId))), request(store.getAll(tracksOf(diskId)))]);
     return (values as StoredTrack[]).map((value, index): TrackChange => {
       const key = keys[index] as [string, number];
-      return { track: key[1], form: value.form, bits: value.bits, data: new Uint8Array(value.data) };
+      return fromStored(key[1], value);
     });
   }
 
@@ -217,7 +229,7 @@ export class LibraryStore {
     // In turn: of two changes to one track, the later one is what stays.
     const last = new Map(store.map((change) => [change.track, change]));
     for (const change of last.values()) {
-      const record: StoredTrack = { form: change.form, bits: change.bits, data: ownBuffer(change.data) };
+      const record = toStored(change);
       tracks.put(record, [diskId, change.track]);
       summary.tracks += 1;
       summary.bytes += record.data.byteLength;

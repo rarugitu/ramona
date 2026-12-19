@@ -22,7 +22,7 @@
 import type { TrackChange, TrackForm } from '../emu/disk-changes.ts';
 import { finished, request, STORES } from './database.ts';
 import type { StoredDisk, StoredGame } from './library-model.ts';
-import type { ChangeSummary, StoredTrack } from './library-store.ts';
+import { fromStored, toStored, type ChangeSummary, type StoredTrack } from './library-store.ts';
 import { reconcileDisk, WAITING_OWNER, type StateRecord, type WaitingSave } from './saves-model.ts';
 
 /** The key of the one record in `load-undo`. */
@@ -103,7 +103,7 @@ function putTracks(transaction: IDBTransaction, diskId: string, sha256: string, 
   store.delete(tracksOf(diskId));
   const summary: ChangeSummary = { diskId, sha256, tracks: 0, bitCellTracks: 0, bytes: 0, updatedAt: now.toISOString() };
   for (const change of tracks) {
-    const record: StoredTrack = { form: change.form, bits: change.bits, data: ownBuffer(change.data) };
+    const record = toStored(change);
     store.put(record, [diskId, change.track]);
     summary.tracks += 1;
     summary.bytes += record.data.byteLength;
@@ -122,7 +122,7 @@ async function readTracks(transaction: IDBTransaction, diskId: string): Promise<
   const [keys, values] = await Promise.all([request(store.getAllKeys(tracksOf(diskId))), request(store.getAll(tracksOf(diskId)))]);
   return (values as StoredTrack[]).map((value, index): TrackChange => {
     const key = keys[index] as [string, number];
-    return { track: key[1], form: value.form, bits: value.bits, data: new Uint8Array(value.data) };
+    return fromStored(key[1], value);
   });
 }
 
@@ -314,19 +314,23 @@ export class SaveStore {
   /**
    * Hands waiting saves to their games, in one transaction: games get
    * disks, states get their owner and the identities of their disks, and
-   * the records of what waited go.
+   * the records of what waited go. `changes` are tracks that waited with
+   * only some of their sectors and are whole now: in the same transaction,
+   * so that a game never has a disk with a track in part.
    */
   async settleWaiting(change: {
     games: readonly StoredGame[];
     blank: ImportWrite['blank'];
+    changes: readonly LoadedTracks[];
     states: readonly StateRecord[];
     done: readonly string[];
-  }): Promise<void> {
-    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.states, STORES.waitingSaves];
+  }, now: Date = new Date()): Promise<void> {
+    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.states, STORES.waitingSaves];
     const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
     await this.#putBlank(transaction, change.blank);
     for (const game of change.games) transaction.objectStore(STORES.games).put(game);
+    for (const disk of change.changes) putTracks(transaction, disk.diskId, disk.sha256, disk.tracks, now);
     const states = transaction.objectStore(STORES.states);
     for (const record of change.states) {
       // Only if the state is still there: it may have been deleted meanwhile.

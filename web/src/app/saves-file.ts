@@ -6,7 +6,7 @@
 // The file holds save states with their pictures and names, resume points,
 // what machines wrote to disks, and save disks. It never holds a ROM, and it
 // never holds an imported disk image: a state names its ROM and its disk
-// images by checksum, and a game disk is in the file as the tracks that
+// images by checksum, and a game disk is in the file as the sectors that
 // differ from the imported image, which the file names by its SHA-256. A
 // save disk made in Ramona started as zeroes, so all of it is the user's:
 // it is in the file as an ordinary ADF file.
@@ -18,7 +18,7 @@
 // Plain arithmetic on bytes and JSON: used by the page and by the unit
 // tests.
 
-import { applyChanges, DISK_BYTES, DISK_TRACKS, diffImages, TRACK_BYTES, type TrackChange } from '../emu/disk-changes.ts';
+import { ALL_SECTORS, applyChanges, DISK_BYTES, DISK_TRACKS, diffImages, SECTOR_BYTES, TRACK_BYTES, TRACK_SECTORS, type TrackChange } from '../emu/disk-changes.ts';
 import { readStoredZip, validEntryName, writeStoredZip, ZipFormatError, type ZipEntry } from '../shared/stored-zip.ts';
 import { MAX_SLOTS, type IncomingDisk, type StateKind, type StateRom } from './saves-model.ts';
 
@@ -51,7 +51,11 @@ export const MAX_STATES = MAX_SLOTS + 2;
 export const MAX_KEYS_DOWN = 128;
 
 const TRACKS_MAGIC = 'RAMONATR';
-const TRACKS_VERSION = 1;
+/** The layout this build writes. Version 1 had no form 3: it held every changed track whole. */
+const TRACKS_VERSION = 2;
+const FORM_SECTORS = 1;
+const FORM_BIT_CELLS = 2;
+const FORM_CHANGED_SECTORS = 3;
 const TRACKS_HEADER = 16;
 const RECORD_HEADER = 12;
 /** The largest file of tracks: every track of a disk at its greatest length. */
@@ -125,7 +129,7 @@ export interface SavesFile {
  * | Bytes | Holds |
  * |---|---|
  * | 8 | the letters `RAMONATR` |
- * | 4 | the version of this layout: 1 |
+ * | 4 | the version of this layout: 2 |
  * | 4 | the number of records |
  *
  * and then one record per track, in rising order of track:
@@ -133,40 +137,55 @@ export interface SavesFile {
  * | Bytes | Holds |
  * |---|---|
  * | 2 | the track, 0 to 159: twice the cylinder, plus the side |
- * | 1 | the form: 1 for sectors, 2 for bit cells |
+ * | 1 | the form: 1 for a whole track of sectors, 2 for bit cells, 3 for the changed sectors of a track |
  * | 1 | zero |
- * | 4 | for bit cells: how many there are; for sectors: zero |
+ * | 4 | form 1: zero; form 2: how many bit cells there are; form 3: which sectors follow, bit 0 for the first of the track |
  * | 4 | the number of bytes that follow |
- * | … | sectors: the 11 sectors of 512 bytes, as in an ADF file; bit cells: the cells as they lie on the track, the first in the top bit of the first byte |
+ * | … | form 1: the 11 sectors of 512 bytes, as in an ADF file; form 3: the sectors named, in rising order; bit cells: the cells as they lie on the track, the first in the top bit of the first byte |
  *
  * Numbers are little-endian.
  */
 export function encodeTracks(changes: readonly TrackChange[]): Uint8Array<ArrayBuffer> {
   const last = new Map<number, TrackChange>();
   for (const change of changes) last.set(change.track, change);
-  const tracks = [...last.values()].sort((a, b) => a.track - b.track);
-  const file = new Uint8Array(TRACKS_HEADER + tracks.reduce((sum, change) => sum + RECORD_HEADER + change.data.length, 0));
+  const tracks = [...last.values()].sort((a, b) => a.track - b.track).map((change) => ({ track: change.track, ...recordOf(change) }));
+  const file = new Uint8Array(TRACKS_HEADER + tracks.reduce((sum, record) => sum + RECORD_HEADER + record.data.length, 0));
   const view = new DataView(file.buffer);
   file.set(new TextEncoder().encode(TRACKS_MAGIC));
   view.setUint32(8, TRACKS_VERSION, true);
   view.setUint32(12, tracks.length, true);
   let at = TRACKS_HEADER;
-  for (const change of tracks) {
-    view.setUint16(at, change.track, true);
-    view.setUint8(at + 2, change.form === 'sectors' ? 1 : 2);
-    view.setUint32(at + 4, change.form === 'sectors' ? 0 : change.bits, true);
-    view.setUint32(at + 8, change.data.length, true);
-    file.set(change.data, at + RECORD_HEADER);
-    at += RECORD_HEADER + change.data.length;
+  for (const record of tracks) {
+    view.setUint16(at, record.track, true);
+    view.setUint8(at + 2, record.form);
+    view.setUint32(at + 4, record.about, true);
+    view.setUint32(at + 8, record.data.length, true);
+    file.set(record.data, at + RECORD_HEADER);
+    at += RECORD_HEADER + record.data.length;
   }
   return file;
 }
 
+/** The sectors that a set of bits names, in rising order. */
+function sectorsIn(known: number): number[] {
+  return Array.from({ length: TRACK_SECTORS }, (_, sector) => sector).filter((sector) => (known & (1 << sector)) !== 0);
+}
+
+/** One changed track as its record holds it. */
+function recordOf(change: TrackChange): { form: number; about: number; data: Uint8Array } {
+  if (change.form === 'bit-cells') return { form: FORM_BIT_CELLS, about: change.bits, data: change.data };
+  if (change.known === undefined) return { form: FORM_SECTORS, about: 0, data: change.data };
+  const sectors = sectorsIn(change.known);
+  const data = new Uint8Array(sectors.length * SECTOR_BYTES);
+  sectors.forEach((sector, index) => data.set(change.data.subarray(sector * SECTOR_BYTES, (sector + 1) * SECTOR_BYTES), index * SECTOR_BYTES));
+  return { form: FORM_CHANGED_SECTORS, about: change.known, data };
+}
+
 /**
- * Reads a file of tracks. The data of each track is a copy with a buffer
+ * Reads a file of tracks, of this layout or of version 1. The data of each track is a copy with a buffer
  * of its own.
  *
- * @throws SavesFormatError if the file is anything but what {@link encodeTracks} writes.
+ * @throws SavesFormatError if the file is anything but what {@link encodeTracks} writes or wrote.
  */
 export function decodeTracks(file: Uint8Array, name: string): TrackChange[] {
   const refuse = (detail: string): never => {
@@ -177,7 +196,7 @@ export function decodeTracks(file: Uint8Array, name: string): TrackChange[] {
   const magic = new TextEncoder().encode(TRACKS_MAGIC);
   if (!magic.every((byte, index) => file[index] === byte)) refuse('is not a file of tracks');
   const version = view.getUint32(8, true);
-  if (version !== TRACKS_VERSION) {
+  if (version !== 1 && version !== TRACKS_VERSION) {
     throw new SavesFormatError('newer', `The file of saves holds tracks in a layout this version of Ramona does not know (version ${version}).`);
   }
   const count = view.getUint32(12, true);
@@ -189,23 +208,32 @@ export function decodeTracks(file: Uint8Array, name: string): TrackChange[] {
     if (file.length - at < RECORD_HEADER) refuse('is cut short');
     const track = view.getUint16(at, true);
     const form = view.getUint8(at + 2);
-    const bits = view.getUint32(at + 4, true);
+    const about = view.getUint32(at + 4, true);
     const length = view.getUint32(at + 8, true);
     if (view.getUint8(at + 3) !== 0) refuse('holds a record that is not laid out as it should be');
     if (track >= DISK_TRACKS) refuse(`names the track ${track}, which no disk has`);
     if (track <= before) refuse('does not hold its tracks in rising order, each once');
     before = track;
-    if (form === 1) {
-      if (length !== TRACK_BYTES || bits !== 0) refuse(`holds a track of sectors that does not have ${TRACK_BYTES} bytes`);
-    } else if (form === 2) {
-      if (bits === 0 || bits > MAX_TRACK_BIT_CELLS) refuse('holds a track of a length no track has');
-      if (length !== Math.ceil(bits / 8)) refuse('holds a track whose bit cells do not fill its bytes');
+    if (form === FORM_SECTORS) {
+      if (length !== TRACK_BYTES || about !== 0) refuse(`holds a track of sectors that does not have ${TRACK_BYTES} bytes`);
+    } else if (form === FORM_BIT_CELLS) {
+      if (about === 0 || about > MAX_TRACK_BIT_CELLS) refuse('holds a track of a length no track has');
+      if (length !== Math.ceil(about / 8)) refuse('holds a track whose bit cells do not fill its bytes');
+    } else if (form === FORM_CHANGED_SECTORS && version >= 2) {
+      if (about > ALL_SECTORS) refuse('names a sector that no track has');
+      if (length !== sectorsIn(about).length * SECTOR_BYTES) refuse('holds changed sectors that are not as many as it names');
     } else {
       refuse('holds a track in a form this version of Ramona does not know');
     }
     if (file.length - at - RECORD_HEADER < length) refuse('is cut short');
     const data = file.slice(at + RECORD_HEADER, at + RECORD_HEADER + length);
-    changes.push({ track, form: form === 1 ? 'sectors' : 'bit-cells', bits: form === 1 ? 0 : bits, data });
+    if (form === FORM_CHANGED_SECTORS) {
+      const whole = new Uint8Array(TRACK_BYTES);
+      sectorsIn(about).forEach((sector, place) => whole.set(data.subarray(place * SECTOR_BYTES, (place + 1) * SECTOR_BYTES), sector * SECTOR_BYTES));
+      changes.push({ track, form: 'sectors', bits: 0, data: whole, known: about });
+    } else {
+      changes.push({ track, form: form === FORM_SECTORS ? 'sectors' : 'bit-cells', bits: form === FORM_SECTORS ? 0 : about, data });
+    }
     at += RECORD_HEADER + length;
   }
   if (at !== file.length) refuse('holds more than its tracks');
@@ -231,14 +259,14 @@ const README = [
   '',
   'This archive was written by Ramona, an Amiga emulator for the web browser. It holds',
   'what you made yourself: save states with their pictures, resume points, save disks,',
-  'and the tracks that games wrote to their disks. It holds no ROM and no game.',
+  'and the sectors that games changed on their disks. It holds no ROM and no game.',
   '',
   'To use it, open Ramona, go to Storage and choose "Import saves". Leave the archive',
   'as it is: Ramona reads only archives that it wrote itself.',
   '',
   'ramona-saves.json lists everything in the archive.',
   'Files ending in .adf are save disks, as ordinary disk images.',
-  'Files ending in .tracks hold the tracks of a disk that differ from the disk image',
+  'Files ending in .tracks hold what differs on a disk from the disk image that',
   'you imported. Files ending in .state are save states of Ramona; files ending in .png',
   'are their pictures.',
   '',

@@ -11,7 +11,7 @@ The file holds:
 - what machines wrote to the disks of games;
 - save disks: the disks to save on that were added to a game in Ramona, formatted or blank.
 
-The file never holds a Kickstart ROM, and it never holds a disk image that you imported. A save state names its ROM and its disks by checksum. A disk of a game is in the file only as the tracks that the machine has written and that differ from the image you imported; the image itself is named by its SHA-256 checksum. To use the file you need the same disk images, and for a save state the same Kickstart, in the library of the Ramona that imports it.
+The file never holds a Kickstart ROM, and it never holds a disk image that you imported. A save state names its ROM and its disks by checksum. A disk of a game is in the file only as the sectors that the machine has written and that differ from the image you imported; the image itself is named by its SHA-256 checksum. To use the file you need the same disk images, and for a save state the same Kickstart, in the library of the Ramona that imports it.
 
 The file also leaves out what belongs to the entry in the library and not to a save: the title you gave a game there (the file names its games only so that people can read the list), its settings, whether it is a favourite, your note, and the picture you chose for it. The pictures of the save states are in the file, so a game without a chosen picture shows the picture of its latest save again after an import. An import never replaces a picture you chose.
 
@@ -102,7 +102,7 @@ The names of folders and files are for people. A reader goes by the list of cont
 - A state has a `kind`: `slot`, `quick` or `resume`. A game has at most one `quick` and one `resume`. `stateVersion` is the version of the save state format, `preset` the machine, `drives` the number of its disk drives.
 - The `rom` of a state names the Kickstart: `sha1` is the checksum Ramona's library knows it by, `crc32` and `len` are what the save state itself records.
 - The `disks` of a state list the drives that held a disk, each with the `key` of a disk of the same game and the CRC-32 and length of its image as the save state records them.
-- The `stamp` of such a disk says in short which changed tracks Ramona had stored for the disk when the state was saved. It is the empty text if there were none, `null` if that is not known, and otherwise the number of changed tracks, a colon, and a CRC-32 as 8 hexadecimal digits. The CRC-32 runs over the changed tracks in rising order: for each, the first 8 bytes of its record in a file of tracks (see below), with the count of bit cells but without the count of bytes, and then its data. If the stamp equals the stamp of what is stored for the disk when the state is loaded, the load changes nothing on the disk, and Ramona loads without asking.
+- The `stamp` of such a disk says in short which changed tracks Ramona had stored for the disk when the state was saved. It is the empty text if there were none, `null` if that is not known, and otherwise the number of changed tracks, a colon, and a CRC-32 as 8 hexadecimal digits. The CRC-32 runs over the changed tracks in rising order, each whole: first the 8 bytes with which its record of form 1 or 2 begins (see below), up to the count of bytes, and then its data of form 1 or 2. A track of which the file holds only the changed sectors is made whole with the imported image first. If the stamp equals the stamp of what is stored for the disk when the state is loaded, the load changes nothing on the disk, and Ramona loads without asking.
 - The `keys` of a state are the raw key codes (0 to 127) of the keys that were held down on the emulated keyboard when the state was saved. A quick save by shortcut is made with Control and Alt held. After loading, Ramona lets go of those that the user does not hold.
 
 Importing matches a game by the SHA-256 checksums of its disk images, never by its title.
@@ -116,7 +116,7 @@ A `.tracks` file holds the tracks of one disk that differ from the imported imag
 | Bytes | Holds |
 |---|---|
 | 8 | the letters `RAMONATR` |
-| 4 | the version of this layout: 1 |
+| 4 | the version of this layout: 2 |
 | 4 | the number of records that follow |
 
 Then one record per track, in rising order of track, each track at most once:
@@ -124,27 +124,31 @@ Then one record per track, in rising order of track, each track at most once:
 | Bytes | Holds |
 |---|---|
 | 2 | the track, 0 to 159 |
-| 1 | the form: 1 for sectors, 2 for bit cells |
+| 1 | the form: 1 for a whole track of sectors, 2 for bit cells, 3 for the changed sectors of a track |
 | 1 | zero |
-| 4 | for bit cells: how many there are, at most 200,000; for sectors: zero |
+| 4 | form 1: zero; form 2: how many bit cells there are, at most 200,000; form 3: which sectors follow, as bits: bit 0 for the first sector of the track, up to bit 10 for the last |
 | 4 | the number of bytes that follow |
 | … | the data |
 
-A track of sectors (form 1) is 5,632 bytes: the 11 sectors of 512 bytes of that track, exactly as they stand in an ADF file at the offset track × 5,632. A track of bit cells (form 2) is a track that is not in the standard format, as some games write for their own saves or as copy protection: the cells as they lie on the track, the first one in the top bit of the first byte.
+Changed sectors (form 3) are the sectors that the third field names, 512 bytes each, in rising order. Sector number s of a track stands in an ADF file at the offset track × 5,632 + s × 512. A whole track of sectors (form 1) is 5,632 bytes: its 11 sectors, exactly as they stand in an ADF file at the offset track × 5,632. A track of bit cells (form 2) is a track that is not in the standard format, as some games write for their own saves or as copy protection: the cells as they lie on the track, the first one in the top bit of the first byte.
 
-To get the disk as the game left it, take the imported image and replace each track of sectors in it. Tracks of bit cells have no place in an ADF file.
+To get the disk as the game left it, take the imported image and replace the sectors that the file holds. Tracks of bit cells have no place in an ADF file.
+
+Version 1 of this layout had no form 3: it held every changed track of sectors whole. Ramona still reads it. A version of Ramona that knows only version 1 refuses a file with version 2 and says that it is too new.
 
 ## What is stored in which form, and why
 
 **Save disks are whole ADF files.** A save disk was made in Ramona, so everything on it is yours, and an ADF file is the form that other programs can use. If a game wrote a track in a format of its own to a save disk, the ADF file has zeroes there and the track is in a `.tracks` file beside it.
 
-**Disks of games are changed tracks only.** A disk of a game is mostly the game, and the game is not yours to pass on in a file of saves. The file therefore holds only the tracks the machine has written. Be aware that a track is stored whole: its 11 sectors include the sectors on that track that the game did not alter, so a `.tracks` file of a game disk contains a small part of the original disk: 5,632 bytes for each changed track. It is not a usable copy of the game, and it needs the imported image to become a disk again.
+**Disks of games are changed sectors only.** A disk of a game is mostly the game, and the game is not yours to pass on in a file of saves. The machine writes a disk track by track, so Ramona compares each written track with the image you imported and puts only the sectors that differ into the file. It needs the imported image to become a disk again.
 
-**Save states are Ramona's own.** A `.state` file is the state of the emulated machine in the format of Ramona's emulation core, with a version number and a checksum of its own. It is of use only to Ramona, and during the previews before version 1.0 a later version of Ramona may refuse it. A save state holds the memory of the machine at that moment, which includes whatever the game had loaded into it.
+Two cases are different. A track that is not in the standard format has no sectors to compare, so it is stored whole, as bit cells. And if you removed a game from the library but kept what it wrote, its image is gone and nothing tells which sectors differ: such tracks are stored whole, as form 1.
+
+**Save states are Ramona's own.** A `.state` file is the state of the emulated machine in the format of Ramona's emulation core, with a version number and a checksum of its own. It is of use only to Ramona, and during the previews before version 1.0 a later version of Ramona may refuse it. A save state holds the memory of the machine at that moment, which includes whatever the game had loaded into it. It also holds, whole, the tracks that the machine had written to the disks in its drives.
 
 ## What importing does
 
 - Ramona reads and checks the whole file first. If anything is wrong, nothing is imported. Otherwise everything is stored in one step.
 - Each game of the file is matched to a game of the library by the checksums of its disk images.
 - Nothing that is already there is overwritten. What is identical is not stored twice. A save state that differs from the ones a game has is added as a slot, marked as imported. Changed tracks that differ from what a disk already holds become a second disk of the game with the same image, with "imported" in its name, so that both remain.
-- Saves whose game is not in the library are listed and kept. They go to their game by themselves when its disk images are imported.
+- Saves whose game is not in the library are listed and kept. They go to their game by themselves when its disk images are imported. Sectors that the file does not hold are taken from those images then.

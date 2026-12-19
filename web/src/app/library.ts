@@ -1043,6 +1043,11 @@ export async function storedChanges(diskId: string): Promise<TrackChange[]> {
   return need().changesOf(diskId);
 }
 
+/** An imported disk image, or `null` if it is not stored. */
+export function diskImage(sha256: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  return need().diskBytes(sha256);
+}
+
 /** A disk of the library made ready for a load: its image as it was imported, and a new insertion for it. */
 export interface DiskForLoad {
   disk: SlotDisk;

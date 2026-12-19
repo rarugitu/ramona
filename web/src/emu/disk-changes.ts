@@ -15,8 +15,14 @@
 // Everything in this module is plain arithmetic on bytes, used by the page,
 // by the machine's worker and by the unit tests alike.
 
+/** Bytes of one sector. */
+export const SECTOR_BYTES = 512;
+/** Sectors of a standard track. */
+export const TRACK_SECTORS = 11;
 /** Bytes of one track in a disk image: 11 sectors of 512 bytes. */
-export const TRACK_BYTES = 11 * 512;
+export const TRACK_BYTES = TRACK_SECTORS * SECTOR_BYTES;
+/** Every sector of a track, as a set of bits: bit 0 is the first sector. */
+export const ALL_SECTORS = (1 << TRACK_SECTORS) - 1;
 /** Tracks of a disk: 80 cylinders with two sides. */
 export const DISK_TRACKS = 160;
 /** Bytes of a standard double-density disk image. */
@@ -33,6 +39,14 @@ export interface TrackChange {
   bits: number;
   /** Sectors: {@link TRACK_BYTES} bytes. Bit cells: as many bytes as the cells need. */
   data: Uint8Array;
+  /**
+   * For sectors of which only some are known: which, bit 0 for the first.
+   * The others are zeroes in `data` and are as in the imported image. Only
+   * a file of saves has such tracks, and what was imported from one while
+   * its game is not in the library ({@link changedSectors},
+   * {@link completeChanges}); a machine and a disk of a game never do.
+   */
+  known?: number;
 }
 
 const FORM_SECTORS = 1;
@@ -54,6 +68,7 @@ export function encodeChanges(changes: readonly TrackChange[]): Uint8Array<Array
   const view = new DataView(block.buffer);
   let at = 0;
   for (const change of changes) {
+    if (change.known !== undefined) throw new ChangesFormatError(`track ${change.track} is known only in part`);
     view.setUint16(at, change.track, true);
     view.setUint8(at + 2, change.form === 'sectors' ? FORM_SECTORS : FORM_BIT_CELLS);
     view.setUint32(at + 4, change.form === 'sectors' ? 0 : change.bits, true);
@@ -110,6 +125,48 @@ export function trackOf(image: Uint8Array, track: number): Uint8Array {
 }
 
 /**
+ * A changed track of sectors with only the sectors that differ from the
+ * imported image: what a file of saves holds of a game's disk (decision
+ * D58). Anything else comes back as it is.
+ */
+export function changedSectors(original: Uint8Array, change: TrackChange): TrackChange {
+  if (change.form !== 'sectors' || change.known !== undefined || original.length !== DISK_BYTES) return change;
+  const before = trackOf(original, change.track);
+  const data = new Uint8Array(TRACK_BYTES);
+  let known = 0;
+  for (let sector = 0; sector < TRACK_SECTORS; sector += 1) {
+    const at = sector * SECTOR_BYTES;
+    const now = change.data.subarray(at, at + SECTOR_BYTES);
+    if (sameBytes(before.subarray(at, at + SECTOR_BYTES), now)) continue;
+    known |= 1 << sector;
+    data.set(now, at);
+  }
+  return { ...change, data, known };
+}
+
+function completeTrack(original: Uint8Array, change: TrackChange): TrackChange {
+  if (change.known === undefined) return change;
+  const data = trackOf(original, change.track).slice();
+  for (let sector = 0; sector < TRACK_SECTORS; sector += 1) {
+    if ((change.known & (1 << sector)) === 0) continue;
+    const at = sector * SECTOR_BYTES;
+    data.set(change.data.subarray(at, at + SECTOR_BYTES), at);
+  }
+  return { track: change.track, form: change.form, bits: change.bits, data };
+}
+
+/** The other way round: whole tracks again, with the sectors that are not known from the imported image. */
+export function completeChanges(original: Uint8Array, changes: readonly TrackChange[]): TrackChange[] {
+  if (original.length !== DISK_BYTES) throw new ChangesFormatError(`a disk image has ${DISK_BYTES} bytes, not ${original.length}`);
+  return changes.map((change) => completeTrack(original, change));
+}
+
+/** Whether a track is among them of which only some sectors are known. */
+export function anyPartial(changes: readonly TrackChange[]): boolean {
+  return changes.some((change) => change.known !== undefined);
+}
+
+/**
  * A disk image with changes applied: the original with every changed track
  * of sectors in its place. The original is not touched. Tracks kept as bit
  * cells cannot be part of an image; they are named in `missing`, in rising
@@ -129,7 +186,7 @@ export function applyChanges(
     if (change.track >= DISK_TRACKS) throw new ChangesFormatError(`there is no track ${change.track}`);
     if (change.form === 'sectors') {
       if (change.data.length !== TRACK_BYTES) throw new ChangesFormatError(`a track of sectors has ${change.data.length} bytes`);
-      image.set(change.data, change.track * TRACK_BYTES);
+      image.set(completeTrack(original, change).data, change.track * TRACK_BYTES);
       missing.delete(change.track);
     } else {
       // Under bit cells the image shows the track as it was imported.
@@ -175,6 +232,7 @@ export function sortChanges(
       original !== null &&
       original.length === DISK_BYTES &&
       change.form === 'sectors' &&
+      change.known === undefined &&
       sameBytes(trackOf(original, change.track), change.data);
     if (unchanged) forget.push(change.track);
     else store.push(change);

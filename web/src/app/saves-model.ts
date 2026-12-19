@@ -196,7 +196,7 @@ function ordered(changes: readonly TrackChange[]): TrackChange[] {
 }
 
 function sameTrack(a: TrackChange, b: TrackChange): boolean {
-  return a.track === b.track && a.form === b.form && (a.form === 'sectors' || a.bits === b.bits) && sameBytes(a.data, b.data);
+  return a.track === b.track && a.form === b.form && (a.form === 'sectors' || a.bits === b.bits) && a.known === b.known && sameBytes(a.data, b.data);
 }
 
 /**
@@ -211,9 +211,10 @@ export function changesStamp(changes: readonly TrackChange[]): string {
   const view = new DataView(head.buffer);
   for (const change of tracks) {
     view.setUint16(0, change.track, true);
-    view.setUint8(2, change.form === 'sectors' ? 1 : 2);
+    // A track in part is not the same as any whole track.
+    view.setUint8(2, change.known !== undefined ? 3 : change.form === 'sectors' ? 1 : 2);
     view.setUint8(3, 0);
-    view.setUint32(4, change.form === 'sectors' ? 0 : change.bits, true);
+    view.setUint32(4, change.known ?? (change.form === 'sectors' ? 0 : change.bits), true);
     crc = crc32(head, crc);
     crc = crc32(change.data, crc);
   }
@@ -301,7 +302,11 @@ export interface IncomingDisk {
    * and carries no tracks.
    */
   foreign: boolean;
-  /** The tracks that differ from the image (for a save disk: from a disk of zeroes). */
+  /**
+   * The tracks that differ from the image (for a save disk: from a disk of
+   * zeroes). Of a track of sectors, a file holds only the sectors that
+   * differ, if the image was at hand when it was written.
+   */
   tracks: TrackChange[];
 }
 
