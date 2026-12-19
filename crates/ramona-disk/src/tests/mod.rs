@@ -6,6 +6,7 @@
 //! (`vectors`).
 
 mod amigados;
+mod blank;
 mod fuzz;
 mod gzip;
 mod import;

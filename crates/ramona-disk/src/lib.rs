@@ -1,5 +1,6 @@
 //! Reading of floppy disk image files (ADF, ADZ, ZIP archives of ADF files),
-//! and the encoding of their tracks as bit streams.
+//! the encoding of their tracks as bit streams, and the making of an empty
+//! disk.
 //!
 //! Imported files are untrusted input: every reader here limits the sizes it
 //! accepts and never panics on malformed data.
@@ -11,6 +12,8 @@
 //!   sectors and blocks.
 //! - [`amigados`] reads the boot block and the volume name, for the game
 //!   library.
+//! - [`blank`] makes a formatted, empty disk to save on (requirement
+//!   DISK-6).
 //! - [`mfm`] turns a track of a disk image into the bit stream that the
 //!   drive delivers, and a bit stream back into sectors.
 //! - [`gzip`], [`zip`] and [`inflate`] are the readers of the containers.
@@ -23,6 +26,7 @@
 
 pub mod adf;
 pub mod amigados;
+pub mod blank;
 mod crc32;
 pub mod gzip;
 mod import;
@@ -32,6 +36,7 @@ pub mod zip;
 
 pub use adf::{ADF_HD_SIZE, ADF_SIZE, Adf, SizeClass};
 pub use amigados::{BootBlock, BootBlockKind, DiskInfo, FileSystem, disk_info, volume_name};
+pub use blank::{DiskDate, VolumeNameError, blank_data_disk};
 pub use crc32::crc32;
 pub use import::{
     Damage, FoundImage, ImageKind, ImportReport, Limit, Limits, Packing, SkipReason, SkippedItem,
