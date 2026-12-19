@@ -8,9 +8,11 @@ import { deflateRawSync, gzipSync } from 'node:zlib';
 
 import { CoreError } from '../../src/core/core.ts';
 import { MachineCore } from '../../src/core/machine-core.ts';
-import { parseStatus, STATUS_LEN, statusClock, statusLooksDifferent } from '../../src/core/machine-json.ts';
+import { parseStatus, STATUS_LEN, statusClock, statusDriveWork, statusLooksDifferent } from '../../src/core/machine-json.ts';
+import { applyChanges, decodeChanges, encodeChanges, TRACK_BYTES } from '../../src/emu/disk-changes.ts';
 import { builtCore, madeUpBytes } from './helpers.ts';
-import { keyboardByte, testRom, testRomColour } from '../test-rom.ts';
+import { standardTrackWords } from '../mfm.ts';
+import { keyboardByte, testRom, testRomColour, testTrackData } from '../test-rom.ts';
 import { storedZip } from '../zip.ts';
 
 const WIDTH = 736;
@@ -352,6 +354,129 @@ test('what the machine writes to a disk is told apart from the file it came from
   runUntilColour(other, testRomColour(), 300);
   assert.equal(status(other).drives[0]?.unsaved, false);
   assert.deepEqual(other.exportDisk(0)?.report.nonStandard, []);
+});
+
+/** Runs until the disk in DF0 holds written tracks, at most 200 fields. */
+function runUntilWritten(core: MachineCore): void {
+  for (let frame = 0; frame < 200 && status(core).drives[0]?.unsaved !== true; frame += 1) core.runFrame();
+  assert.equal(status(core).drives[0]?.unsaved, true, 'the program wrote to the disk');
+}
+
+test('the test encoder makes a standard track of the right size', () => {
+  const words = standardTrackWords(testTrackData(), 0, 250);
+  assert.equal(words.length, 250 + 11 * 544 + 250);
+  // Null bytes are the clock pattern, and every sector starts with two sync words.
+  assert.deepEqual(words.slice(0, 3), [0xaaaa, 0xaaaa, 0xaaaa]);
+  const syncs = words.flatMap((word, index) => (word === 0x4489 ? [index] : []));
+  assert.equal(syncs.length, 22);
+  assert.deepEqual(syncs.slice(0, 4), [252, 253, 252 + 544, 253 + 544]);
+  // No cell pattern breaks the rule: never two ones side by side, never more than three zeros (the sync words have their own).
+  const cells = words.map((word) => word.toString(2).padStart(16, '0')).join('');
+  assert.doesNotMatch(cells, /11/);
+  assert.equal((cells.match(/0000/g) ?? []).length, 0);
+  // The variant of the ROM carries these words, and is as long as any.
+  const rom = testRom({ diskWrite: 'standard' });
+  assert.equal(rom.length, 262_144);
+  assert.equal(new DataView(rom.buffer).getUint16(0x2000 + 2 * 252), 0x4489);
+  assert.throws(() => standardTrackWords(new Uint8Array(100), 0, 250), /a track holds 5632 bytes/);
+});
+
+test('a library disk goes in with its changes, and what the machine writes is collected track by track', async () => {
+  const core = await MachineCore.load(builtCore());
+  const image = madeUpBytes(DISK_SIZE, 40);
+  const written = testTrackData();
+  assert.equal(core.collectChanges(0), null, 'an empty drive has nothing');
+
+  const report = core.insertImage(0, 'Save.adf', image, new Uint8Array(), false);
+  assert.deepEqual(report, { drive: 0, inserted: 'Save.adf', packing: 'plain', images: ['Save.adf'], skipped: [], replaced: false, error: null });
+  assert.equal(status(core).drives[0]?.modified, false);
+  assert.equal(core.collectChanges(0), null, 'nothing was written yet');
+
+  // The program writes a standard track 0, as the operating system's disk code would.
+  assert.ok(core.start('a500', testRom({ diskWrite: 'standard' }), 48_000, 1).ok);
+  runUntilWritten(core);
+  const work = statusDriveWork(core.status(), 0);
+  assert.deepEqual(work, { unsaved: true, motor: true });
+  assert.deepEqual(statusDriveWork(core.status(), 1), { unsaved: false, motor: false });
+  // The transfer may still be running: a few fields more, and the track is complete.
+  for (let frame = 0; frame < 20; frame += 1) core.runFrame();
+
+  const block = core.collectChanges(0);
+  assert.ok(block !== null);
+  const changes = decodeChanges(block);
+  assert.deepEqual(changes.map((change) => [change.track, change.form, change.bits, change.data.length]), [[0, 'sectors', 0, TRACK_BYTES]]);
+  assert.ok(Buffer.from(changes[0]?.data ?? []).equals(Buffer.from(written)), 'the sectors hold what the program wrote');
+  // Collected is saved: the flag is down, and a second collection has nothing.
+  assert.equal(status(core).drives[0]?.unsaved, false);
+  assert.equal(status(core).drives[0]?.modified, true);
+  assert.equal(core.collectChanges(0), null);
+
+  // The page's own arithmetic and the core agree on the changed image.
+  const expected = applyChanges(image, changes);
+  assert.deepEqual(expected.missing, []);
+  const exported = core.exportDisk(0);
+  assert.deepEqual(exported?.report.nonStandard, []);
+  assert.ok(Buffer.from(exported?.data ?? []).equals(Buffer.from(expected.image)));
+  assert.ok(Buffer.from(expected.image.subarray(0, TRACK_BYTES)).equals(Buffer.from(written)));
+
+  // Another machine, as after the page was closed: the original and the stored block make the changed disk.
+  const later = await MachineCore.load(builtCore());
+  const again = later.insertImage(1, 'Save.adf', image, encodeChanges(changes), true);
+  assert.equal(again.error, null);
+  assert.equal(later.collectChanges(1), null, 'stored changes are not new ones');
+  const drive = statusOf(later, 1);
+  assert.deepEqual([drive?.hasDisk, drive?.writeProtected, drive?.unsaved, drive?.modified], [true, true, false, true]);
+  assert.ok(Buffer.from(later.exportDisk(1)?.data ?? []).equals(Buffer.from(expected.image)));
+});
+
+function statusOf(core: MachineCore, drive: number): ReturnType<typeof parseStatus>['drives'][number] | undefined {
+  return status(core).drives[drive];
+}
+
+test('a track that is no standard track is collected as its bit cells, and comes back as it was', async () => {
+  const core = await MachineCore.load(builtCore());
+  const image = madeUpBytes(DISK_SIZE, 41);
+  assert.equal(core.insertImage(0, 'Save.adf', image, new Uint8Array(), false).error, null);
+  assert.ok(core.start('a500', testRom({ diskWrite: true }), 48_000, 1).ok);
+  runUntilWritten(core);
+  for (let frame = 0; frame < 20; frame += 1) core.runFrame();
+
+  const block = core.collectChanges(0);
+  assert.ok(block !== null);
+  const changes = decodeChanges(block);
+  assert.deepEqual(changes.map((change) => [change.track, change.form]), [[0, 'bit-cells']]);
+  const cells = changes[0];
+  assert.ok(cells !== undefined && cells.bits > 90_000 && cells.data.length === Math.ceil(cells.bits / 8));
+  // The program wrote the pattern 1010…: that is what the cells are.
+  assert.ok(cells.data.subarray(0, cells.data.length - 1).every((byte) => byte === 0xaa));
+  assert.equal(core.collectChanges(0), null);
+
+  // An image cannot hold the track, and the export goes on saying so after the collection.
+  const exported = core.exportDisk(0);
+  assert.deepEqual(exported?.report.nonStandard, [0]);
+  assert.ok(Buffer.from(exported?.data ?? []).equals(Buffer.from(image)));
+  assert.deepEqual(applyChanges(image, changes).missing, [0]);
+
+  // Put in again with the stored cells, the disk has the track as the program wrote it.
+  const later = await MachineCore.load(builtCore());
+  assert.equal(later.insertImage(0, 'Save.adf', image, encodeChanges(changes), false).error, null);
+  assert.deepEqual(later.exportDisk(0)?.report.nonStandard, [0]);
+  assert.equal(later.collectChanges(0), null);
+});
+
+test('an image of the wrong size, or changes that are not in the agreed form, put nothing into the drive', async () => {
+  const core = await MachineCore.load(builtCore());
+  const image = madeUpBytes(DISK_SIZE, 42);
+  assert.equal(core.insertImage(0, 'Short.adf', image.subarray(0, 1000), new Uint8Array(), false).error, 'no-image');
+  assert.equal(core.insertImage(0, 'Game.adf', image, new Uint8Array([1, 2, 3]), false).error, 'bad-changes');
+  assert.equal(status(core).drives[0]?.hasDisk, false);
+  assert.equal(core.insertImage(4, 'Game.adf', image, new Uint8Array(), false).error, 'no-drive');
+  // A disk that is in the drive stays when the next one is refused.
+  assert.equal(core.insertImage(0, 'Game.adf', image, new Uint8Array(), false).error, null);
+  const refused = core.insertImage(0, 'Other.adf', image, new Uint8Array([9]), false);
+  assert.equal(refused.error, 'bad-changes');
+  assert.ok(Buffer.from(core.exportDisk(0)?.data ?? []).equals(Buffer.from(image)));
+  assert.equal(core.exportDisk(0)?.report.name, 'Game.adf');
 });
 
 test('the status block tells lights from counters', async () => {

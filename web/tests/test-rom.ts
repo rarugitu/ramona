@@ -36,12 +36,20 @@
 // track in the standard format, on purpose: the test needs a disk that
 // was written to, not a file system. Only then does it go into the loop.
 //
+// The fourth variant writes a track in the standard format instead, as the
+// operating system's own disk code would: eleven sectors with their headers
+// and checksums, encoded by `tests/mfm.ts`. The words lie in the ROM, are
+// copied to Chip memory and go out by DMA in the same way. The data of the
+// sectors is `testTrackData`, so a test can look for it in a disk image.
+//
 // # The instructions
 //
 // Encoded by hand from the instruction formats of Motorola's "M68000
 // Family Programmer's Reference Manual"; register addresses from the Amiga
 // Hardware Reference Manual (HRM), Appendix B (custom chips) and Appendix F
 // (the 8520s).
+
+import { standardTrackWords, TRACK_DATA_BYTES } from './mfm.ts';
 
 /** The size of the image: 256 KB. */
 export const TEST_ROM_SIZE = 0x4_0000;
@@ -101,15 +109,53 @@ const DISK_BUFFER = 0x1_0000;
 /** How many words it writes: a little more than the 6,350 a track holds, so that the whole track is covered. */
 const DISK_WORDS = 6500;
 
-/** Writes one track of drive DF0 full of the pattern $AAAA. Registers: Amiga Hardware Reference Manual, chapter 8 and Appendices B and F. */
-function writeTrack(p: Program): void {
+/** Where the fourth variant keeps the words of its track, as an offset into the ROM. */
+const TRACK_IN_ROM = 0x2000;
+/**
+ * How many null bytes it writes in front of the sectors and again behind
+ * them. The whole write is longer than a track, so its end runs over its
+ * beginning: it is the second gap that lands on the first, and every sector
+ * stays whole.
+ */
+const TRACK_GAP_BYTES = 250;
+
+/**
+ * What the fourth variant writes into the eleven sectors of track 0: 5,632
+ * bytes that no disk of the tests holds otherwise.
+ */
+export function testTrackData(): Uint8Array<ArrayBuffer> {
+  const data = new Uint8Array(TRACK_DATA_BYTES);
+  for (let index = 0; index < data.length; index += 1) data[index] = (index * 7 + (index >> 8) * 13 + 0x5a) & 0xff;
+  return data;
+}
+
+/** The words the fourth variant writes: a standard track 0 with `testTrackData` in it. */
+function standardTrack(): number[] {
+  return standardTrackWords(testTrackData(), 0, TRACK_GAP_BYTES);
+}
+
+/**
+ * Writes one track of drive DF0: `count` words, either the pattern $AAAA
+ * or, with `fromRom`, words copied from the ROM. Registers: Amiga Hardware
+ * Reference Manual, chapter 8 and Appendices B and F.
+ */
+function writeTrack(p: Program, count: number, fromRom: number | null): void {
   // LEA $00010000,A3            the buffer in Chip memory
   p.put(0x47f9, DISK_BUFFER >>> 16, DISK_BUFFER & 0xffff);
-  // MOVE.W #6500,D0
-  p.put(0x303c, DISK_WORDS);
+  if (fromRom !== null) {
+    // LEA $00F82000,A2          the words of the track in the ROM
+    p.put(0x45f9, (ROM_BASE + fromRom) >>> 16, (ROM_BASE + fromRom) & 0xffff);
+  }
+  // MOVE.W #count,D0
+  p.put(0x303c, count);
   const fill = p.here;
-  // MOVE.W #$AAAA,(A3)+         the pattern: clock bits only
-  p.put(0x36fc, 0xaaaa);
+  if (fromRom === null) {
+    // MOVE.W #$AAAA,(A3)+       the pattern: clock bits only
+    p.put(0x36fc, 0xaaaa);
+  } else {
+    // MOVE.W (A2)+,(A3)+
+    p.put(0x36da);
+  }
   // SUBQ.W #1,D0
   p.put(0x5340);
   // BNE.S fill
@@ -152,10 +198,10 @@ function writeTrack(p: Program): void {
   p.put(0x317c, 0x0002, 0x009c);
   // MOVE.W #$8210,$0096(A0)     DMACON: set, all DMA on, disk DMA
   p.put(0x317c, 0x8210, 0x0096);
-  // MOVE.W #$D964,$0024(A0)     DSKLEN: DMA on, write, 6,500 words ($1964).
-  p.put(0x317c, 0xc000 | DISK_WORDS, 0x0024);
-  // MOVE.W #$D964,$0024(A0)     Written twice: only then does the transfer start.
-  p.put(0x317c, 0xc000 | DISK_WORDS, 0x0024);
+  // MOVE.W #$C000+count,$0024(A0)  DSKLEN: DMA on, write, and the number of words.
+  p.put(0x317c, 0xc000 | count, 0x0024);
+  // MOVE.W #$C000+count,$0024(A0)  Written twice: only then does the transfer start.
+  p.put(0x317c, 0xc000 | count, 0x0024);
   const busy = p.here;
   // BTST #1,$001F(A0)           DSKBLK, bit 1 of INTREQR ($DFF01E; its low byte is at $DFF01F):
   //                             set when the last word is out
@@ -166,7 +212,7 @@ function writeTrack(p: Program): void {
   p.put(0x317c, 0x4000, 0x0024);
 }
 
-function program(withSound: boolean, withDiskWrite: boolean): number[] {
+function program(withSound: boolean, diskWrite: 'pattern' | 'standard' | null): number[] {
   const p = new Program();
 
   // LEA $DFF000,A0            the custom chip registers
@@ -202,7 +248,8 @@ function program(withSound: boolean, withDiskWrite: boolean): number[] {
     p.put(0x317c, 0x8201, 0x0096);
   }
 
-  if (withDiskWrite) writeTrack(p);
+  if (diskWrite === 'pattern') writeTrack(p, DISK_WORDS, null);
+  if (diskWrite === 'standard') writeTrack(p, standardTrack().length, TRACK_IN_ROM);
 
   // MOVEQ #0,D2               D2: the byte the keyboard sent last
   p.put(0x7400);
@@ -266,8 +313,12 @@ function program(withSound: boolean, withDiskWrite: boolean): number[] {
 export interface TestRomOptions {
   /** Play a square wave on audio channel 0. */
   sound?: boolean;
-  /** Write a track of the disk in DF0 before anything else. The machine waits for a disk to be there. */
-  diskWrite?: boolean;
+  /**
+   * Write a track of the disk in DF0 before anything else: `true` for a
+   * track that is in no standard format, `'standard'` for a standard track
+   * that holds `testTrackData`. The machine waits for a disk to be there.
+   */
+  diskWrite?: boolean | 'standard';
 }
 
 /** The test ROM: 256 KB. */
@@ -279,7 +330,11 @@ export function testRom(options: TestRomOptions = {}): Uint8Array<ArrayBuffer> {
   // points into slow memory, which is there whatever the overlay does.
   view.setUint32(0, 0x00c1_0000);
   view.setUint32(4, ROM_BASE + ENTRY);
-  program(options.sound === true, options.diskWrite === true).forEach((word, index) => view.setUint16(ENTRY + 2 * index, word));
+  const diskWrite = options.diskWrite === 'standard' ? 'standard' : options.diskWrite === true ? 'pattern' : null;
+  const words = program(options.sound === true, diskWrite);
+  if (ENTRY + 2 * words.length > TRACK_IN_ROM) throw new Error('the program runs into the words of the track');
+  words.forEach((word, index) => view.setUint16(ENTRY + 2 * index, word));
+  if (diskWrite === 'standard') standardTrack().forEach((word, index) => view.setUint16(TRACK_IN_ROM + 2 * index, word));
   return rom;
 }
 

@@ -157,7 +157,7 @@ test('an unknown address inside the app leads to the library', async ({ page }) 
   await openApp(page, '#/no-such-view');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
   await expect(page.locator('#view-library')).toContainText('No games yet');
-  await expect(page.locator('#view-library')).toContainText('Importing game disks is not part of this version');
+  await expect(page.locator('#view-library')).toContainText('Ramona ships no games: add disk images of your own');
   await page.getByRole('link', { name: 'Set up Kickstart ROMs' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kickstart ROMs');
 });

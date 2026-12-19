@@ -4,8 +4,13 @@
 // The worker is started the first time it is needed (a start, or a disk put
 // into a drive) and then stays: the machine and its disks live in it. If the
 // core stops, the worker is of no more use; it is ended, the views say what
-// happened, and the next start makes a new one. Disks that were in the
-// drives are gone then, with anything the machine had written to them.
+// happened, and the next start makes a new one. The drives are empty then.
+//
+// Disks come from the game library (`library.ts`), which also stores what
+// the machine writes to them: this file only carries the bytes. The worker
+// hands written tracks over early and often (see `../emu/protocol.ts`), so
+// what is lost when the core stops or the page is closed is at most the
+// last second of writing.
 
 import { describeError } from '../core/core.ts';
 import {
@@ -59,9 +64,22 @@ export interface SpeedState {
   picturesSkipped: number;
 }
 
+/** Which disk of the library is in a drive. */
+export interface SlotDisk {
+  gameId: string;
+  /** The identity of the disk in its game: what the machine writes is stored under it. */
+  diskId: string;
+  /** The image, by its checksum. */
+  sha256: string;
+  /** The number made up for this insertion: the worker's changes carry it. */
+  token: number;
+}
+
 export interface DriveSlot {
   /** The name of the disk image in the drive, or `null`. */
   name: string | null;
+  /** The library's disk in the drive, or `null`. */
+  disk: SlotDisk | null;
   /** What became of the last file offered to this drive. */
   report: InsertReport | null;
   /** A file is being read. */
@@ -71,7 +89,7 @@ export interface DriveSlot {
 }
 
 const OFF: MachineState = { phase: 'off', pausedBy: null, facts: null, problem: null, crash: null };
-const EMPTY_SLOT: DriveSlot = { name: null, report: null, busy: false, problem: null };
+const EMPTY_SLOT: DriveSlot = { name: null, disk: null, report: null, busy: false, problem: null };
 
 export const machineState = new Observable<MachineState>(OFF);
 /** The lights and the drives. Changes only when something a person can see changes. */
@@ -90,6 +108,11 @@ const lastStatus = new Uint8Array(STATUS_LEN);
 let nextRequest = 1;
 const insertWaiters = new Map<number, (report: InsertReport | null) => void>();
 const exportWaiters = new Map<number, (result: ExportedDisk | null) => void>();
+const flushWaiters = new Map<number, () => void>();
+let stopWaiters: (() => void)[] = [];
+let changeSink: ((token: number, block: Uint8Array<ArrayBuffer>) => void) | null = null;
+let unstoredCheck: (() => boolean) | null = null;
+let nextToken = 1;
 
 export interface ExportedDisk {
   report: ExportReport;
@@ -100,7 +123,8 @@ function patch(change: Partial<MachineState>): void {
   machineState.set({ ...machineState.get(), ...change });
 }
 
-function patchSlot(drive: number, change: Partial<DriveSlot>): void {
+/** Changes what is known about a drive: for the library, which fills the drives. */
+export function patchSlot(drive: number, change: Partial<DriveSlot>): void {
   driveSlots.set(driveSlots.get().map((slot, index) => (index === drive ? { ...slot, ...change } : slot)));
 }
 
@@ -129,8 +153,12 @@ function lost(reason: string): void {
   workerReady = null;
   for (const waiter of insertWaiters.values()) waiter(null);
   for (const waiter of exportWaiters.values()) waiter(null);
+  for (const waiter of flushWaiters.values()) waiter();
+  for (const waiter of stopWaiters) waiter();
   insertWaiters.clear();
   exportWaiters.clear();
+  flushWaiters.clear();
+  stopWaiters = [];
   lastStatus.fill(0);
   machineStatus.set(null);
   speedState.set(null);
@@ -172,6 +200,16 @@ function receive(message: FromWorker): void {
       takeStatus(message.status, 0, true);
       speedState.set(null);
       patch({ phase: 'off', pausedBy: null, facts: null });
+      for (const waiter of stopWaiters) waiter();
+      stopWaiters = [];
+      return;
+    case 'changes':
+      takeStatus(message.status, 0, true);
+      changeSink?.(message.token, new Uint8Array(message.block));
+      return;
+    case 'flushed':
+      flushWaiters.get(message.id)?.();
+      flushWaiters.delete(message.id);
       return;
     case 'inserted':
       takeStatus(message.status, 0, true);
@@ -260,9 +298,11 @@ export async function startMachine(preset: string, romSha1: string, drives: numb
   try {
     const [ready, rom] = await Promise.all([ensureWorker(), romBytes(romSha1)]);
     if (rom === null) {
-      patch({ phase: 'off', problem: { kind: 'rom-gone' } });
+      if (machineState.get().phase === 'starting') patch({ phase: 'off', problem: { kind: 'rom-gone' } });
       return;
     }
+    // Switched off again while the ROM was being fetched.
+    if (machineState.get().phase !== 'starting') return;
     const audio = await connectSound();
     const image = rom.slice().buffer;
     const message: ToWorker = { type: 'start', preset, rom: image, audioRate: soundSampleRate(), drives, audio };
@@ -309,6 +349,18 @@ export function powerOffMachine(): void {
   if (isOn()) send({ type: 'stop' });
 }
 
+/**
+ * Turns the machine off and waits until it is: what it wrote to its disks
+ * has been handed over by then. Resolves at once if it is off already.
+ */
+export function stopMachine(): Promise<void> {
+  if (!isOn()) return Promise.resolve();
+  return new Promise((resolve) => {
+    stopWaiters.push(resolve);
+    send({ type: 'stop' });
+  });
+}
+
 export function sendKey(raw: number, down: boolean): void {
   if (isOn()) send({ type: 'key', raw, down });
 }
@@ -327,40 +379,82 @@ export function sendMouseButtons(bits: number): void {
   if (isOn()) send({ type: 'mouse-buttons', port: MOUSE_PORT, bits });
 }
 
-/**
- * Reads a file and puts the first disk image in it into a drive. Works
- * while the machine is off as well. The outcome is in `driveSlots`.
- */
-export async function insertDisk(drive: number, file: File): Promise<void> {
-  if (driveSlots.get()[drive]?.busy !== false) return;
-  if (file.size > MAX_DISK_FILE) {
-    patchSlot(drive, { report: null, problem: 'too-large' });
-    return;
-  }
-  patchSlot(drive, { busy: true, problem: null });
-  try {
-    const data = await file.arrayBuffer();
-    const ready = await ensureWorker();
-    const id = nextRequest++;
-    const answer = new Promise<InsertReport | null>((resolve) => insertWaiters.set(id, resolve));
-    const message: ToWorker = { type: 'insert', id, drive, name: file.name, data, writeProtected: false };
-    ready.postMessage(message, [data]);
-    const report = await answer;
-    // `null`: the worker was lost meanwhile, and the views say so already.
-    if (report === null) return;
-    // No file names in the log: see `log.ts`.
-    log('info', `A file was offered to DF${drive}: ${report.error ?? 'a disk went in'}, ${report.skipped.length} left out.`);
-    patchSlot(drive, { busy: false, report, problem: null, ...(report.inserted !== null ? { name: report.inserted } : {}) });
-  } catch (error) {
-    const reason = describeError(error);
-    log('error', `A disk file could not be read: ${reason}`);
-    patchSlot(drive, { busy: false, report: null, problem: reason });
-  }
+/** A number for one insertion of a disk, never used twice in a visit. */
+export function newDiskToken(): number {
+  return nextToken++;
 }
 
+/** Whether the machine's worker exists: without it no drive holds a disk. */
+export function hasWorker(): boolean {
+  return worker !== null;
+}
+
+/**
+ * Puts a disk of the library into a drive: its plain image as it was
+ * imported, and the changes stored for it as a block of
+ * `../emu/disk-changes.ts`. Both buffers are handed to the worker and are
+ * of no use to the caller afterwards. Works while the machine is off as
+ * well. Returns what the core said, or `null` if the worker was lost.
+ */
+export async function insertImage(
+  drive: number,
+  disk: SlotDisk,
+  name: string,
+  image: Uint8Array<ArrayBuffer>,
+  changes: Uint8Array<ArrayBuffer>,
+  writeProtected: boolean,
+): Promise<InsertReport | null> {
+  const ready = await ensureWorker();
+  const id = nextRequest++;
+  const answer = new Promise<InsertReport | null>((resolve) => insertWaiters.set(id, resolve));
+  const message: ToWorker = {
+    type: 'insert-image',
+    id,
+    drive,
+    token: disk.token,
+    name,
+    image: image.buffer,
+    changes: changes.buffer,
+    writeProtected,
+  };
+  ready.postMessage(message, [image.buffer, changes.buffer]);
+  const report = await answer;
+  // `null`: the worker was lost meanwhile, and the views say so already.
+  if (report === null) return null;
+  // No file names in the log: see `log.ts`.
+  log('info', `A disk was offered to DF${drive}: ${report.error ?? 'it went in'}.`);
+  if (report.inserted !== null) patchSlot(drive, { name: report.inserted, disk });
+  return report;
+}
+
+/** Takes the disk out of a drive. What the machine wrote to it is handed over first. */
 export function ejectDisk(drive: number): void {
   if (!send({ type: 'eject', drive })) return;
-  patchSlot(drive, { name: null, report: null, problem: null });
+  patchSlot(drive, { name: null, disk: null, report: null, problem: null });
+}
+
+/**
+ * Asks the worker to hand over, now, everything the machine wrote to the
+ * disks in its drives, and waits until it has. Resolves at once if there is
+ * no worker.
+ */
+export function flushDisks(): Promise<void> {
+  if (worker === null) return Promise.resolve();
+  const id = nextRequest++;
+  return new Promise((resolve) => {
+    flushWaiters.set(id, resolve);
+    send({ type: 'flush', id });
+  });
+}
+
+/** Where the tracks go that the machine wrote: the block of one disk, named by the token of its insertion. */
+export function setChangeSink(sink: ((token: number, block: Uint8Array<ArrayBuffer>) => void) | null): void {
+  changeSink = sink;
+}
+
+/** A second opinion for the question before the page closes: whether changes are still on their way into storage. */
+export function setUnstoredCheck(check: (() => boolean) | null): void {
+  unstoredCheck = check;
 }
 
 export function setWriteProtected(drive: number, on: boolean): void {
@@ -379,9 +473,10 @@ export async function exportDisk(drive: number): Promise<ExportedDisk | null> {
   return answer;
 }
 
-/** Whether a disk in any drive holds something the machine wrote that is in no file yet. */
+/** Whether something the machine wrote to a disk is not in the browser's storage yet. */
 export function hasUnsavedDisks(): boolean {
-  return machineStatus.get()?.drives.some((drive) => drive.unsaved) ?? false;
+  const waiting = machineStatus.get()?.drives.some((drive) => drive.unsaved) ?? false;
+  return waiting || unstoredCheck?.() === true;
 }
 
 /** One line for the diagnostics text. No file names. */
@@ -405,13 +500,16 @@ export function describeMachine(): string {
   return parts.join('; ');
 }
 
-/** Sets up what does not belong to any view: pausing while hidden, and the warning before unsaved changes are lost. */
+/** Sets up what does not belong to any view: pausing while hidden, and keeping what the machine wrote when the page goes. */
 export function startEmulatorWatch(): void {
   // Requirement PLAY-5: a hidden session pauses and goes silent, and goes
   // on when the user returns.
   document.addEventListener('visibilitychange', () => {
     const state = machineState.get();
     if (document.hidden) {
+      // A hidden page may be ended without another word, on a tablet
+      // especially: whatever was written goes into storage now.
+      void flushDisks();
       if (state.phase === 'running' && playSettings.get().pauseWhenHidden) {
         pauseMachine('hidden');
         suspendSound(true);
@@ -421,9 +519,14 @@ export function startEmulatorWatch(): void {
       resumeMachine();
     }
   });
-  // What the machine wrote to a disk is in memory only. The browser asks
-  // before the page goes, in its own words.
+  // The last chance on the way out. The page may be gone before the answer
+  // arrives, which is why the worker does not wait for this to hand over.
+  window.addEventListener('pagehide', () => void flushDisks());
+  // What the machine wrote in the last moments may not be stored yet. The
+  // browser asks before the page goes, in its own words.
   window.addEventListener('beforeunload', (event) => {
-    if (hasUnsavedDisks()) event.preventDefault();
+    if (!hasUnsavedDisks()) return;
+    void flushDisks();
+    event.preventDefault();
   });
 }

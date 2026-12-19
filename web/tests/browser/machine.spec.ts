@@ -330,7 +330,7 @@ test('disks go into the drive from ADF, ADZ and ZIP files, and come out again', 
   await expect(df0.locator('.drive-disk')).toHaveText('Disk: Game (Disk 1).adf');
   const report = df0.locator('.drive-report');
   await expect(report).toContainText('Game (Disk 1).adf is in DF0, unpacked from a ZIP archive.');
-  await expect(report).toContainText('The file holds more disk images, which were not inserted: Game (Disk 2).adf.');
+  await expect(report).toContainText('The file holds more disk images, which were added to the library with it: Game (Disk 2).adf.');
   const skipped = report.locator('table.skipped tbody tr');
   await expect(skipped).toHaveCount(2);
   await expect(skipped.nth(0).getByRole('rowheader')).toHaveText('read me.txt');
@@ -361,7 +361,7 @@ test('disks go into the drive from ADF, ADZ and ZIP files, and come out again', 
   expect(errors).toEqual([]);
 });
 
-test('a disk the machine wrote to is marked, and its changes are not thrown away without asking', async ({ page, installHooks, coreFacts }) => {
+test('what the machine writes to a disk is stored in the browser, and nothing has to be asked before the disk comes out', async ({ page, installHooks, coreFacts }) => {
   const errors = watchErrors(page);
   // This ROM writes one track of the disk in DF0 before it does anything else.
   await openMachineWithTestRom(page, installHooks, coreFacts, { diskWrite: true });
@@ -370,35 +370,35 @@ test('a disk the machine wrote to is marked, and its changes are not thrown away
   await pick(page, 0, 'Save disk.adf', image);
   await expect(df0.locator('.drive-disk')).toHaveText('Disk: Save disk.adf');
   await expect(df0).toHaveAttribute('data-unsaved', 'false');
+  await expect(df0).toHaveAttribute('data-changed', 'false');
   await expect(df0.locator('.unsaved')).toBeHidden();
+  await expect(df0.getByRole('button', { name: 'Restore the original of the disk in DF0' })).toBeHidden();
 
   await startMachine(page);
-  // The machine writes, and the page says that the disk now holds something no file has.
-  await expect(df0).toHaveAttribute('data-unsaved', 'true', { timeout: 15_000 });
-  await expect(df0.locator('.unsaved')).toHaveText(
-    'The machine has written to this disk. The changes are kept in memory only and are lost when this page is closed. Download the disk as ADF to keep them; your original file is never changed.',
-  );
+  // The machine writes; the worker hands the track over, and the page stores it.
+  await expect(df0).toHaveAttribute('data-changed', 'true', { timeout: 15_000 });
+  await expect(df0).toHaveAttribute('data-unsaved', 'false');
+  // What the test ROM wrote is no standard track: it is kept as it is, and the page says so.
+  const stored =
+    'The machine has written to this disk: 1 track differs from the image you imported. The changes are stored in this browser and come back with the disk. It is not in the standard format (a game’s own format, or copy protection): Ramona keeps such tracks as they are, and an ADF file cannot hold them.';
+  await expect(df0.locator('.unsaved')).toHaveText(stored);
   await expectPicture(page, testRomColour(), 'the program went on after writing');
 
-  // Eject asks first, and "keep" keeps.
-  const eject = df0.getByRole('button', { name: 'Eject the disk in DF0' });
-  await eject.click();
-  const confirm = df0.locator('.drive-confirm');
-  await expect(confirm).toHaveText(/The disk in DF0 holds changes that are in no file yet\. Taking it out discards them\./);
-  await expect(confirm.getByRole('button', { name: 'Keep the disk' })).toBeFocused();
-  await expectBasicAccessibility(page);
-  await confirm.getByRole('button', { name: 'Keep the disk' }).click();
-  await expect(confirm).toBeHidden();
-  await expect(df0.locator('.drive-disk')).toHaveText('Disk: Save disk.adf');
+  // The disk comes out without a question: nothing is lost by it.
+  await df0.getByRole('button', { name: 'Eject the disk in DF0' }).click();
+  await expect(df0.locator('.drive-disk')).toHaveText('No disk in the drive.');
+  await expect(df0.locator('.drive-confirm')).toBeHidden();
+  await expect(df0.locator('.unsaved')).toBeHidden();
 
-  // So does a new disk for the same drive.
-  await pick(page, 0, 'Other.adf', madeUpBytes(DISK_SIZE, 72));
-  await expect(confirm.getByRole('button', { name: 'Discard the changes and insert the new disk' })).toBeVisible();
-  await confirm.getByRole('button', { name: 'Keep the disk' }).click();
+  // It is in the library like any import, and goes back in from there with what was written.
+  await page.getByLabel('A disk from the library for DF0').selectOption({ label: 'Disk 1: Save disk.adf' });
+  await df0.getByRole('button', { name: 'Insert the chosen disk into DF0' }).click();
   await expect(df0.locator('.drive-disk')).toHaveText('Disk: Save disk.adf');
+  await expect(df0.locator('.drive-game')).toHaveText('The disk of Save disk.');
+  await expect(df0).toHaveAttribute('data-changed', 'true');
+  await expect(df0.locator('.unsaved')).toHaveText(stored);
 
-  // The download holds what an ADF can hold. What the test ROM wrote is no
-  // standard track, and the page says that it is missing from the file.
+  // The download holds what an ADF can hold, and the page says what is missing from it.
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     df0.getByRole('button', { name: 'Download the disk in DF0 as ADF' }).click(),
@@ -407,28 +407,77 @@ test('a disk the machine wrote to is marked, and its changes are not thrown away
   await expect(df0).toContainText(
     'Save disk.adf was handed to the browser as a download. 1 track that the machine wrote cannot be stored in an ADF file',
   );
-  await expect(df0).toHaveAttribute('data-unsaved', 'true');
 
-  // Discarding is possible, after the question.
-  await eject.click();
-  await confirm.getByRole('button', { name: 'Discard the changes and eject' }).click();
-  await expect(df0.locator('.drive-disk')).toHaveText('No disk in the drive.');
-  await expect(df0).toHaveAttribute('data-unsaved', 'false');
+  // "Restore original disk" asks first, and "keep" keeps.
+  const restore = df0.getByRole('button', { name: 'Restore the original of the disk in DF0' });
+  await restore.click();
+  const confirm = df0.locator('.drive-confirm');
+  await expect(confirm).toContainText('Restore Save disk.adf to the image you imported? Everything the machine has written to this disk is deleted.');
+  await expect(confirm.getByRole('button', { name: 'Keep the changes' })).toBeFocused();
+  await expectBasicAccessibility(page);
+  await confirm.getByRole('button', { name: 'Keep the changes' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(restore).toBeFocused();
+  await expect(df0).toHaveAttribute('data-changed', 'true');
+
+  await restore.click();
+  await confirm.getByRole('button', { name: 'Delete the changes' }).click();
+  await expect(df0).toHaveAttribute('data-changed', 'false');
   await expect(df0.locator('.unsaved')).toBeHidden();
+  await expect(df0.locator('.drive-disk')).toHaveText('Disk: Save disk.adf');
+  await expect(df0.locator('.drive-announce')).toHaveText('Save disk.adf is the imported image again.');
+  await expect(restore).toBeHidden();
   expect(errors).toEqual([]);
 });
 
-test('closing the page asks first while a disk holds unsaved changes', async ({ page, installHooks, coreFacts, browserName }) => {
+/**
+ * Takes hold of the stores that changes of disks go into, from a connection
+ * of the test's own, so that the app's next write has to wait: the state in
+ * which something the machine wrote is not stored yet. `__releaseStores`
+ * lets go.
+ */
+async function holdChangeStores(page: import('@playwright/test').Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const opening = indexedDB.open('ramona');
+        opening.onerror = () => reject(opening.error ?? new Error('the database did not open'));
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const transaction = database.transaction(['disk-changes', 'disk-changes-meta'], 'readwrite');
+          const store = transaction.objectStore('disk-changes-meta');
+          let holding = true;
+          (window as Window & { __releaseStores?: () => void }).__releaseStores = () => {
+            holding = false;
+          };
+          // A transaction lives for as long as it has a request to answer.
+          const again = (): void => {
+            if (holding) store.count().onsuccess = again;
+          };
+          again();
+          transaction.oncomplete = () => database.close();
+          resolve();
+        };
+      }),
+  );
+}
+
+test('while something the machine wrote is not stored yet, the page says so, and closing asks first', async ({ page, installHooks, coreFacts, browserName }) => {
   await openMachineWithTestRom(page, installHooks, coreFacts, { diskWrite: true });
+  const df0 = page.locator('.drive[data-drive="0"]');
   await pick(page, 0, 'Save disk.adf', madeUpBytes(DISK_SIZE, 73));
+  await expect(df0.locator('.drive-disk')).toHaveText('Disk: Save disk.adf');
+  await holdChangeStores(page);
   await startMachine(page);
-  await expect(page.locator('.drive[data-drive="0"]')).toHaveAttribute('data-unsaved', 'true', { timeout: 15_000 });
+  await expect(df0.locator('.unsaved')).toHaveText('Storing what the machine wrote to this disk…', { timeout: 15_000 });
+  await expect(df0).toHaveAttribute('data-unsaved', 'true');
+  await expect(df0).toHaveAttribute('data-changed', 'false');
 
   // The browser asks in its own words; the page only says that there is a reason.
   const asked = page.waitForEvent('dialog', { timeout: 5000 }).then(
     async (dialog) => {
       const type = dialog.type();
-      await dialog.accept();
+      await dialog.dismiss();
       return type;
     },
     () => null,
@@ -443,6 +492,19 @@ test('closing the page asks first while a disk holds unsaved changes', async ({ 
     return;
   }
   expect(type).toBe('beforeunload');
+
+  // The user stayed. Once the write is through, the changes are stored, and nothing is left to ask about.
+  await page.evaluate(() => (window as Window & { __releaseStores?: () => void }).__releaseStores?.());
+  await expect(df0).toHaveAttribute('data-unsaved', 'false');
+  await expect(df0).toHaveAttribute('data-changed', 'true');
+  let askedAgain = false;
+  page.on('dialog', (dialog) => {
+    askedAgain = true;
+    void dialog.accept();
+  });
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => page.isClosed()).toBe(true);
+  expect(askedAgain, 'nothing is unsaved any more').toBe(false);
 });
 
 test('a file dropped on the Machine view goes into DF0, and a second drive can be added', async ({ page, installHooks, coreFacts }) => {

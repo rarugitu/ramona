@@ -7,10 +7,11 @@
 
 import { describeError } from '../core/core.ts';
 import { MachineCore } from '../core/machine-core.ts';
-import { STATUS_LEN, statusClock, statusFrames, type MachineFacts } from '../core/machine-json.ts';
+import { DRIVE_SLOTS, STATUS_LEN, statusClock, statusDriveWork, statusFrames, type MachineFacts } from '../core/machine-json.ts';
 import { EARLY_MS, MAX_FRAMES_PER_TICK, Pacer, SpeedMeter } from '../emu/pacing.ts';
 import {
   AUDIO_CHUNK_VALUES,
+  CHANGES_INTERVAL_MS,
   frameBufferLength,
   MAX_FRAME_BUFFERS,
   type FromWorker,
@@ -50,12 +51,54 @@ const mouse = [
   { dx: 0, dy: 0 },
 ];
 
+/** The page's token for the disk in each drive, or `null`. */
+const diskTokens: (number | null)[] = Array.from({ length: DRIVE_SLOTS }, () => null);
+/** Since when the disk in each drive has held tracks the page does not have, or `null`. */
+const writtenSince: (number | null)[] = Array.from({ length: DRIVE_SLOTS }, () => null);
+
 function post(message: FromWorker, transfer: Transferable[] = []): void {
   self.postMessage(message, transfer);
 }
 
 function statusCopy(machine: MachineCore): ArrayBuffer {
   return machine.status().slice().buffer;
+}
+
+/** Hands the page the tracks that were written to the disk in a drive since the last time. */
+function handOver(machine: MachineCore, drive: number): void {
+  writtenSince[drive] = null;
+  const token = diskTokens[drive];
+  if (token === null || token === undefined) return;
+  const block = machine.collectChanges(drive);
+  if (block === null) return;
+  post({ type: 'changes', drive, token, block: block.buffer, status: statusCopy(machine) }, [block.buffer]);
+}
+
+function handOverAll(machine: MachineCore): void {
+  for (let drive = 0; drive < DRIVE_SLOTS; drive += 1) handOver(machine, drive);
+}
+
+/**
+ * After a field: hands written tracks over once the drive's motor has
+ * stopped, which is when a save is complete, and otherwise about once a
+ * second, so that little is lost if the page is closed or the core stops.
+ */
+function watchDisks(machine: MachineCore, now: number): void {
+  const status = machine.status();
+  let due = 0;
+  for (let drive = 0; drive < DRIVE_SLOTS; drive += 1) {
+    const work = statusDriveWork(status, drive);
+    if (!work.unsaved) {
+      writtenSince[drive] = null;
+      continue;
+    }
+    const since = (writtenSince[drive] ??= now);
+    if (!work.motor || now - since >= CHANGES_INTERVAL_MS) due |= 1 << drive;
+  }
+  // Only now: handing over calls the core, which makes `status` worthless.
+  for (let drive = 0; drive < DRIVE_SLOTS; drive += 1) {
+    if ((due & (1 << drive)) !== 0) handOver(machine, drive);
+  }
 }
 
 // A message to itself is the quickest way to give other messages their turn:
@@ -156,6 +199,7 @@ function runField(machine: MachineCore, clockHz: number): void {
   const emulatedMs = ((statusClock(statusView(machine)) - clockBefore) * 1000) / clockHz;
   pacer.ran(emulatedMs);
   sendAudio(machine);
+  watchDisks(machine, ended);
   sendPicture(machine);
   const sample = meter.frame(ended, emulatedMs, ended - started);
   if (sample !== null) reportSpeed(sample, framesOf(machine));
@@ -249,6 +293,7 @@ function handle(message: ToWorker): void {
     }
     case 'stop':
       halt();
+      handOverAll(machine);
       machine.stop();
       facts = null;
       setAudioPort(null);
@@ -256,6 +301,7 @@ function handle(message: ToWorker): void {
       return;
     case 'pause':
       halt();
+      handOverAll(machine);
       post({ type: 'status', status: statusCopy(machine) });
       return;
     case 'resume':
@@ -284,18 +330,35 @@ function handle(message: ToWorker): void {
     case 'mouse-buttons':
       machine.mouseButtons(message.port, message.bits);
       return;
-    case 'insert': {
-      const report = machine.insertDisk(message.drive, message.name, new Uint8Array(message.data), message.writeProtected);
+    case 'insert-image': {
+      // The disk that is in the drive goes: what was written to it first.
+      handOver(machine, message.drive);
+      const report = machine.insertImage(
+        message.drive,
+        message.name,
+        new Uint8Array(message.image),
+        new Uint8Array(message.changes),
+        message.writeProtected,
+      );
+      if (report.inserted !== null) diskTokens[message.drive] = message.token;
       post({ type: 'inserted', id: message.id, report, status: statusCopy(machine) });
       return;
     }
     case 'eject':
+      handOver(machine, message.drive);
       machine.ejectDisk(message.drive);
+      diskTokens[message.drive] = null;
       break;
+    case 'flush':
+      handOverAll(machine);
+      post({ type: 'flushed', id: message.id });
+      return;
     case 'write-protect':
       machine.writeProtect(message.drive, message.on);
       break;
     case 'export': {
+      // First to the page what was written: the export counts it as saved.
+      handOver(machine, message.drive);
       const exported = machine.exportDisk(message.drive);
       const data = exported?.data.buffer ?? null;
       post(

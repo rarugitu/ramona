@@ -1,0 +1,77 @@
+// Reading what the core says about a file that was offered to the game
+// library: the JSON document of `ramona_disk_inspect`. The other side is
+// `inspect_json` in `crates/ramona-wasm/src/session.rs`.
+
+import { CoreFormatError, isRecord, parseJson, readSize, readString } from './rom-json.ts';
+
+/** A disk image found in a file. */
+export interface InspectedImage {
+  /** The name of the file, or the path of the image inside a ZIP archive; a compressed image has the ending of the plain one. */
+  name: string;
+  /** `plain`, `gzip` or `zip`. */
+  packing: string;
+  size: number;
+  /** The volume name of an AmigaDOS disk, or `null`: many game disks have none. */
+  volume: string | null;
+  /** The disk starts with the characters `DOS`. */
+  dos: boolean;
+  /** Its boot block also has a correct checksum: Kickstart would start it. */
+  bootable: boolean;
+}
+
+/** The groups the core's reasons fall into. */
+export const SKIP_KINDS = ['empty', 'not-a-disk-image', 'wrong-size', 'unsupported', 'damaged', 'too-large'] as const;
+export type SkipKind = (typeof SKIP_KINDS)[number];
+
+/** Something in a file that is no disk image Ramona reads. */
+export interface InspectedSkip {
+  name: string;
+  /** The group of the reason; `other` for one this version of the shell does not know. */
+  kind: SkipKind | 'other';
+  /** For `unsupported`: which format, such as `dms`. Otherwise `null`. */
+  format: string | null;
+  /** The core's reason in one sentence. */
+  reason: string;
+}
+
+export interface Inspection {
+  images: InspectedImage[];
+  skipped: InspectedSkip[];
+}
+
+function readOptional(record: Record<string, unknown>, key: string): string | null {
+  return record[key] === null ? null : readString(record, key);
+}
+
+/** Reads the answer of `ramona_disk_inspect`. */
+export function parseInspection(json: string): Inspection {
+  const value = parseJson(json);
+  if (!isRecord(value)) throw new CoreFormatError('the answer about a file is not an object');
+  const images = value['images'];
+  const skipped = value['skipped'];
+  if (!Array.isArray(images)) throw new CoreFormatError('"images" is not a list');
+  if (!Array.isArray(skipped)) throw new CoreFormatError('"skipped" is not a list');
+  return {
+    images: images.map((item: unknown): InspectedImage => {
+      if (!isRecord(item)) throw new CoreFormatError('a disk image is not an object');
+      return {
+        name: readString(item, 'name'),
+        packing: readString(item, 'packing'),
+        size: readSize(item, 'size'),
+        volume: readOptional(item, 'volume'),
+        dos: item['dos'] === true,
+        bootable: item['bootable'] === true,
+      };
+    }),
+    skipped: skipped.map((item: unknown): InspectedSkip => {
+      if (!isRecord(item)) throw new CoreFormatError('a skipped file is not an object');
+      const kind = readString(item, 'kind');
+      return {
+        name: readString(item, 'name'),
+        kind: (SKIP_KINDS as readonly string[]).includes(kind) ? (kind as SkipKind) : 'other',
+        format: readOptional(item, 'format'),
+        reason: readString(item, 'reason'),
+      };
+    }),
+  };
+}

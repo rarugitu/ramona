@@ -1,14 +1,15 @@
 // "Copy diagnostics" (PRD section 7.6): a text with the version, the
 // browser, the settings and the recent log, for pasting into an issue.
 // Nothing is sent anywhere; the user copies it. It contains no ROM or game
-// data and no file names.
+// data, no titles and no file names: of the library it holds counts only.
 
 import { formatBytes } from '../shared/format.ts';
 import { APP_VERSION, buildId } from './build-info.ts';
 import { describeMachine } from './emulator.ts';
 import { formatLogEntry, recentLog } from './log.ts';
 import { describeOfflineState, offlineState, serviceWorkerSummary } from './offline.ts';
-import { playSettings } from './play-settings.ts';
+import { describeLibrary } from './library.ts';
+import { playSettings, settingsAreKept, storedSettingsStatus } from './play-settings.ts';
 import { describeSound } from './sound.ts';
 import { allSettings, coreState, storedRoms } from './state.ts';
 import { storageState } from './storage-status.ts';
@@ -60,6 +61,8 @@ export async function diagnosticsText(): Promise<string> {
     `Storage use: ${usage}`,
     `ROMs stored: ${roms.length}${roms.length > 0 ? ` (${roms.map((rom) => rom.rom.id).join(', ')})` : ''}`,
     `Settings: ${JSON.stringify(settings)}`,
+    `Play settings kept: ${settingsAreKept() ? 'yes' : 'no'} (found at the start: ${storedSettingsStatus})`,
+    `Library: ${describeLibrary()}`,
     '',
     'Log, oldest first:',
     ...recentLog().map(formatLogEntry),

@@ -5,6 +5,7 @@ import { APP_VERSION } from './build-info.ts';
 import { append, h } from './dom.ts';
 import { startEmulatorWatch } from './emulator.ts';
 import { collectDroppedFiles } from './file-drop.ts';
+import { importGames, startLibrary } from './library.ts';
 import { log } from './log.ts';
 import { offlineState, startOffline } from './offline.ts';
 import { parseRoute, routeHash, VIEWS, type Route, type ViewName } from './router.ts';
@@ -104,8 +105,10 @@ function startRouter(views: Map<ViewName, View>, links: Map<ViewName, HTMLAnchor
 }
 
 /**
- * Dropping files anywhere on the page imports them as ROMs. On the Machine
- * view a dropped file is a disk instead, and goes into the first drive.
+ * Dropping files anywhere on the page takes them in. What they are taken
+ * for depends on the view: on the Library view they are games, on the
+ * Machine view a dropped file is a disk for the first drive, and everywhere
+ * else they are ROMs.
  */
 function startDropTarget(): void {
   const overlay = h('div', { class: 'drop-overlay', hidden: true, 'aria-hidden': 'true' }, texts.roms.dropHere);
@@ -113,13 +116,14 @@ function startDropTarget(): void {
   let depth = 0;
 
   const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes('Files') ?? false;
-  const onMachineView = (): boolean => parseRoute(window.location.hash).view === 'machine';
+  const currentView = (): ViewName => parseRoute(window.location.hash).view;
 
   window.addEventListener('dragenter', (event) => {
     if (!hasFiles(event)) return;
     event.preventDefault();
     depth += 1;
-    overlay.textContent = onMachineView() ? texts.machine.dropHere : texts.roms.dropHere;
+    const view = currentView();
+    overlay.textContent = view === 'machine' ? texts.machine.dropHere : view === 'library' ? texts.library.dropHere : texts.roms.dropHere;
     overlay.hidden = false;
   });
   window.addEventListener('dragleave', (event) => {
@@ -138,14 +142,19 @@ function startDropTarget(): void {
     event.preventDefault();
     depth = 0;
     overlay.hidden = true;
-    if (onMachineView()) {
+    const view = currentView();
+    if (view === 'machine') {
       const disk = event.dataTransfer.files[0];
       if (disk !== undefined) offerDroppedDisk(disk);
       return;
     }
     // The files are taken from the event now; reading them goes on afterwards.
     const collected = collectDroppedFiles(event.dataTransfer);
-    if (parseRoute(window.location.hash).view !== 'roms') window.location.hash = routeHash('roms');
+    if (view === 'library') {
+      void importGames(collected);
+      return;
+    }
+    if (view !== 'roms') window.location.hash = routeHash('roms');
     void importFiles(collected);
   });
 }
@@ -175,7 +184,9 @@ function start(): void {
 
   // These run side by side; each reports its own result on the screen.
   void startCore();
-  void startStore().then(refreshStorageState);
+  void startStore()
+    .then((database) => (database === null ? undefined : startLibrary(database)))
+    .then(refreshStorageState);
   void startOffline();
 }
 

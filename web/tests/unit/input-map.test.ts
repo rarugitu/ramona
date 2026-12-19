@@ -107,7 +107,7 @@ test('arrow keys and space are the joystick in port 2 while joystick keys are on
 
 test('Control and Alt with a letter is a shortcut of Ramona, and the letter is not sent', async () => {
   const input = new KeyboardInput(await codes());
-  assert.deepEqual(SHORTCUT_KEYS, { KeyK: 'release', KeyP: 'pause', KeyF: 'fullscreen', KeyJ: 'joystick', KeyM: 'mute' });
+  assert.deepEqual(SHORTCUT_KEYS, { KeyK: 'release', KeyP: 'pause', KeyF: 'fullscreen', KeyJ: 'joystick', KeyM: 'mute', KeyD: 'disk' });
   // The two modifiers themselves are Amiga keys.
   assert.deepEqual(input.down(key('ControlLeft', { ctrlKey: true })).effects, [keyDown(0x63)]);
   assert.deepEqual(input.down(key('AltLeft', { ctrlKey: true, altKey: true })).effects, [keyDown(0x64)]);

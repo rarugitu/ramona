@@ -435,3 +435,118 @@ pub extern "C" fn ramona_disk_export_data() -> u64 {
 pub extern "C" fn ramona_disk_export_release() {
     with_session(Session::release_export);
 }
+
+/// Reads the file of `data_len` bytes at `data_ptr`, named by the UTF-8
+/// text at `name_ptr`, for the game library: which disk images it holds,
+/// with their volume names, and what was left out. Both buffers stay with
+/// the host, and no drive is touched.
+///
+/// Returns a packed JSON document (see `session::inspect_json`). The images
+/// themselves are kept until the next inspection or
+/// `ramona_disk_inspect_release`, and fetched with
+/// `ramona_disk_inspect_image`.
+///
+/// # Safety
+///
+/// Each pair of address and length must describe readable bytes that stay
+/// unchanged for the duration of the call, or have a length of zero.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_disk_inspect(
+    name_ptr: *const u8,
+    name_len: usize,
+    data_ptr: *const u8,
+    data_len: usize,
+) -> u64 {
+    // SAFETY: the caller's contract is the contract of `host_text`.
+    let name = unsafe { host_text(name_ptr, name_len, "ramona_disk_inspect: name") };
+    // SAFETY: the caller's contract is the contract of `host_bytes`; the
+    // slice is not used after this function returns.
+    let data = unsafe { host_bytes(data_ptr, data_len, "ramona_disk_inspect: data") };
+    give(with_session(|session| session.inspect_file(&name, data)))
+}
+
+/// The plain image number `index` of the last `ramona_disk_inspect`, lent as
+/// a packed address and length in bytes; the length is 0 if there is no
+/// such image. Valid until the next inspection or
+/// `ramona_disk_inspect_release`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_inspect_image(index: u32) -> u64 {
+    with_session(|session| lend(session.inspected_image(index as usize)))
+}
+
+/// Frees the images of the last inspection, after the host has copied them.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_inspect_release() {
+    with_session(Session::release_inspection);
+}
+
+/// Puts the plain disk image of `image_len` bytes at `image_ptr` into drive
+/// `drive`, named by the UTF-8 text at `name_ptr`, together with the
+/// changes stored for it: the block of `changes_len` bytes at `changes_ptr`
+/// (see the module `changes`), which may be empty. All three buffers stay
+/// with the host. Like `ramona_disk_insert`, this works while the machine is
+/// off.
+///
+/// Returns the packed JSON document of `ramona_disk_insert`; `error` is
+/// `no-drive`, `no-image` (not the size of a standard image) or
+/// `bad-changes`.
+///
+/// # Safety
+///
+/// Each pair of address and length must describe readable bytes that stay
+/// unchanged for the duration of the call, or have a length of zero.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ramona_disk_insert_image(
+    drive: u32,
+    name_ptr: *const u8,
+    name_len: usize,
+    image_ptr: *const u8,
+    image_len: usize,
+    changes_ptr: *const u8,
+    changes_len: usize,
+    write_protected: u32,
+) -> u64 {
+    // SAFETY: the caller's contract is the contract of `host_text`.
+    let name = unsafe { host_text(name_ptr, name_len, "ramona_disk_insert_image: name") };
+    // SAFETY: the caller's contract is the contract of `host_bytes`; the
+    // slices are not used after this function returns.
+    let image = unsafe { host_bytes(image_ptr, image_len, "ramona_disk_insert_image: image") };
+    // SAFETY: as above.
+    let stored = unsafe {
+        host_bytes(
+            changes_ptr,
+            changes_len,
+            "ramona_disk_insert_image: changes",
+        )
+    };
+    let outcome = with_session(|session| {
+        session.insert_image(drive as usize, &name, image, stored, write_protected != 0)
+    });
+    give(session::insert_json(&outcome))
+}
+
+/// Gathers the tracks of the disk in drive `drive` that were written since
+/// the last call, and lends them as a packed address and length in bytes: a
+/// block of the module `changes`. The length is 0 if nothing was written or
+/// the drive is empty. The tracks count as saved from here on. Valid until
+/// the next call of this function or `ramona_disk_changes_release`.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_changes(drive: u32) -> u64 {
+    with_session(|session| {
+        session.collect_changes(drive as usize);
+        lend(session.changes())
+    })
+}
+
+/// Frees the block of the last `ramona_disk_changes`, after the host has
+/// copied it.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_changes_release() {
+    with_session(Session::release_changes);
+}

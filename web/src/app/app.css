@@ -653,10 +653,195 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* What is known about the writing to a disk: plain while it is stored, marked while it is not. */
 .unsaved {
   padding: 0.75rem 1rem;
-  border: 2px solid var(--missing);
+  border: 2px solid var(--border);
   border-radius: 0.5rem;
+}
+
+.drive[data-unsaved="true"] .unsaved {
+  border-color: var(--missing);
+}
+
+.drive-game:empty,
+.drive-announce:empty,
+.swap-note:empty {
+  display: none;
+}
+
+.drive-swap .hint {
+  margin-bottom: 0.25rem;
+}
+
+.drive-swap button,
+.drive-library select {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.drive-swap button {
+  height: auto;
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+  text-align: left;
+}
+
+.drive-playing {
+  font-weight: 600;
+}
+
+/* Text fields */
+
+input[type="text"],
+input[type="search"] {
+  min-height: 2.75rem;
+  min-width: 12rem;
+  max-width: 100%;
+  padding: 0 0.75rem;
+  border: 2px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.field input[type="text"] {
+  flex: 1 1 16rem;
+  max-width: 32rem;
+}
+
+/* The library */
+
+.library-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+}
+
+.library-count:empty,
+.game-note:empty {
+  display: none;
+}
+
+.games {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+/* An open game takes the whole row, so that its details have room. */
+.game[data-open="true"] {
+  grid-column: 1 / -1;
+}
+
+.game-title {
+  margin: 0.5rem 0 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.game-facts {
+  flex: 1;
+}
+
+/* The picture that every game has until it gets its own: the outline of a
+   disk, drawn with borders only. It says nothing about the game. */
+.game-picture {
+  position: relative;
+  width: 100%;
+  max-width: 20rem;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.375rem;
+  background: var(--code-bg);
+}
+
+.game[data-open="true"] .game-picture {
+  display: none;
+}
+
+.game-picture span {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  width: 34%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border: 2px solid var(--muted);
+  border-radius: 0.25rem;
+}
+
+.game-picture span::before,
+.game-picture span::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  border: 2px solid var(--muted);
+}
+
+.game-picture span::before {
+  top: -2px;
+  height: 30%;
+}
+
+.game-picture span::after {
+  bottom: -2px;
+  height: 42%;
+}
+
+.game-details {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.game-details h4 {
+  margin: 0.75rem 0 0.5rem;
+}
+
+.game-disks {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.game-disk {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.game-disk-name {
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The Storage view */
+
+.storage-kind {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.storage-kind h3 {
+  margin-top: 0;
+}
+
+.storage-kind .hint:empty {
+  display: none;
 }
 
 .unsaved:empty,

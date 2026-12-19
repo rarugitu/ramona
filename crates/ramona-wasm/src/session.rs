@@ -21,9 +21,24 @@
 //! standard track. Tracks that were written in another format cannot be held
 //! by such an image; the report names them and they stay marked as changed.
 //!
-//! SEAM (requirements DISK-3, ADV-2): keeping disks and their changes in the
-//! browser's storage, and "restore original disk", belong to the library and
-//! are not here. The shell would take the exported image and store it.
+//! # Disks from the library
+//!
+//! The shell's game library keeps every imported image as it was, and what
+//! machines wrote to it beside it (requirement DISK-3). For that it needs
+//! three things from here:
+//!
+//! - [`Session::inspect_file`] reads a file as the user supplied it and
+//!   says which disk images it holds, each with its volume name, and what
+//!   was left out; the shell then takes the images one by one.
+//! - [`Session::insert_image`] puts a plain image into a drive together
+//!   with the changes that are stored for it.
+//! - [`Session::collect_changes`] hands over the tracks that were written
+//!   since the last call, as a block of [`crate::changes`]. A standard
+//!   track comes as its sectors; any other track comes as its bit cells, so
+//!   that it is kept as well, although no ADF file could hold it.
+//!
+//! The session never stores anything itself: where the changes are kept,
+//! and "restore original disk", are the shell's business.
 //!
 //! # The status block
 //!
@@ -52,13 +67,18 @@
 //! 2 [`DRIVE_MOTOR`], bit 3 [`DRIVE_WRITE_PROTECTED`], bit 4
 //! [`DRIVE_UNSAVED`], bit 5 [`DRIVE_MODIFIED`].
 
-use ramona_core::floppy::Disk;
+use std::collections::BTreeSet;
+
+use ramona_core::floppy::{Disk, TrackContent};
 use ramona_core::keyboard::{KEY_TABLE, raw_key_from_code};
 use ramona_core::machine::{
     BYTES_PER_PIXEL, FRAME_HEIGHT, FRAME_WIDTH, Joystick, Machine, MachineConfig, MachineError,
 };
-use ramona_disk::Packing;
+use ramona_disk::adf::{ADF_SIZE, Adf, TRACK_SIZE, TRACKS};
+use ramona_disk::mfm::MfmTrack;
+use ramona_disk::{FoundImage, Packing, SkipReason, UnsupportedFormat};
 
+use crate::changes::{self, TrackChange};
 use crate::json::JsonWriter;
 
 /// How many drives a session has room for: DF0 to DF3.
@@ -220,6 +240,9 @@ pub enum InsertError {
     NoDrive,
     /// The file holds no disk image: see what was skipped.
     NoImage,
+    /// The changes that came with an image are not a well-formed block, or
+    /// do not make a disk.
+    BadChanges,
 }
 
 impl InsertError {
@@ -227,6 +250,7 @@ impl InsertError {
         match self {
             InsertError::NoDrive => "no-drive",
             InsertError::NoImage => "no-image",
+            InsertError::BadChanges => "bad-changes",
         }
     }
 }
@@ -275,8 +299,12 @@ struct Slot {
     image: Vec<u8>,
     /// The disk itself while no machine holds it.
     parked: Option<Disk>,
-    /// An export has changed `image`.
+    /// `image` is no longer what was inserted: an export or a collection
+    /// of changes has brought it up to date, or the disk came with changes.
     modified: bool,
+    /// The tracks that are no standard tracks and differ from `image`:
+    /// they were handed to the shell as bit cells, or came from it so.
+    bit_cell_tracks: BTreeSet<usize>,
 }
 
 /// The machine, if it is on, and the disks. See the [module text](self).
@@ -288,6 +316,12 @@ pub struct Session {
     status: [u8; STATUS_LEN],
     /// The image of the last export, until the shell has taken it.
     export: Vec<u8>,
+    /// The block of the last [`Session::collect_changes`], until the shell
+    /// has taken it.
+    changes: Vec<u8>,
+    /// The disk images of the last [`Session::inspect_file`], until the
+    /// shell has taken them.
+    inspected: Vec<FoundImage>,
     /// Whether the last `run_frame` ended with a complete field.
     field_ended: bool,
 }
@@ -307,6 +341,8 @@ impl Session {
             slots: [const { None }; DRIVE_SLOTS],
             status: [0; STATUS_LEN],
             export: Vec::new(),
+            changes: Vec::new(),
+            inspected: Vec::new(),
             field_ended: false,
         }
     }
@@ -627,8 +663,170 @@ impl Session {
             image: image.data,
             parked,
             modified: false,
+            bit_cell_tracks: BTreeSet::new(),
         });
         outcome
+    }
+
+    /// Puts a plain disk image into drive `drive`, with the changes that
+    /// the shell has stored for it: a block of [`crate::changes`], which may
+    /// be empty. A disk that is in the drive is taken out first.
+    ///
+    /// The disk is the image with every stored track in its place: sectors
+    /// are laid out as a standard track, bit cells are taken as they are.
+    /// Nothing counts as written afterwards: these changes are stored
+    /// already.
+    ///
+    /// Nothing changes if there is no such drive, if `image` does not have
+    /// the size of a standard image, or if the block is malformed; the
+    /// outcome then says so.
+    pub fn insert_image(
+        &mut self,
+        drive: usize,
+        name: &str,
+        image: &[u8],
+        stored: &[u8],
+        write_protected: bool,
+    ) -> InsertOutcome {
+        let mut outcome = InsertOutcome {
+            drive,
+            inserted: None,
+            packing: None,
+            images: Vec::new(),
+            skipped: Vec::new(),
+            replaced: false,
+            error: None,
+        };
+        if !self.drive_exists(drive) {
+            outcome.error = Some(InsertError::NoDrive);
+            return outcome;
+        }
+        if image.len() != ADF_SIZE {
+            outcome.error = Some(InsertError::NoImage);
+            return outcome;
+        }
+        let Some((image, mut disk, bit_cell_tracks, changed)) = changed_disk(image, stored) else {
+            outcome.error = Some(InsertError::BadChanges);
+            return outcome;
+        };
+        disk.set_write_protected(write_protected);
+        outcome.replaced = self.eject_disk(drive);
+        let parked = match &mut self.machine {
+            Some(machine) => machine.insert_disk(drive, disk).err(),
+            None => Some(disk),
+        };
+        outcome.packing = Some("plain");
+        outcome.inserted = Some(name.to_owned());
+        outcome.images = vec![name.to_owned()];
+        self.slots[drive] = Some(Slot {
+            name: name.to_owned(),
+            image,
+            parked,
+            modified: changed,
+            bit_cell_tracks,
+        });
+        outcome
+    }
+
+    /// Gathers the tracks of the disk in drive `drive` that were written
+    /// since they were last gathered or exported, as a block of
+    /// [`crate::changes`] for the shell to take with
+    /// [`changes`](Self::changes). Returns the number of tracks; 0 if there
+    /// are none or the drive is empty.
+    ///
+    /// The tracks count as saved from here on: the shell stores what it is
+    /// given. A standard track also goes into the image that the next
+    /// export starts from.
+    pub fn collect_changes(&mut self, drive: usize) -> usize {
+        self.changes = Vec::new();
+        let Some(disk) = self.disk(drive) else {
+            return 0;
+        };
+        let mut found = Vec::new();
+        for track in disk.dirty_tracks() {
+            found.push(match disk.track_content(track) {
+                Some(TrackContent::Standard(data)) => TrackChange::Sectors {
+                    track,
+                    data: data.to_vec(),
+                },
+                _ => {
+                    let Some(cells) = disk.track(track) else {
+                        continue;
+                    };
+                    TrackChange::BitCells {
+                        track,
+                        bits: cells.bit_len(),
+                        bytes: cells.as_bytes().to_vec(),
+                    }
+                }
+            });
+        }
+        if found.is_empty() {
+            return 0;
+        }
+        if let Some(disk) = self.disk_mut(drive) {
+            for change in &found {
+                disk.mark_saved(change.track());
+            }
+        }
+        if let Some(Some(slot)) = self.slots.get_mut(drive) {
+            slot.modified = true;
+            for change in &found {
+                match change {
+                    TrackChange::Sectors { track, data } => {
+                        let at = track * TRACK_SIZE;
+                        if let Some(place) = slot.image.get_mut(at..at + TRACK_SIZE) {
+                            place.copy_from_slice(data);
+                        }
+                        slot.bit_cell_tracks.remove(track);
+                    }
+                    TrackChange::BitCells { track, .. } => {
+                        slot.bit_cell_tracks.insert(*track);
+                    }
+                }
+            }
+        }
+        self.changes = changes::encode(&found);
+        found.len()
+    }
+
+    /// The block of the last [`collect_changes`](Self::collect_changes).
+    pub fn changes(&self) -> &[u8] {
+        &self.changes
+    }
+
+    /// Forgets the block of the last collection, once the shell has taken
+    /// it.
+    pub fn release_changes(&mut self) {
+        self.changes = Vec::new();
+    }
+
+    // ----- Looking into files -----
+
+    /// Reads a file as the user supplied it (ADF, ADZ or ZIP) and keeps the
+    /// disk images found in it for the shell to take with
+    /// [`inspected_image`](Self::inspected_image). Returns a JSON document
+    /// about them and about what was left out (see [`inspect_json`]).
+    /// Images of an earlier call are forgotten. No drive is touched.
+    pub fn inspect_file(&mut self, file_name: &str, data: &[u8]) -> String {
+        let report = ramona_disk::inspect(file_name, data);
+        let json = inspect_json(&report);
+        self.inspected = report.images;
+        json
+    }
+
+    /// The plain image number `index` of the last inspection, or nothing if
+    /// there is no such image.
+    pub fn inspected_image(&self, index: usize) -> &[u8] {
+        self.inspected
+            .get(index)
+            .map_or(&[], |image| image.data.as_slice())
+    }
+
+    /// Forgets the images of the last inspection, once the shell has taken
+    /// them.
+    pub fn release_inspection(&mut self) {
+        self.inspected = Vec::new();
     }
 
     /// Takes the disk out of drive `drive`. Whatever was written to it and
@@ -682,13 +880,23 @@ impl Session {
             slot.modified = true;
             slot.image.clone_from(&image);
         }
+        // A track that was handed to the shell as bit cells is missing from
+        // the image just like one that is written and not saved, unless it
+        // has become a standard track since.
+        for track in &report.saved {
+            slot.bit_cell_tracks.remove(track);
+        }
+        let mut non_standard = report.non_standard;
+        non_standard.extend(slot.bit_cell_tracks.iter().copied());
+        non_standard.sort_unstable();
+        non_standard.dedup();
         self.export = image;
         Some(ExportReport {
             drive,
             name: slot.name.clone(),
             size: self.export.len(),
             saved: report.saved,
-            non_standard: report.non_standard,
+            non_standard,
         })
     }
 
@@ -883,6 +1091,130 @@ pub fn insert_json(outcome: &InsertOutcome) -> String {
         .key("error")
         .optional_string(outcome.error.map(InsertError::name))
         .end_object();
+    writer.finish()
+}
+
+/// The disk that an image and its stored changes make: the image with the
+/// stored sectors in place, the disk, the tracks that are kept as bit
+/// cells, and whether there were any changes. `None` if the image does not
+/// have the size of a standard image, if the block is malformed, or if the
+/// tracks do not make a disk.
+fn changed_disk(image: &[u8], stored: &[u8]) -> Option<(Vec<u8>, Disk, BTreeSet<usize>, bool)> {
+    let stored = changes::decode(stored)?;
+    let mut image = image.to_vec();
+    let mut bit_cells: Vec<Option<MfmTrack>> = vec![None; TRACKS];
+    // Later records win, as they would if they had been written in turn.
+    for change in &stored {
+        match change {
+            TrackChange::Sectors { track, data } => {
+                let at = track * TRACK_SIZE;
+                image.get_mut(at..at + TRACK_SIZE)?.copy_from_slice(data);
+                *bit_cells.get_mut(*track)? = None;
+            }
+            TrackChange::BitCells { track, bits, bytes } => {
+                *bit_cells.get_mut(*track)? = Some(MfmTrack::new(bytes.clone(), *bits)?);
+            }
+        }
+    }
+    let adf = Adf::new(&image)?;
+    let mut kept = BTreeSet::new();
+    let tracks = bit_cells
+        .into_iter()
+        .enumerate()
+        .map(|(track, cells)| match cells {
+            Some(cells) => {
+                kept.insert(track);
+                Some(cells)
+            }
+            None => adf.mfm_track(track),
+        })
+        .collect::<Option<Vec<MfmTrack>>>()?;
+    let disk = Disk::from_tracks(tracks).ok()?;
+    Some((image, disk, kept, !stored.is_empty()))
+}
+
+/// What a file holds, for the game library.
+///
+/// ```json
+/// {"images":[{"name":"Game (Disk 1).adf","packing":"zip","size":901120,
+///             "volume":"Game1","dos":true,"bootable":true}],
+///  "skipped":[{"name":"Game.dms","kind":"unsupported","format":"dms",
+///              "reason":"Unsupported format: DMS files are not supported yet."}]}
+/// ```
+///
+/// `packing` is `plain`, `gzip` or `zip`. `volume` is the volume name of an
+/// AmigaDOS disk, or `null`: many game disks have none. `dos` says whether
+/// the disk starts with the characters `DOS`, and `bootable` whether its
+/// boot block also has a correct checksum.
+///
+/// `kind` puts the reason into one of six groups: `empty`,
+/// `not-a-disk-image`, `wrong-size`, `unsupported`, `damaged` or
+/// `too-large`. `format` is `null` unless the kind is `unsupported`; then it
+/// is `dms`, `rp9`, `high-density`, `zip64`, `split-zip`, `encrypted`,
+/// `compression-method` or `nested-archive`. `reason` is the sentence of
+/// `ramona_disk`.
+pub fn inspect_json(report: &ramona_disk::ImportReport) -> String {
+    let mut writer = JsonWriter::new();
+    writer.begin_object().key("images").begin_array();
+    for image in &report.images {
+        let info = ramona_disk::disk_info(&image.data);
+        writer
+            .begin_object()
+            .key("name")
+            .string(&image.name)
+            .key("packing")
+            .string(match image.packing {
+                Packing::Plain => "plain",
+                Packing::Gzip => "gzip",
+                Packing::Zip => "zip",
+            })
+            .key("size")
+            .number(size(image.data.len()))
+            .key("volume")
+            .optional_string(info.as_ref().and_then(|info| info.volume_name.as_deref()))
+            .key("dos")
+            .boolean(info.as_ref().is_some_and(|info| {
+                matches!(info.boot.kind, ramona_disk::BootBlockKind::Dos { .. })
+            }))
+            .key("bootable")
+            .boolean(info.as_ref().is_some_and(|info| info.boot.is_bootable()))
+            .end_object();
+    }
+    writer.end_array().key("skipped").begin_array();
+    for item in &report.skipped {
+        let (kind, format) = match item.reason {
+            SkipReason::Empty => ("empty", None),
+            SkipReason::NotADiskImage => ("not-a-disk-image", None),
+            SkipReason::WrongSize(_) => ("wrong-size", None),
+            SkipReason::Unsupported(format) => (
+                "unsupported",
+                Some(match format {
+                    UnsupportedFormat::Dms => "dms",
+                    UnsupportedFormat::Rp9 => "rp9",
+                    UnsupportedFormat::HighDensity => "high-density",
+                    UnsupportedFormat::Zip64 => "zip64",
+                    UnsupportedFormat::SplitZip => "split-zip",
+                    UnsupportedFormat::Encrypted => "encrypted",
+                    UnsupportedFormat::CompressionMethod(_) => "compression-method",
+                    UnsupportedFormat::NestedArchive => "nested-archive",
+                }),
+            ),
+            SkipReason::Damaged(_) => ("damaged", None),
+            SkipReason::TooLarge(_) => ("too-large", None),
+        };
+        writer
+            .begin_object()
+            .key("name")
+            .string(&item.name)
+            .key("kind")
+            .string(kind)
+            .key("format")
+            .optional_string(format)
+            .key("reason")
+            .string(&item.reason.to_string())
+            .end_object();
+    }
+    writer.end_array().end_object();
     writer.finish()
 }
 
@@ -1559,5 +1891,81 @@ mod tests {
         let outcome = session.insert_disk(0, "Notes.zip", &archive, false);
         assert_eq!(outcome.error, Some(InsertError::NoImage));
         assert_eq!(session.disk_name(0), Some("disks/Game 1.adf"));
+    }
+
+    /// A made-up AmigaDOS disk with a volume name: the type `DOS\0` in the
+    /// boot block and a root block in the middle of the disk, laid out as
+    /// `ramona_disk::amigados` describes it. Everything else is zero.
+    fn named_disk(name: &str) -> Vec<u8> {
+        let mut image = vec![0u8; ADF_SIZE];
+        image[..4].copy_from_slice(b"DOS\0");
+        let root = 880 * 512;
+        image[root..root + 4].copy_from_slice(&2u32.to_be_bytes());
+        image[root + 508..root + 512].copy_from_slice(&1u32.to_be_bytes());
+        image[root + 432] = name.len() as u8;
+        image[root + 433..root + 433 + name.len()].copy_from_slice(name.as_bytes());
+        // The checksum makes the words of the block add up to zero.
+        let sum = image[root..root + 512].chunks(4).fold(0u32, |sum, word| {
+            sum.wrapping_add(u32::from_be_bytes(word.try_into().unwrap()))
+        });
+        image[root + 20..root + 24].copy_from_slice(&sum.wrapping_neg().to_be_bytes());
+        image
+    }
+
+    #[test]
+    fn a_file_is_inspected_for_the_library_without_touching_a_drive() {
+        let first = named_disk("Made Up 1");
+        let second = made_up_disk(11);
+        let archive = stored_zip(&[
+            ("Game (Disk 1).adf", &first),
+            ("notes.txt", b"hello"),
+            ("Game (Disk 2).adf", &second),
+            ("Old.dms", b"DMS! and so on"),
+        ]);
+        let mut session = started();
+        let json = session.inspect_file("Game.zip", &archive);
+        assert_eq!(
+            json,
+            concat!(
+                r#"{"images":["#,
+                r#"{"name":"Game (Disk 1).adf","packing":"zip","size":901120,"#,
+                r#""volume":"Made Up 1","dos":true,"bootable":false},"#,
+                r#"{"name":"Game (Disk 2).adf","packing":"zip","size":901120,"#,
+                r#""volume":null,"dos":false,"bootable":false}],"#,
+                r#""skipped":["#,
+                r#"{"name":"notes.txt","kind":"not-a-disk-image","format":null,"#,
+                r#""reason":"Not a disk image."},"#,
+                r#"{"name":"Old.dms","kind":"unsupported","format":"dms","#,
+                r#""reason":"Unsupported format: DMS files are not supported yet."}]}"#
+            )
+        );
+        assert!(session.inspected_image(0) == first.as_slice());
+        assert!(session.inspected_image(1) == second.as_slice());
+        assert!(session.inspected_image(2).is_empty());
+        // No drive was touched.
+        assert_eq!(drive_flags(&mut session, 0), DRIVE_CONNECTED);
+        session.release_inspection();
+        assert!(session.inspected_image(0).is_empty());
+
+        // A compressed image, and the kinds of reasons.
+        let json = session.inspect_file("Game.adz", &stored_gzip(&second));
+        assert!(
+            json.contains(r#""name":"Game.adf","packing":"gzip""#),
+            "{json}"
+        );
+        assert!(session.inspected_image(0) == second.as_slice());
+        for (name, data, kind) in [
+            ("empty.adf", &b""[..], "empty"),
+            ("short.adf", &second[..1000], "wrong-size"),
+            ("broken.zip", &archive[..archive.len() - 30], "damaged"),
+        ] {
+            let json = session.inspect_file(name, data);
+            assert!(json.starts_with(r#"{"images":[],"#), "{name}: {json}");
+            assert!(
+                json.contains(&format!(r#""kind":"{kind}""#)),
+                "{name}: {json}"
+            );
+            assert!(session.inspected_image(0).is_empty());
+        }
     }
 }

@@ -1,6 +1,5 @@
-// The ROMs and settings that Ramona keeps in the browser (IndexedDB).
-//
-// Layout of the database `ramona`, version 1:
+// The ROMs and settings that Ramona keeps in the browser. They live in the
+// database that `database.ts` describes, in three of its stores:
 //
 // - `rom-meta`: one record per stored ROM, keyed by the SHA-1 of the file.
 // - `rom-data`: the bytes of each ROM, under the same key. Kept apart so
@@ -13,12 +12,12 @@
 // deleted: nothing exports them (requirement ROM-8).
 
 import type { KnownRom } from '../core/rom-json.ts';
+import { DATABASE_NAME, finished, openDatabase, request, STORES } from './database.ts';
 
-export const DATABASE_NAME = 'ramona';
-const DATABASE_VERSION = 1;
-const META = 'rom-meta';
-const DATA = 'rom-data';
-const SETTINGS = 'settings';
+export { DATABASE_NAME };
+const META = STORES.romMeta;
+const DATA = STORES.romData;
+const SETTINGS = STORES.settings;
 
 /** What is remembered about a stored ROM. The table entry is a copy from the time of the import. */
 export interface StoredRom {
@@ -30,52 +29,21 @@ export interface StoredRom {
   addedAt: string;
 }
 
-function request<T>(source: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    source.onsuccess = () => resolve(source.result);
-    source.onerror = () => reject(source.error ?? new Error('The browser’s storage reported an error.'));
-  });
-}
-
-function finished(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error ?? new Error('The browser’s storage gave up on a change.'));
-    transaction.onerror = () => reject(transaction.error ?? new Error('The browser’s storage reported an error.'));
-  });
-}
-
 export class RomStore {
   readonly #database: IDBDatabase;
 
   private constructor(database: IDBDatabase) {
     this.#database = database;
-    // Another tab with a newer version of Ramona wants to change the layout:
-    // step aside instead of blocking it.
-    database.onversionchange = () => database.close();
   }
 
-  static open(name: string = DATABASE_NAME): Promise<RomStore> {
-    return new Promise((resolve, reject) => {
-      let opening: IDBOpenDBRequest;
-      try {
-        opening = indexedDB.open(name, DATABASE_VERSION);
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
-        return;
-      }
-      opening.onupgradeneeded = () => {
-        const database = opening.result;
-        // Version 1 is the first layout. Later versions add their steps here
-        // and must leave existing records intact (requirement UPD-2).
-        if (!database.objectStoreNames.contains(META)) database.createObjectStore(META, { keyPath: 'sha1' });
-        if (!database.objectStoreNames.contains(DATA)) database.createObjectStore(DATA);
-        if (!database.objectStoreNames.contains(SETTINGS)) database.createObjectStore(SETTINGS);
-      };
-      opening.onsuccess = () => resolve(new RomStore(opening.result));
-      opening.onerror = () => reject(opening.error ?? new Error('The browser’s storage could not be opened.'));
-      opening.onblocked = () => reject(new Error('Another tab is using an older version of Ramona. Close it and reload.'));
-    });
+  /** Opens the database for this store alone. */
+  static async open(name: string = DATABASE_NAME): Promise<RomStore> {
+    return new RomStore(await openDatabase(name));
+  }
+
+  /** The store on a database that is open already and shared with the library. */
+  static over(database: IDBDatabase): RomStore {
+    return new RomStore(database);
   }
 
   close(): void {
@@ -120,6 +88,15 @@ export class RomStore {
     const done = finished(transaction);
     transaction.objectStore(META).delete(sha1);
     transaction.objectStore(DATA).delete(sha1);
+    await done;
+  }
+
+  /** Deletes every stored ROM, in one step: all of them go, or none. */
+  async deleteAll(): Promise<void> {
+    const transaction = this.#database.transaction([META, DATA], 'readwrite');
+    const done = finished(transaction);
+    transaction.objectStore(META).clear();
+    transaction.objectStore(DATA).clear();
     await done;
   }
 

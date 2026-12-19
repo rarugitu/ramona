@@ -7,13 +7,10 @@
 // where the user put it.
 
 import type { DriveStatus, InsertReport } from '../../core/machine-json.ts';
-import { adfFileName } from '../../shared/format.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import {
   driveSlots,
   ejectDisk,
-  exportDisk,
-  insertDisk,
   machineState,
   machineStatus,
   MAX_DISK_FILE,
@@ -24,7 +21,6 @@ import {
   resetMachine,
   resumeMachine,
   setFrameSink,
-  setWriteProtected,
   speedState,
   startMachine,
   togglePause,
@@ -32,13 +28,29 @@ import {
 } from '../emulator.ts';
 import { attachInput, capture } from '../input.ts';
 import type { Shortcut } from '../input-map.ts';
+import {
+  changeSets,
+  diskAsFile,
+  diskById,
+  gameById,
+  gameForDrive,
+  games,
+  insertFile,
+  insertGameDisk,
+  insertNextDisk,
+  playingGame,
+  restoreOriginal,
+  setDiskProtected,
+  storing,
+} from '../library.ts';
+import { compareNames, diskPlace } from '../library-model.ts';
 import type { MachineStatus as RomStatus } from '../machines.ts';
 import { changePlaySettings, playSettings, SCALINGS, type Scaling } from '../play-settings.ts';
 import { fullScreenSupported, isFullScreen, Screen, toggleFullScreen } from '../screen.ts';
 import { setSoundVolume, soundReport, soundState } from '../sound.ts';
-import { coreState, knownRomTable, shownRoms, storedRoms } from '../state.ts';
+import { coreState, storedRomSha1 } from '../state.ts';
 import { texts } from '../texts.ts';
-import { currentStatuses, missingHint, section, statusLine, viewFrame, viewLink, watchMachines, type View } from './common.ts';
+import { checkbox, currentStatuses, download, missingHint, section, statusLine, viewFrame, viewLink, watchMachines, type View } from './common.ts';
 
 const t = texts.machine;
 
@@ -47,18 +59,6 @@ function chosenStatus(): RomStatus | null {
   const statuses = currentStatuses();
   const chosen = playSettings.get().preset;
   return statuses.find((status) => status.machine.id === chosen) ?? null;
-}
-
-/** The checksum under which the ROM with a table identifier is stored, or `null`. */
-function storedSha1(romId: string): string | null {
-  return shownRoms(storedRoms.get(), knownRomTable()).find((rom) => rom.id === romId)?.sha1 ?? null;
-}
-
-/** A checkbox with its label, in a row that is large enough to touch. */
-function checkbox(label: string, onChange: (checked: boolean) => void): { row: HTMLElement; input: HTMLInputElement } {
-  const input = h('input', { type: 'checkbox' });
-  input.addEventListener('change', () => onChange(input.checked));
-  return { row: h('label', { class: 'check' }, input, h('span', {}, label)), input };
 }
 
 // ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     const status = chosenStatus();
     if (status === null || status.using === null) return;
     // The ROM is found by the checksum it is stored under.
-    const sha1 = storedSha1(status.using.id);
+    const sha1 = storedRomSha1(status.using.id);
     if (sha1 === null) return;
     void startMachine(status.machine.id, sha1, playSettings.get().secondDrive ? 2 : 1);
     screenElement.focus();
@@ -126,6 +126,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   const problem = h('div', { class: 'problem', role: 'alert', id: 'machine-problem' });
   const needs = h('div', { class: 'problem', id: 'machine-needs-rom' });
   const captured = h('p', { role: 'status', class: 'hint capture-note' });
+  const swapNote = h('p', { role: 'status', class: 'hint swap-note' });
 
   // The lights and the speed.
   const powerLight = h('span', { class: 'light', id: 'machine-power' });
@@ -303,6 +304,12 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
       case 'mute':
         changePlaySettings({ muted: !playSettings.get().muted });
         break;
+      case 'disk':
+        // Requirement DISK-2: one keyboard shortcut swaps the disk.
+        void insertNextDisk(0).then((name) => {
+          if (name !== null) swapNote.textContent = t.swapped(name, 0);
+        });
+        break;
     }
   };
   attachInput({ screen: screenElement, canvas, onShortcut });
@@ -325,6 +332,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     frame,
     statusRow,
     captured,
+    swapNote,
     h('p', { class: 'hint', id: hintId }, t.keyboardHint),
     h('p', { class: 'hint' }, t.shortcutsHint),
   );
@@ -409,17 +417,6 @@ function modelPanel(): HTMLElement {
 // ---------------------------------------------------------------------------
 // The disk drives
 
-/** Hands bytes to the browser as a file to keep. */
-function download(name: string, data: ArrayBuffer): void {
-  const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
-  const link = h('a', { href: url, download: name, hidden: true });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // The browser has taken the address by now; the bytes need not stay.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 function insertReport(report: InsertReport | null, slot: DriveSlot, drive: number): HTMLElement[] {
   const parts: HTMLElement[] = [];
   if (slot.problem !== null) {
@@ -427,6 +424,7 @@ function insertReport(report: InsertReport | null, slot: DriveSlot, drive: numbe
   }
   if (report === null) return parts;
   if (report.error === 'no-image') parts.push(h('p', { class: 'problem' }, t.noImage));
+  else if (report.error === 'bad-changes') parts.push(h('p', { class: 'problem' }, t.badChanges));
   else if (report.error !== null) parts.push(h('p', { class: 'problem' }, t.noDrive));
   else if (report.inserted !== null) {
     parts.push(
@@ -463,11 +461,13 @@ function insertReport(report: InsertReport | null, slot: DriveSlot, drive: numbe
 /** The part of the view for one drive, and the function that puts a file into it. */
 function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) => void } {
   const disk = h('p', { class: 'drive-disk' });
+  const game = h('p', { class: 'drive-game hint' });
   const note = h('p', { class: 'hint' });
   const unsaved = h('p', { class: 'unsaved', role: 'status' });
   const report = h('div', { class: 'drive-report', role: 'status' });
   const confirm = h('div', { class: 'problem drive-confirm', role: 'alert' });
-  const announce = h('p', { role: 'status', class: 'hint' });
+  const announce = h('p', { role: 'status', class: 'hint drive-announce' });
+  const swaps = h('div', { class: 'drive-swap' });
 
   const input = h('input', {
     type: 'file',
@@ -480,41 +480,11 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
   input.dataset['picker'] = `df${drive}`;
 
   const status = (): DriveStatus | undefined => machineStatus.get()?.drives[drive];
-  const isUnsaved = (): boolean => status()?.unsaved === true;
-
-  /** Asks before changes are thrown away, then does it. */
-  const guarded = (yesLabel: string, action: () => void): void => {
-    if (!isUnsaved()) {
-      action();
-      return;
-    }
-    const yes = button(
-      yesLabel,
-      () => {
-        setChildren(confirm);
-        confirm.hidden = true;
-        action();
-        insert.focus();
-      },
-      { class: 'danger' },
-    );
-    const no = button(
-      t.confirmNo,
-      () => {
-        setChildren(confirm);
-        confirm.hidden = true;
-        insert.focus();
-      },
-      { class: 'secondary' },
-    );
-    setChildren(confirm, h('p', {}, t.confirmEject(drive)), h('p', { class: 'buttons' }, no, yes));
-    confirm.hidden = false;
-    no.focus();
-  };
+  const inDrive = (): string | null => driveSlots.get()[drive]?.disk?.diskId ?? null;
 
   const offer = (file: File): void => {
     announce.textContent = '';
-    guarded(t.confirmReplaceYes, () => void insertDisk(drive, file));
+    void insertFile(drive, file);
   };
   input.addEventListener('change', () => {
     const file = input.files?.[0];
@@ -528,28 +498,148 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
     t.eject,
     () => {
       announce.textContent = '';
-      guarded(t.confirmEjectYes, () => ejectDisk(drive));
+      // What the machine wrote goes into storage on the way out: nothing to ask.
+      ejectDisk(drive);
     },
     { class: 'secondary', 'aria-label': t.ejectNamed(drive) },
   );
   const save = button(
     t.download,
     () => {
-      void exportDisk(drive).then((exported) => {
-        if (exported === null) {
+      const diskId = inDrive();
+      if (diskId === null) return;
+      void diskAsFile(diskId).then((file) => {
+        if (file === null) {
           announce.textContent = t.downloadFailed;
           return;
         }
-        const name = adfFileName(exported.report.name);
-        download(name, exported.data);
-        const missing = exported.report.nonStandard.length;
-        announce.textContent = missing > 0 ? t.downloadedPartly(name, missing) : t.downloaded(name);
+        download(file.name, file.data);
+        announce.textContent = file.missing > 0 ? t.downloadedPartly(file.name, file.missing) : t.downloaded(file.name);
       });
     },
     { class: 'secondary', 'aria-label': t.downloadNamed(drive) },
   );
-  const protect = checkbox(t.writeProtected, (checked) => setWriteProtected(drive, checked));
+  const restore = button(
+    t.restore,
+    () => {
+      const diskId = inDrive();
+      const name = driveSlots.get()[drive]?.name ?? '';
+      if (diskId === null) return;
+      const close = (): void => {
+        setChildren(confirm);
+        confirm.hidden = true;
+      };
+      const yes = button(
+        t.restoreYes,
+        () => {
+          close();
+          insert.focus();
+          void restoreOriginal(diskId).then(() => {
+            announce.textContent = t.restored(name);
+          });
+        },
+        { class: 'danger' },
+      );
+      const no = button(
+        t.restoreNo,
+        () => {
+          close();
+          restore.focus();
+        },
+        { class: 'secondary' },
+      );
+      setChildren(confirm, h('p', {}, t.restoreConfirm(name)), h('p', { class: 'buttons' }, no, yes));
+      confirm.hidden = false;
+      no.focus();
+    },
+    { class: 'secondary', 'aria-label': t.restoreNamed(drive) },
+  );
+  const protect = checkbox(t.writeProtected, (checked) => {
+    const diskId = inDrive();
+    if (diskId !== null) void setDiskProtected(diskId, checked);
+  });
   protect.input.setAttribute('aria-label', t.writeProtectedNamed(drive));
+
+  // A disk from the library (requirement ADV-2).
+  const chooseId = uniqueId('drive-library');
+  const choose = h('select', { id: chooseId });
+  const fromLibrary = button(
+    t.libraryInsert,
+    () => {
+      announce.textContent = '';
+      if (choose.value !== '') void insertGameDisk(drive, choose.value);
+    },
+    { class: 'secondary', 'aria-label': t.libraryInsertNamed(drive) },
+  );
+  choose.addEventListener('change', () => {
+    fromLibrary.disabled = choose.value === '';
+  });
+  const libraryRow = h('p', { class: 'field drive-library' }, h('label', { for: chooseId }, t.libraryLabel(drive)), choose, fromLibrary);
+
+  let shownChoices = '';
+  const refreshChoices = (): void => {
+    const all = [...games.get()].sort((a, b) => compareNames(a.title, b.title));
+    const key = JSON.stringify(all.map((entry) => [entry.id, entry.title, entry.disks.map((item) => [item.id, item.name])]));
+    if (key === shownChoices) return;
+    shownChoices = key;
+    const chosen = choose.value;
+    setChildren(
+      choose,
+      h('option', { value: '' }, all.length === 0 ? t.libraryEmpty : t.libraryChoose),
+      ...all.map((entry) => {
+        const group = h('optgroup', {});
+        group.label = entry.title;
+        group.append(...entry.disks.map((item, index) => h('option', { value: item.id }, t.swap(index + 1, item.name))));
+        return group;
+      }),
+    );
+    choose.value = [...choose.options].some((option) => option.value === chosen) ? chosen : '';
+    choose.disabled = all.length === 0;
+    fromLibrary.disabled = choose.value === '';
+  };
+
+  let shownSwaps = '';
+  /** The place of the swap button that was used last, until the buttons are made anew. */
+  let usedSwap: number | null = null;
+  /** The other disks of the game, each one click away (requirement DISK-2). */
+  const refreshSwaps = (): void => {
+    const set = gameForDrive(drive);
+    const others = set === null ? [] : set.disks.filter((item) => item.id !== inDrive());
+    const key = JSON.stringify([set?.id, set?.title, others.map((item) => [item.id, item.name]), set?.disks.length]);
+    if (key === shownSwaps) return;
+    shownSwaps = key;
+    // A swap makes these buttons anew: the focus stays at the place it was
+    // at, also where a click does not move the focus to a button.
+    const active = swaps.contains(document.activeElement) ? [...swaps.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement) : -1;
+    const focused = usedSwap ?? active;
+    usedSwap = null;
+    if (set === null || others.length === 0) {
+      setChildren(swaps);
+      swaps.hidden = true;
+      if (focused >= 0) insert.focus();
+      return;
+    }
+    const buttons = others.map((item, index) => {
+      const place = diskPlace(set, item.id).place;
+      const control = button(
+        t.swap(place, item.name),
+        () => {
+          announce.textContent = '';
+          usedSwap = index;
+          void insertGameDisk(drive, item.id).then((went) => {
+            if (went) announce.textContent = t.swapped(item.name, drive);
+            else usedSwap = null;
+          });
+        },
+        { class: 'secondary', 'aria-label': t.swapNamed(place, item.name, drive) },
+      );
+      control.dataset['swap'] = String(place);
+      return control;
+    });
+    setChildren(swaps, h('p', { class: 'hint' }, t.swapLabel(set.title)), h('p', { class: 'buttons' }, ...buttons));
+    swaps.hidden = false;
+    if (focused >= 0) (buttons[Math.min(focused, buttons.length - 1)] ?? insert).focus();
+  };
 
   const refresh = (): void => {
     const slot = driveSlots.get()[drive];
@@ -557,19 +647,52 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
     const on = machineStatus.get()?.on === true;
     const hasDisk = now?.hasDisk === true;
     if (slot === undefined) return;
+    const held = slot.disk === null ? null : diskById(slot.disk.diskId);
 
     element.dataset['disk'] = hasDisk ? (slot.name ?? '') : '';
     element.dataset['busy'] = String(slot.busy);
     disk.textContent = slot.busy ? t.reading : hasDisk ? t.driveHolds(slot.name ?? '?') : t.driveEmpty;
+    if (hasDisk && held !== null) {
+      const { place, of } = diskPlace(held.game, held.disk.id);
+      game.textContent = t.driveGame(place, of, held.game.title);
+    } else {
+      game.textContent = '';
+    }
+    game.hidden = game.textContent === '';
     note.textContent = on && now?.connected !== true ? t.driveNotConnected : '';
     note.hidden = note.textContent === '';
     insert.disabled = slot.busy;
     eject.disabled = !hasDisk || slot.busy;
     save.disabled = !hasDisk || slot.busy;
     protect.input.disabled = !hasDisk;
-    protect.input.checked = now?.writeProtected === true;
-    unsaved.textContent = now?.unsaved === true ? t.unsaved : now?.modified === true ? t.modified : '';
-    element.dataset['unsaved'] = String(now?.unsaved === true);
+    // The disk's own record where there is one: the machine's status follows it a moment later.
+    protect.input.checked = held !== null ? held.disk.writeProtected : now?.writeProtected === true;
+    libraryRow.hidden = false;
+
+    // What is known about the writing: on its way, failed, or stored.
+    const diskId = slot.disk?.diskId ?? null;
+    const state = diskId === null ? undefined : storing.get().get(diskId);
+    const summary = diskId === null ? undefined : changeSets.get().find((entry) => entry.diskId === diskId);
+    const waiting = now?.unsaved === true || (state?.pending ?? 0) > 0;
+    const failed = state?.problem ?? null;
+    unsaved.textContent =
+      failed !== null
+        ? t.changesNotStored(failed)
+        : waiting
+          ? t.storingChanges
+          : hasDisk && summary !== undefined
+            ? t.changesStored(summary.tracks, summary.bitCellTracks)
+            : '';
+    unsaved.hidden = unsaved.textContent === '';
+    element.dataset['unsaved'] = String(waiting || failed !== null);
+    element.dataset['changed'] = String(hasDisk && summary !== undefined);
+    restore.hidden = !(hasDisk && summary !== undefined);
+    restore.disabled = slot.busy;
+    if (!hasDisk && !confirm.hidden) {
+      setChildren(confirm);
+      confirm.hidden = true;
+    }
+    refreshSwaps();
   };
 
   let shownReport: InsertReport | null | undefined;
@@ -587,8 +710,11 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
     { class: 'drive', 'data-drive': String(drive) },
     h('h3', {}, t.driveName(drive)),
     disk,
+    game,
     note,
-    h('p', { class: 'buttons' }, insert, input, eject, save),
+    h('p', { class: 'buttons' }, insert, input, eject, save, restore),
+    swaps,
+    libraryRow,
     protect.row,
     unsaved,
     confirm,
@@ -596,11 +722,19 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
     announce,
   );
   confirm.hidden = true;
+  swaps.hidden = true;
   driveSlots.watch(() => {
     refresh();
     refreshReport();
   });
   machineStatus.watch(refresh);
+  games.watch(() => {
+    refreshChoices();
+    refresh();
+  });
+  changeSets.watch(refresh);
+  storing.watch(refresh);
+  playingGame.watch(refresh);
   return { element, offer };
 }
 
@@ -615,16 +749,22 @@ function drivesPanel(): HTMLElement {
   const first = driveBlock(0);
   const second = driveBlock(1);
   offerToFirstDrive = first.offer;
+  const playing = h('p', { class: 'drive-playing' });
 
   // DF1 is shown when the user asked for it, and while a running machine has it.
   const refresh = (): void => {
     const connected = machineStatus.get()?.drives[1]?.connected === true;
     second.element.hidden = !playSettings.get().secondDrive && !connected;
+    const game = gameById(playingGame.get());
+    playing.textContent = game === null ? '' : t.playing(game.title);
+    playing.hidden = game === null;
   };
   playSettings.watch(refresh);
   machineStatus.watch(refresh);
+  playingGame.watch(refresh);
+  games.watch(refresh);
 
-  return section(t.drivesHeading, h('p', {}, t.drivesIntro), first.element, second.element);
+  return section(t.drivesHeading, h('p', {}, t.drivesIntro), playing, first.element, second.element);
 }
 
 // ---------------------------------------------------------------------------

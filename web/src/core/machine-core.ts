@@ -63,6 +63,18 @@ interface MachineExports extends CoreExports {
   ramona_disk_export(drive: number): bigint;
   ramona_disk_export_data(): bigint;
   ramona_disk_export_release(): void;
+  ramona_disk_insert_image(
+    drive: number,
+    namePtr: number,
+    nameLen: number,
+    imagePtr: number,
+    imageLen: number,
+    changesPtr: number,
+    changesLen: number,
+    writeProtected: number,
+  ): bigint;
+  ramona_disk_changes(drive: number): bigint;
+  ramona_disk_changes_release(): void;
 }
 
 export const MACHINE_FUNCTIONS = [
@@ -87,6 +99,9 @@ export const MACHINE_FUNCTIONS = [
   'ramona_disk_export',
   'ramona_disk_export_data',
   'ramona_disk_export_release',
+  'ramona_disk_insert_image',
+  'ramona_disk_changes',
+  'ramona_disk_changes_release',
 ] as const;
 
 /** A buffer in the core's memory that this side filled and has to give back. */
@@ -277,6 +292,53 @@ export class MachineCore {
       exports.ramona_free(name.ptr, name.len);
       exports.ramona_free(file.ptr, file.len);
       return parseInsert(takeText(exports, packed));
+    });
+  }
+
+  /**
+   * Puts a plain disk image into a drive, together with the changes that
+   * are stored for it: a block as `encodeChanges` of `emu/disk-changes.ts`
+   * writes it, which may be empty. Works while the machine is off as well.
+   */
+  insertImage(drive: number, name: string, image: Uint8Array, changes: Uint8Array, writeProtected: boolean): InsertReport {
+    return this.#run((exports) => {
+      const lent: Lent[] = [];
+      try {
+        for (const bytes of [new TextEncoder().encode(name), image, changes]) lent.push(this.#lend(exports, bytes));
+      } catch (error) {
+        for (const buffer of lent) exports.ramona_free(buffer.ptr, buffer.len);
+        throw error;
+      }
+      const [text, disk, block] = lent as [Lent, Lent, Lent];
+      const packed = exports.ramona_disk_insert_image(
+        drive,
+        text.ptr,
+        text.len,
+        disk.ptr,
+        disk.len,
+        block.ptr,
+        block.len,
+        writeProtected ? 1 : 0,
+      );
+      for (const buffer of lent) exports.ramona_free(buffer.ptr, buffer.len);
+      return parseInsert(takeText(exports, packed));
+    });
+  }
+
+  /**
+   * The tracks of the disk in a drive that the machine wrote since the last
+   * call, as a block for `decodeChanges` of `emu/disk-changes.ts`; `null` if
+   * there are none or the drive is empty. The tracks count as saved from
+   * here on: whoever calls this stores what it gets. The bytes are a copy
+   * that belongs to the caller.
+   */
+  collectChanges(drive: number): Uint8Array<ArrayBuffer> | null {
+    return this.#run((exports) => {
+      const { ptr, len } = unpack(exports.ramona_disk_changes(drive));
+      if (len === 0) return null;
+      const block = new Uint8Array(exports.memory.buffer, ptr, len).slice();
+      exports.ramona_disk_changes_release();
+      return block;
     });
   }
 

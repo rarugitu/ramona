@@ -27,8 +27,9 @@ export async function openMachineWithTestRom(
 
   const rom = testRom(options);
   // Only the beginning of the image is anything but zero: that much travels.
-  const head = 1024;
-  if (rom.subarray(head).some((byte) => byte !== 0)) throw new Error('the test ROM is longer than expected');
+  let head = rom.length;
+  while (head > 0 && rom[head - 1] === 0) head -= 1;
+  if (head > 32 * 1024) throw new Error('the test ROM is longer than expected');
 
   if (options.url === undefined) await openApp(page, '#/machine');
   else {

@@ -51,6 +51,12 @@
 //! | `ramona_disk_export(drive) -> packed` | Makes a standard image of the disk as it is now; a JSON document about it. |
 //! | `ramona_disk_export_data() -> lent` | The image of the last export. |
 //! | `ramona_disk_export_release()` | Frees that image. |
+//! | `ramona_disk_inspect(name_ptr, name_len, data_ptr, data_len) -> packed` | Reads an ADF, ADZ or ZIP file for the game library; a JSON document about the disk images in it, with their volume names, and about what was left out. No drive is touched. |
+//! | `ramona_disk_inspect_image(index) -> lent` | The plain image number `index` of the last inspection. |
+//! | `ramona_disk_inspect_release()` | Frees those images. |
+//! | `ramona_disk_insert_image(drive, name_ptr, name_len, image_ptr, image_len, changes_ptr, changes_len, write_protected) -> packed` | Puts a plain image into a drive with the changes stored for it (a block of [`changes`]); the JSON document of `ramona_disk_insert`. |
+//! | `ramona_disk_changes(drive) -> lent` | The tracks written since the last call, as a block of [`changes`]; they count as saved from then on. |
+//! | `ramona_disk_changes_release()` | Frees that block. |
 //!
 //! A *lent* result is packed like a text, but the memory stays with the
 //! module: the caller copies what it needs before its next call and frees
@@ -69,11 +75,13 @@
 //!
 //! All logic is in safe functions that are tested natively: [`json`] writes
 //! JSON, [`report`] describes ROMs, [`session`] holds the machine and its
-//! disks, [`buffer`] hands out memory. The exported
+//! disks, [`changes`] is the form in which changed tracks cross the
+//! boundary, [`buffer`] hands out memory. The exported
 //! functions themselves are in the private module `abi`, which only exists
 //! in WebAssembly builds and contains nothing but the boundary.
 
 pub mod buffer;
+pub mod changes;
 pub mod json;
 pub mod report;
 pub mod session;

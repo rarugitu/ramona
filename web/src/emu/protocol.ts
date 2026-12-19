@@ -23,6 +23,22 @@
 // The samples of a field go straight from the worker to the audio worklet,
 // through a channel of their own, so that a busy page cannot make the sound
 // stutter. The worklet transfers the buffers back in the same way.
+//
+// # Disks
+//
+// The page keeps the disks: the imported images and what machines wrote to
+// them (requirement DISK-3). A disk goes to the worker as its plain image
+// with the changes stored for it, and with a `token`, a number the page
+// makes up for this one insertion. What the machine writes comes back as
+// `changes` messages that carry the token, so that the page knows which disk
+// they belong to even when the drive holds another one by then.
+//
+// The worker hands changes over early and often, because a page can be
+// closed at any moment and a worker cannot store anything by itself: as
+// soon as the drive's motor stops after a write, about once a second while
+// it keeps running, and before a disk leaves its drive, before the machine
+// pauses or is switched off, before an export, and whenever the page asks
+// with `flush`.
 
 import { STATUS_LEN } from '../core/machine-json.ts';
 import type { ExportReport, InsertReport, MachineFacts } from '../core/machine-json.ts';
@@ -35,6 +51,9 @@ export const MAX_FRAME_BUFFERS = 4;
 export function frameBufferLength(facts: Pick<MachineFacts, 'frameWidth' | 'frameHeight'>): number {
   return facts.frameWidth * facts.frameHeight * 4 + STATUS_LEN;
 }
+
+/** How long a disk may hold written tracks that the page does not have yet, while the drive's motor keeps running. */
+export const CHANGES_INTERVAL_MS = 1000;
 
 /** How many 16-bit values a sound buffer holds: more than the samples of two fields at 192,000 Hz. */
 export const AUDIO_CHUNK_VALUES = 16_384;
@@ -67,9 +86,26 @@ export type ToWorker =
   | { type: 'mouse-move'; port: number; dx: number; dy: number }
   /** Mouse buttons: bit 0 left, 1 right, 2 middle. */
   | { type: 'mouse-buttons'; port: number; bits: number }
-  /** Put a disk file into a drive. `data` is transferred. Answered by `inserted` with the same `id`. */
-  | { type: 'insert'; id: number; drive: number; name: string; data: ArrayBuffer; writeProtected: boolean }
+  /**
+   * Put a disk into a drive: its plain image and the changes stored for it,
+   * as a block of `disk-changes.ts`. Both are transferred. What was written
+   * to a disk that is in the drive is handed over first. Answered by
+   * `inserted` with the same `id`.
+   */
+  | {
+      type: 'insert-image';
+      id: number;
+      drive: number;
+      token: number;
+      name: string;
+      image: ArrayBuffer;
+      changes: ArrayBuffer;
+      writeProtected: boolean;
+    }
+  /** Take the disk out. What was written to it is handed over first. */
   | { type: 'eject'; drive: number }
+  /** Hand over what was written to the disks in all drives, now. Answered by `flushed` with the same `id`, after the `changes`. */
+  | { type: 'flush'; id: number }
   | { type: 'write-protect'; drive: number; on: boolean }
   /** Make a disk image of a drive's disk as it is now. Answered by `exported` with the same `id`. */
   | { type: 'export'; id: number; drive: number }
@@ -97,6 +133,9 @@ export type FromWorker =
   /** About once a second while the machine runs, and once more when it pauses or stops. */
   | { type: 'speed'; sample: SpeedSample | null; frames: number; droppedFrames: number; picturesSkipped: number }
   | { type: 'inserted'; id: number; report: InsertReport; status: ArrayBuffer }
+  /** Tracks the machine wrote to the disk that went in with `token`: a block of `disk-changes.ts`. Transferred. */
+  | { type: 'changes'; drive: number; token: number; block: ArrayBuffer; status: ArrayBuffer }
+  | { type: 'flushed'; id: number }
   | { type: 'exported'; id: number; report: ExportReport | null; data: ArrayBuffer | null; status: ArrayBuffer }
   /** The core stopped (a panic) or the worker failed. The worker is of no more use. */
   | { type: 'crashed'; reason: string };

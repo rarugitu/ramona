@@ -279,6 +279,17 @@ export function statusField(view: DataView, at = 0): { interlace: boolean; longF
   return { interlace: (flags & FLAG.interlace) !== 0, longFrame: (flags & FLAG.longFrame) !== 0 };
 }
 
+/**
+ * What the worker needs to know about a drive to decide when to hand over
+ * what was written, straight from a status block as bytes: whether the disk
+ * holds tracks that were written and not handed over, and whether the motor
+ * runs.
+ */
+export function statusDriveWork(status: Uint8Array, drive: number): { unsaved: boolean; motor: boolean } {
+  const bits = status[OFFSET.driveTable + drive * OFFSET.driveEntry] ?? 0;
+  return { unsaved: (bits & DRIVE.unsaved) !== 0, motor: (bits & DRIVE.motor) !== 0 };
+}
+
 /** Fields completed since power-on, straight from a status block. */
 export function statusFrames(view: DataView, at = 0): number {
   return readU64(view, at + OFFSET.frames);

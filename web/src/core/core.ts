@@ -16,6 +16,9 @@ export interface CoreExports {
   ramona_machines(): bigint;
   ramona_key_map(): bigint;
   ramona_last_panic(): bigint;
+  ramona_disk_inspect(namePtr: number, nameLen: number, dataPtr: number, dataLen: number): bigint;
+  ramona_disk_inspect_image(index: number): bigint;
+  ramona_disk_inspect_release(): void;
 }
 
 export const CORE_FUNCTIONS = [
@@ -28,6 +31,9 @@ export const CORE_FUNCTIONS = [
   'ramona_machines',
   'ramona_key_map',
   'ramona_last_panic',
+  'ramona_disk_inspect',
+  'ramona_disk_inspect_image',
+  'ramona_disk_inspect_release',
 ] as const;
 
 /** What went wrong: the module is not a core, or it stopped while working. */
@@ -180,6 +186,40 @@ export class Core {
   /** The Amiga keys and the host keys that act as them. A JSON document for `parseKeyMap`. */
   keyMap(): Promise<string> {
     return this.#run((exports) => takeText(exports, exports.ramona_key_map()));
+  }
+
+  /**
+   * Reads a file as the user supplied it (ADF, ADZ or ZIP) for the game
+   * library: a JSON document for `parseInspection` about the disk images in
+   * it and about what was left out, and the plain images themselves, in the
+   * order of the document. The images are copies that belong to the caller.
+   */
+  inspectDisks(fileName: string, data: Uint8Array): Promise<{ json: string; images: Uint8Array<ArrayBuffer>[] }> {
+    return this.#run((exports) => {
+      const name = new TextEncoder().encode(fileName);
+      const namePtr = exports.ramona_alloc(name.length);
+      const dataPtr = namePtr === 0 ? 0 : exports.ramona_alloc(data.length);
+      if (namePtr === 0 || dataPtr === 0) {
+        if (namePtr !== 0) exports.ramona_free(namePtr, name.length);
+        throw new CoreError('out-of-memory', 'The core has no memory left for this file.');
+      }
+      // The views are made after both allocations: growing the memory
+      // replaces its buffer.
+      new Uint8Array(exports.memory.buffer, namePtr, name.length).set(name);
+      new Uint8Array(exports.memory.buffer, dataPtr, data.length).set(data);
+      const packed = exports.ramona_disk_inspect(namePtr, name.length, dataPtr, data.length);
+      exports.ramona_free(namePtr, name.length);
+      exports.ramona_free(dataPtr, data.length);
+      const json = takeText(exports, packed);
+      const images: Uint8Array<ArrayBuffer>[] = [];
+      for (let index = 0; ; index += 1) {
+        const { ptr, len } = unpack(exports.ramona_disk_inspect_image(index));
+        if (len === 0) break;
+        images.push(new Uint8Array(exports.memory.buffer, ptr, len).slice());
+      }
+      exports.ramona_disk_inspect_release();
+      return { json, images };
+    });
   }
 
   /**

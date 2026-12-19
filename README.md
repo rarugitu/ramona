@@ -21,9 +21,9 @@ Written, each with tests derived from the manufacturers' manuals:
 - the Amiga 500 itself, which wires them together and shares the chip bus between the processor and the chips one colour clock at a time;
 - reading of ADF, ADZ and ZIP disk files, and the MFM encoding of tracks;
 - identification of Kickstart ROM files by checksum;
-- the web shell: ROM setup, offline use, the ROM guide.
+- the web shell: ROM setup, offline use, the ROM guide, the machine with picture, sound and input, and a game library that keeps imported disks and what a game writes to them in the browser.
 
-Not done yet: starting a real Kickstart and fixing what that shows, games, save states, the game library, the Amiga 500 Plus and the Amiga 1200. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
+Not done yet: starting a real Kickstart and fixing what that shows, games, save states, export of saves, the Amiga 500 Plus and the Amiga 1200. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
 
 ## Building and running
 

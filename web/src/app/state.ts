@@ -5,10 +5,11 @@ import { Core, describeError } from '../core/core.ts';
 import { parseKeyMap, type KeyInfo } from '../core/machine-json.ts';
 import { parseKnownRoms, parseMachines, parseRomInfo, type KnownRom, type MachineList } from '../core/rom-json.ts';
 import { loadCore } from './core-loader.ts';
+import { openDatabase } from './database.ts';
 import { Observable } from './dom.ts';
 import type { CollectedFiles } from './file-drop.ts';
 import { log } from './log.ts';
-import type { RomFacts } from './machines.ts';
+import { allMachineStatuses, type MachineStatus, type RomFacts } from './machines.ts';
 import { countByStatus, importRoms, type ImportReport } from './rom-import.ts';
 import { RomStore, type StoredRom } from './rom-store.ts';
 import { refreshStorageState, requestProtection, storageState } from './storage-status.ts';
@@ -90,16 +91,35 @@ export async function startCore(): Promise<void> {
   }
 }
 
-export async function startStore(): Promise<void> {
+/** The current status of every machine preset. Empty while the core, which knows the machines, is not loaded. */
+export function machineStatuses(): MachineStatus[] {
+  const table = knownRomTable();
+  return allMachineStatuses(machineList()?.machines ?? [], table, shownRoms(storedRoms.get(), table));
+}
+
+/** The checksum under which the ROM with a table identifier is stored, or `null`. */
+export function storedRomSha1(romId: string): string | null {
+  return shownRoms(storedRoms.get(), knownRomTable()).find((rom) => rom.id === romId)?.sha1 ?? null;
+}
+
+/**
+ * Opens the browser's storage and lists the stored ROMs. Returns the open
+ * database, which the game library shares, or `null` if storage cannot be
+ * used; the screens then say why.
+ */
+export async function startStore(): Promise<IDBDatabase | null> {
   try {
-    store = await RomStore.open();
+    const database = await openDatabase();
+    store = RomStore.over(database);
     storedRoms.set(await store.list());
     storeProblem.set(null);
     log('info', `Storage opened; ${storedRoms.get().length} ROMs stored.`);
+    return database;
   } catch (error) {
     const reason = describeError(error);
     log('error', `Storage could not be opened: ${reason}`);
     storeProblem.set(reason);
+    return null;
   }
 }
 
@@ -159,6 +179,21 @@ export async function deleteRom(sha1: string): Promise<void> {
   } catch (error) {
     const reason = describeError(error);
     log('error', `Deleting a ROM failed: ${reason}`);
+    storeProblem.set(reason);
+  }
+}
+
+/** Deletes every stored ROM, from the Storage view. */
+export async function deleteAllRoms(): Promise<void> {
+  if (store === null) return;
+  try {
+    await store.deleteAll();
+    log('info', 'All stored ROMs were deleted.');
+    await reloadStored();
+    await refreshStorageState();
+  } catch (error) {
+    const reason = describeError(error);
+    log('error', `Deleting the ROMs failed: ${reason}`);
     storeProblem.set(reason);
   }
 }

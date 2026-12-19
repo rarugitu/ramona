@@ -1,9 +1,9 @@
 // Pieces that several views share.
 
 import { append, h, type Child } from '../dom.ts';
-import { allMachineStatuses, type MachineStatus } from '../machines.ts';
+import type { MachineStatus } from '../machines.ts';
 import { routeHash, type ViewName } from '../router.ts';
-import { coreState, knownRomTable, machineList, shownRoms, storedRoms } from '../state.ts';
+import { coreState, machineList, machineStatuses, storedRoms } from '../state.ts';
 import { texts } from '../texts.ts';
 
 /** A view: its element, and the name shown in the title of the window. */
@@ -50,8 +50,7 @@ export function fill(template: string, parts: Record<string, Node>): DocumentFra
 
 /** The current status of every machine preset. Empty while the core, which knows the machines, is not loaded. */
 export function currentStatuses(): MachineStatus[] {
-  const table = knownRomTable();
-  return allMachineStatuses(machineList()?.machines ?? [], table, shownRoms(storedRoms.get(), table));
+  return machineStatuses();
 }
 
 /** What to say in place of the machines while the core is not loaded, or `null` when it is. */
@@ -127,4 +126,22 @@ export function machineSummaryList(withHardware: boolean): HTMLElement {
     );
   });
   return h('div', {}, unavailable, list);
+}
+
+/** Hands bytes to the browser as a file to keep. */
+export function download(name: string, data: ArrayBuffer): void {
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+  const link = h('a', { href: url, download: name, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // The browser has taken the address by now; the bytes need not stay.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** A checkbox with its label, in a row that is large enough to touch. */
+export function checkbox(label: string, onChange: (checked: boolean) => void): { row: HTMLElement; input: HTMLInputElement } {
+  const input = h('input', { type: 'checkbox' });
+  input.addEventListener('change', () => onChange(input.checked));
+  return { row: h('label', { class: 'check' }, input, h('span', {}, label)), input };
 }

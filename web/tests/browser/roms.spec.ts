@@ -149,9 +149,11 @@ test('the file picker button opens the picker, for several files', async ({ page
   expect((await chooser).isMultiple()).toBe(true);
 });
 
-test('files dropped on the page are examined, from any view', async ({ page }) => {
+test('files dropped on the page are examined, from the views that have no drop of their own', async ({ page }) => {
   const errors = watchErrors(page);
-  await openApp(page, '#/library');
+  // On the Library view a drop adds games, and on the Machine view it is a
+  // disk for DF0: `library.spec.ts` and `machine.spec.ts` test those.
+  await openApp(page, '#/storage');
 
   const transfer = await page.evaluateHandle(
     (files) => {

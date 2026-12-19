@@ -3,9 +3,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { gzipSync } from 'node:zlib';
+
 import { Core, CoreError, unpack } from '../../src/core/core.ts';
+import { parseInspection } from '../../src/core/disk-json.ts';
 import { parseKnownRoms, parseMachines, parseRomInfo } from '../../src/core/rom-json.ts';
 import { builtCore, encodedRomBytes, madeUpBytes } from './helpers.ts';
+import { diskBytes, DISK_SIZE, dmsLikeBytes, namedDisk } from '../disks.ts';
+import { storedZip } from '../zip.ts';
 
 test('packed results split into address and length', () => {
   assert.deepEqual(unpack(0n), { ptr: 0, len: 0 });
@@ -24,11 +29,17 @@ test('the core module imports nothing and exports the documented interface', () 
     .sort();
   assert.deepEqual(exports, [
     'function ramona_alloc',
+    'function ramona_disk_changes',
+    'function ramona_disk_changes_release',
     'function ramona_disk_eject',
     'function ramona_disk_export',
     'function ramona_disk_export_data',
     'function ramona_disk_export_release',
     'function ramona_disk_insert',
+    'function ramona_disk_insert_image',
+    'function ramona_disk_inspect',
+    'function ramona_disk_inspect_image',
+    'function ramona_disk_inspect_release',
     'function ramona_disk_write_protect',
     'function ramona_free',
     'function ramona_identify_rom',
@@ -100,6 +111,81 @@ test('files are identified by their content', async () => {
   const empty = parseRomInfo(await core.identifyRom(new Uint8Array()));
   assert.equal(empty.kind, 'not-a-rom');
   assert.equal(empty.sha1, 'da39a3ee5e6b4b0d3255bfef95601890afd80709');
+});
+
+test('a file offered to the library is read: its disk images, and what is left out and why', async () => {
+  const core = await Core.load(builtCore());
+  const first = namedDisk('Made Up 1');
+  const second = diskBytes(31);
+
+  // A plain image: found, with its volume name, and handed back byte for byte.
+  const plain = await core.inspectDisks('Moon Rally (Disk 1).adf', first);
+  assert.deepEqual(parseInspection(plain.json), {
+    images: [{ name: 'Moon Rally (Disk 1).adf', packing: 'plain', size: DISK_SIZE, volume: 'Made Up 1', dos: true, bootable: false }],
+    skipped: [],
+  });
+  assert.equal(plain.images.length, 1);
+  assert.ok(Buffer.from(plain.images[0] ?? []).equals(Buffer.from(first)));
+
+  // A compressed image: unpacked, and named as the image it holds.
+  const packed = await core.inspectDisks('River Quest.adz', gzipSync(second));
+  const packedReport = parseInspection(packed.json);
+  assert.deepEqual(packedReport.images, [{ name: 'River Quest.adf', packing: 'gzip', size: DISK_SIZE, volume: null, dos: false, bootable: false }]);
+  assert.ok(Buffer.from(packed.images[0] ?? []).equals(Buffer.from(second)));
+
+  // An archive with two disks, a text and a file that starts like a DMS archive.
+  const archive = storedZip([
+    { name: 'Moon Rally (Disk 1).adf', data: first },
+    { name: 'notes.txt', data: new TextEncoder().encode('hello') },
+    { name: 'Moon Rally (Disk 2).adf', data: second },
+    { name: 'Old.dms', data: dmsLikeBytes() },
+  ]);
+  const found = await core.inspectDisks('Moon Rally.zip', archive);
+  const report = parseInspection(found.json);
+  assert.deepEqual(report.images.map((image) => [image.name, image.packing, image.volume]), [
+    ['Moon Rally (Disk 1).adf', 'zip', 'Made Up 1'],
+    ['Moon Rally (Disk 2).adf', 'zip', null],
+  ]);
+  assert.deepEqual(report.skipped, [
+    { name: 'notes.txt', kind: 'not-a-disk-image', format: null, reason: 'Not a disk image.' },
+    { name: 'Old.dms', kind: 'unsupported', format: 'dms', reason: 'Unsupported format: DMS files are not supported yet.' },
+  ]);
+  assert.equal(found.images.length, 2);
+  assert.ok(Buffer.from(found.images[1] ?? []).equals(Buffer.from(second)));
+  // The images are the caller's own copies, each with its own buffer.
+  assert.equal(found.images[0]?.buffer.byteLength, DISK_SIZE);
+
+  // Files that are no disk images at all.
+  const cases: [string, Uint8Array, string, RegExp][] = [
+    ['notes.txt', madeUpBytes(1000), 'not-a-disk-image', /^Not a disk image\.$/],
+    ['empty.adf', new Uint8Array(), 'empty', /^The file is empty\.$/],
+    ['short.adf', madeUpBytes(DISK_SIZE - 512, 3), 'wrong-size', /512 bytes are missing/],
+    ['broken.zip', archive.subarray(0, archive.length - 40), 'damaged', /^Damaged archive: /],
+    ['broken.adz', gzipSync(second).subarray(0, 5000), 'damaged', /^Damaged compressed file: /],
+  ];
+  for (const [name, data, kind, reason] of cases) {
+    const result = await core.inspectDisks(name, data);
+    const parsed = parseInspection(result.json);
+    assert.deepEqual(parsed.images, [], name);
+    assert.equal(result.images.length, 0, name);
+    assert.deepEqual(parsed.skipped.map((item) => [item.name, item.kind]), [[name, kind]], name);
+    assert.match(parsed.skipped[0]?.reason ?? '', reason, name);
+  }
+
+  // Many files in a row leave nothing behind in the core.
+  for (let round = 0; round < 30; round += 1) assert.equal((await core.inspectDisks('again.zip', archive)).images.length, 2);
+  assert.equal(core.stops, 0);
+});
+
+test('the answer about a file is checked before it is used', () => {
+  assert.deepEqual(parseInspection('{"images":[],"skipped":[]}'), { images: [], skipped: [] });
+  // A reason this version of the shell does not know keeps the core's sentence.
+  assert.deepEqual(parseInspection('{"images":[],"skipped":[{"name":"x","kind":"brand-new","format":null,"reason":"A new reason."}]}').skipped, [
+    { name: 'x', kind: 'other', format: null, reason: 'A new reason.' },
+  ]);
+  for (const json of ['[]', '{"images":[]}', '{"images":{},"skipped":[]}', '{"images":[7],"skipped":[]}', '{"images":[{"name":"x"}],"skipped":[]}', 'not json']) {
+    assert.throws(() => parseInspection(json), json);
+  }
 });
 
 test('many calls do not exhaust the core', async () => {
