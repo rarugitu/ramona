@@ -584,28 +584,30 @@ The owner asked for a starter list and kept it as it is (decision D28). These tw
 
 Each title needs disk images that the owner has the right to use, in plain ADF form (see risk R7). The "Machine" and "Controls" columns are to be checked against the actual images.
 
-| # | Title | Machine | Controls | Why it is a useful test |
-|---|---|---|---|---|
-| 1 | Lemmings | A500 | Mouse | Mouse-driven play that anyone in the family can pick up |
-| 2 | Sensible World of Soccer | A500 | Joystick | Fast scrolling; careers saved to floppy |
-| 3 | Cannon Fodder | A500 | Mouse | Mouse aiming; several disks; progress saved to floppy |
-| 4 | The Secret of Monkey Island | A500 | Mouse | Many disks, frequent swapping, a separate save disk |
-| 5 | Turrican II | A500 | Joystick and keyboard | Demanding scrolling and sprites; its soundtrack is a reference for audio |
-| 6 | Speedball 2 | A500 | Joystick | Fast action that shows any input delay |
-| 7 | Pinball Dreams | A500 | Keyboard | Played entirely on the keyboard; smooth vertical scrolling |
-| 8 | Lotus Turbo Challenge 2 | A500 | Joystick | Road effects that depend on exact picture timing |
-| 9 | Another World | A500 | Joystick | Polygon graphics and cinematic sequences |
-| 10 | Shadow of the Beast | A500 | Joystick | Many layers of parallax scrolling: a classic stress test for picture timing |
-| 11 | The Settlers | A500 | Mouse | Long sessions and large saved games |
-| 12 | Superfrog | A500 | Joystick | Fast platform game; a candidate for "up on a button" |
-| 13 | Worms | A500 | Keyboard and mouse | Several players take turns on one machine, so the family can play together before the two-player milestone |
-| 14 | Stunt Car Racer | A500 | Joystick | 3D game whose feel depends on correct speed |
-| 15 | Alien Breed 3D | A1200 | Joystick or keyboard | AGA first-person game that leans on processor speed |
-| 16 | Super Stardust | A1200 | Joystick | AGA shooter with 3D tunnel sections |
-| 17 | Slam Tilt | A1200 | Keyboard | AGA pinball |
-| 18 | Pinball Illusions | A1200 | Keyboard | AGA pinball |
-| 19 | Worms: The Director's Cut | A1200 | Keyboard and mouse | AGA only; several players take turns on one machine |
-| 20 | Banshee | A1200 | Joystick | AGA vertical shooter |
+| # | Title | Machine | Controls | Why it is a useful test | Licence and terms found |
+|---|---|---|---|---|---|
+| 1 | Lemmings | A500 | Mouse | Mouse-driven play that anyone in the family can pick up | Commercial. No reliable permission found: one website calls it free without a source that could be checked, another says it is not freeware. |
+| 2 | Sensible World of Soccer | A500 | Joystick | Fast scrolling; careers saved to floppy | Commercial. No permission to download found. |
+| 3 | Cannon Fodder | A500 | Mouse | Mouse aiming; several disks; progress saved to floppy | Commercial. No permission to download found. |
+| 4 | The Secret of Monkey Island | A500 | Mouse | Many disks, frequent swapping, a separate save disk | Commercial. No reliable permission found: one website calls it free without a source that could be checked. |
+| 5 | Turrican II | A500 | Joystick and keyboard | Demanding scrolling and sprites; its soundtrack is a reference for audio | Commercial. Its developer Factor 5 offers the disk images on its own site as backups, only for people who legally own the original Amiga game. Not freeware, and not to be copied or passed on. The image is reported to have an incomplete last track. |
+| 6 | Speedball 2 | A500 | Joystick | Fast action that shows any input delay | Commercial. No permission to download found. |
+| 7 | Pinball Dreams | A500 | Keyboard | Played entirely on the keyboard; smooth vertical scrolling | Commercial. No permission to download found. |
+| 8 | Lotus Turbo Challenge 2 | A500 | Joystick | Road effects that depend on exact picture timing | Commercial. No permission to download found. |
+| 9 | Another World | A500 | Joystick | Polygon graphics and cinematic sequences | Commercial. No permission to download found. |
+| 10 | Shadow of the Beast | A500 | Joystick | Many layers of parallax scrolling: a classic stress test for picture timing | Commercial. No permission to download found. |
+| 11 | The Settlers | A500 | Mouse | Long sessions and large saved games | Commercial. No permission to download found. |
+| 12 | Superfrog | A500 | Joystick | Fast platform game; a candidate for "up on a button" | Commercial. Offered as ADF by the fan site Dream17; the introduction is only in its IPF version. The site states that Team17 permits it to host Team17's Amiga titles, and that nobody may pass them on without Team17's consent. |
+| 13 | Worms | A500 | Keyboard and mouse | Several players take turns on one machine, so the family can play together before the two-player milestone | Commercial. Offered by the fan site Dream17, but for floppy only as IPF, which Ramona does not read. The site states that Team17 permits it to host Team17's Amiga titles, and that nobody may pass them on without Team17's consent. |
+| 14 | Stunt Car Racer | A500 | Joystick | 3D game whose feel depends on correct speed | Commercial. No permission to download found. |
+| 15 | Alien Breed 3D | A1200 | Joystick or keyboard | AGA first-person game that leans on processor speed | Commercial. Offered as ADF by the fan site Dream17. The site states that Team17 permits it to host Team17's Amiga titles, and that nobody may pass them on without Team17's consent. |
+| 16 | Super Stardust | A1200 | Joystick | AGA shooter with 3D tunnel sections | Commercial. Offered as ADF by the fan site Dream17. Bloodhouse developed it and Team17 published it. The site states that Team17 permits it to host Team17's Amiga titles, and that nobody may pass them on without Team17's consent. Whether that covers the developer's rights was not found. |
+| 17 | Slam Tilt | A1200 | Keyboard | AGA pinball | Commercial. No permission to download found. |
+| 18 | Pinball Illusions | A1200 | Keyboard | AGA pinball | Commercial. No permission to download found. |
+| 19 | Worms: The Director's Cut | A1200 | Keyboard and mouse | AGA only; several players take turns on one machine | Commercial. Offered as ADF by the fan site Dream17. The site states that Team17 permits it to host Team17's Amiga titles, and that nobody may pass them on without Team17's consent. |
+| 20 | Banshee | A1200 | Joystick | AGA vertical shooter | Commercial. No permission to download found. |
+
+The last column says what was found in public sources on 2026-12-19. It is not legal advice, and "no permission found" does not prove that there is none. No title was found to be freeware. An offer to download is not a permission to pass a game on: no game enters the repository, the app or the tests. Whether a particular use is covered is for the user to check.
 
 ## 14. Assumptions and open questions
 
