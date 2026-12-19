@@ -400,6 +400,9 @@ test('"Play" starts the game on its machine with its first disk in DF0, and the 
   await expect(page.locator('.drive-playing')).toHaveText('Playing: Moon Rally');
   await expect(page.locator('.light[data-drive="0"]')).toHaveText('DF0: idle');
   await expect(page.locator('.drive[data-drive="1"]')).toBeHidden();
+  // The disk is named below the picture as well, without a shortcut or a click.
+  const note = page.locator('.swap-note');
+  await expect(note).toHaveText('Moon Rally (Disk 1 of 2).adf is in DF0.');
 
   // Quick swap: the other disk of the game, by name, with one click.
   const toSecond = df0.getByRole('button', { name: 'Put disk 2, Moon Rally (Disk 2 of 2).adf, into DF0' });
@@ -409,6 +412,7 @@ test('"Play" starts the game on its machine with its first disk in DF0, and the 
   await expect(df0.locator('.drive-disk')).toHaveText('Disk: Moon Rally (Disk 2 of 2).adf');
   await expect(df0.locator('.drive-game')).toHaveText('Disk 2 of 2 of Moon Rally.');
   await expect(df0.locator('.drive-announce')).toHaveText('Moon Rally (Disk 2 of 2).adf is in DF0.');
+  await expect(note).toHaveText('Moon Rally (Disk 2 of 2).adf is in DF0.');
   // Now disk 1 is the one on offer, and the focus is still on the swap.
   const toFirst = df0.getByRole('button', { name: 'Put disk 1, Moon Rally (Disk 1 of 2).adf, into DF0' });
   await expect(toFirst).toBeFocused();
@@ -420,7 +424,7 @@ test('"Play" starts the game on its machine with its first disk in DF0, and the 
   await page.locator('.screen').focus();
   await page.keyboard.press('Control+Alt+KeyD');
   await expect(df0.locator('.drive-disk')).toHaveText('Disk: Moon Rally (Disk 1 of 2).adf');
-  await expect(page.locator('.swap-note')).toHaveText('Moon Rally (Disk 1 of 2).adf is in DF0.');
+  await expect(note).toHaveText('Moon Rally (Disk 1 of 2).adf is in DF0.');
   await page.keyboard.press('Control+Alt+KeyK');
 
   // The library knows that the game was played, and where its disk is.
@@ -438,6 +442,16 @@ test('"Play" starts the game on its machine with its first disk in DF0, and the 
   await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
   await expect(df0.locator('.drive-swap')).toBeHidden();
   await expect(page.locator('.drive-playing')).toHaveText('Playing: Lone Star');
+
+  // The shortcut says so when there is nothing to put in.
+  await expect(note).toHaveText('Lone Star (1990)(Made Up)[a].adf is in DF0.');
+  await page.locator('.screen').focus();
+  await page.keyboard.press('Control+Alt+KeyD');
+  await expect(note).toHaveText('Lone Star (1990)(Made Up)[a].adf is in DF0. The game has no other disk to put in.');
+  // After a reload the drives are empty, and the line says how to go on.
+  await page.goto('app/#/machine');
+  await page.reload();
+  await expect(note).toHaveText('No disk is in DF0. To play a game, press Play in the Library.');
 
   expect(requests.foreign, 'requests to other addresses').toEqual([]);
   expect(errors).toEqual([]);

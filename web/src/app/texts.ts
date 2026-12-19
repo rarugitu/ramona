@@ -386,6 +386,8 @@ export const texts = {
     swap: (place: number, name: string): string => `Disk ${place}: ${name}`,
     swapNamed: (place: number, name: string, drive: number): string => `Put disk ${place}, ${name}, into DF${drive}`,
     swapped: (name: string, drive: number): string => `${name} is in DF${drive}.`,
+    noDiskIn: (drive: number): string => `No disk is in DF${drive}. To play a game, press Play in the Library.`,
+    noOtherDisk: 'The game has no other disk to put in.',
     libraryLabel: (drive: number): string => `A disk from the library for DF${drive}`,
     libraryChoose: 'Choose a disk from the library…',
     libraryInsert: 'Insert it',

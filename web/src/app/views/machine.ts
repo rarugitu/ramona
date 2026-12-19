@@ -194,7 +194,17 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   const problem = h('div', { class: 'problem', role: 'alert', id: 'machine-problem' });
   const needs = h('div', { class: 'problem', id: 'machine-needs-rom' });
   const captured = h('p', { role: 'status', class: 'hint capture-note' });
+  // Which disks are in the drives, always in sight below the picture. It is
+  // also the answer to the shortcut that puts in the next disk.
   const swapNote = h('p', { role: 'status', class: 'hint swap-note' });
+  let swapProblem = '';
+  const refreshDiskNote = (): void => {
+    const drives = machineStatus.get()?.drives ?? [];
+    const held = driveSlots.get().flatMap((slot, drive) => (drives[drive]?.hasDisk === true && slot.name !== null ? [t.swapped(slot.name, drive)] : []));
+    const text = [...(held.length > 0 ? held : [t.noDiskIn(0)]), swapProblem].join(' ').trim();
+    // Only a change is written: the line is read out when it changes.
+    if (swapNote.textContent !== text) swapNote.textContent = text;
+  };
 
   // The lights and the speed.
   const powerLight = h('span', { class: 'light', id: 'machine-power' });
@@ -341,6 +351,11 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   playingGame.watch(refreshOthers);
   games.watch(refreshOthers);
   driveSlots.watch(noteOwner);
+  driveSlots.watch(() => {
+    swapProblem = '';
+    refreshDiskNote();
+  });
+  machineStatus.watch(refreshDiskNote);
   stateRecords.watch(() => refresh());
 
   let size = '';
@@ -413,7 +428,12 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
       case 'disk':
         // Requirement DISK-2: one keyboard shortcut swaps the disk.
         void insertNextDisk(0).then((name) => {
-          if (name !== null) swapNote.textContent = t.swapped(name, 0);
+          const slot = driveSlots.get()[0];
+          if (name !== null || slot === undefined || slot.busy) return;
+          // Why nothing happened. With no game there is no disk either, and the line says so already.
+          if (slot.problem !== null) swapProblem = t.readFailed(slot.problem);
+          else if (gameForDrive(0) !== null) swapProblem = t.noOtherDisk;
+          refreshDiskNote();
         });
         break;
       // Requirement SAVE-1: quick save and quick load by shortcut.
