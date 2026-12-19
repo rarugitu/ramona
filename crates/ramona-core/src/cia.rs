@@ -62,6 +62,9 @@
 //! The interrupt output is the exception: [`Cia::irq`] returns `true` while
 //! the chip requests an interrupt, which on the real pin is a low level.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 pub mod wiring;
 
 /// Register numbers: the value on the four register select lines RS3-RS0.
@@ -1247,5 +1250,157 @@ impl Cia {
             }
             left -= u32::from(step);
         }
+    }
+}
+
+// ----- A saved state -----
+
+impl Timer {
+    fn save_state(&self, w: &mut Writer) {
+        let Self {
+            counter,
+            latch,
+            toggle,
+            pulse,
+        } = self;
+        w.u16(*counter);
+        w.u16(*latch);
+        w.bool(*toggle);
+        w.bool(*pulse);
+    }
+
+    fn load_state(r: &mut Reader<'_>) -> Result<Self, StateError> {
+        Ok(Self {
+            counter: r.u16()?,
+            latch: r.u16()?,
+            toggle: r.bool()?,
+            pulse: r.bool()?,
+        })
+    }
+}
+
+impl Cia {
+    /// Writes the chip into a saved state: its registers, and the levels
+    /// on its pins.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            pra,
+            prb,
+            ddra,
+            ddrb,
+            pa_in,
+            pb_in,
+            timer_a,
+            timer_b,
+            cra,
+            crb,
+            tod,
+            alarm,
+            tod_latch,
+            tod_latched,
+            tod_stopped,
+            sdr,
+            shift,
+            shift_count,
+            sending,
+            sdr_pending,
+            sp_out,
+            cnt_out,
+            cnt_in,
+            sp_in,
+            icr_data,
+            icr_mask,
+            pc_timer,
+        } = self;
+        w.u8s(&[*pra, *prb, *ddra, *ddrb, *pa_in, *pb_in]);
+        timer_a.save_state(w);
+        timer_b.save_state(w);
+        w.u8(*cra);
+        w.u8(*crb);
+        w.u32s(&[*tod, *alarm, *tod_latch]);
+        w.bool(*tod_latched);
+        w.bool(*tod_stopped);
+        w.u8s(&[*sdr, *shift, *shift_count]);
+        w.bools(&[*sending, *sdr_pending, *sp_out, *cnt_out, *cnt_in, *sp_in]);
+        w.u8s(&[*icr_data, *icr_mask, *pc_timer]);
+    }
+
+    /// Reads the chip from a saved state.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            pra,
+            prb,
+            ddra,
+            ddrb,
+            pa_in,
+            pb_in,
+            timer_a,
+            timer_b,
+            cra,
+            crb,
+            tod,
+            alarm,
+            tod_latch,
+            tod_latched,
+            tod_stopped,
+            sdr,
+            shift,
+            shift_count,
+            sending,
+            sdr_pending,
+            sp_out,
+            cnt_out,
+            cnt_in,
+            sp_in,
+            icr_data,
+            icr_mask,
+            pc_timer,
+        } = self;
+        *pra = r.u8()?;
+        *prb = r.u8()?;
+        *ddra = r.u8()?;
+        *ddrb = r.u8()?;
+        *pa_in = r.u8()?;
+        *pb_in = r.u8()?;
+        *timer_a = Timer::load_state(r)?;
+        *timer_b = Timer::load_state(r)?;
+        *cra = r.u8()?;
+        *crb = r.u8()?;
+        ensure(
+            *cra & !CRA_STORED == 0 && *crb & !CRB_STORED == 0,
+            "a control register of an 8520 has bits it does not keep",
+        )?;
+        *tod = r.u32()?;
+        *alarm = r.u32()?;
+        *tod_latch = r.u32()?;
+        ensure(
+            (*tod | *alarm | *tod_latch) & !TOD_MASK == 0,
+            "an event counter has more than 24 bits",
+        )?;
+        *tod_latched = r.bool()?;
+        *tod_stopped = r.bool()?;
+        *sdr = r.u8()?;
+        *shift = r.u8()?;
+        *shift_count = r.u8()?;
+        // The eighth bit ends the byte and starts the count again.
+        ensure(
+            *shift_count < 8,
+            "a serial port has shifted more than a byte",
+        )?;
+        *sending = r.bool()?;
+        *sdr_pending = r.bool()?;
+        *sp_out = r.bool()?;
+        *cnt_out = r.bool()?;
+        *cnt_in = r.bool()?;
+        *sp_in = r.bool()?;
+        *icr_data = r.u8()?;
+        *icr_mask = r.u8()?;
+        ensure(
+            *icr_data & !(icr::IR | icr::SOURCES) == 0 && *icr_mask & !icr::SOURCES == 0,
+            "an interrupt register of an 8520 has bits it does not have",
+        )?;
+        *pc_timer = r.u8()?;
+        ensure(*pc_timer <= PC_START, "the PC pulse of an 8520 is too long")?;
+        Ok(())
     }
 }

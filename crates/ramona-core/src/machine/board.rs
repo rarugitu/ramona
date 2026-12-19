@@ -12,6 +12,8 @@ use crate::denise::{self, Denise, VerticalState};
 use crate::floppy::{DiskController, DiskDma, DriveKind};
 use crate::keyboard::{Keyboard, ResetStyle};
 use crate::paula::{AudioDmaRequest, AudioPointers, IrqSource, Paula};
+use crate::state::codec::{Writer, ensure};
+use crate::state::{ImageId, Sections, StateDisk, StateError, StateInfo, tag};
 
 use super::access::{AccessKind, AccessLog, IoAccess, RegisterUse, register_use};
 use super::audio::AudioOut;
@@ -277,6 +279,12 @@ impl Board {
     /// The board at power-on. The configuration and the ROM size have been
     /// checked.
     pub fn new(config: MachineConfig, rom: Vec<u8>) -> Self {
+        Self::with_shared_rom(config, rom.into())
+    }
+
+    /// [`Board::new`] with a ROM image that another machine may hold as
+    /// well.
+    pub fn with_shared_rom(config: MachineConfig, rom: std::sync::Arc<[u8]>) -> Self {
         let standard = config.video;
         let chip_set = config.model.chip_set();
         let cck_hz = match standard {
@@ -296,7 +304,7 @@ impl Board {
         let mut board = Self {
             config,
             chip: ChipRam::new(config.chip_memory),
-            mem: Memory::new(rom, config.chip_memory, config.slow_memory),
+            mem: Memory::with_shared_rom(rom, config.chip_memory, config.slow_memory),
             line: 0,
             line_length: agnus.line_length(),
             field_long: agnus.long_frame(),
@@ -970,6 +978,294 @@ impl Board {
         self.keyboard_wake = self.keyboard.cycles_until_event().unwrap_or(u32::MAX);
         self.reset_line = self.keyboard.reset_asserted();
         self.paula.set_ports_line(self.cia_a.irq());
+    }
+}
+
+// ----- A saved state -----
+
+/// The most clock periods a machine has run: 2^56 of them are three
+/// hundred years. With this limit no sum of times in the machine can
+/// overflow.
+const CLOCK_LIMIT: u64 = 1 << 56;
+
+/// The highest number a raster line can have: with VTOTAL at its highest,
+/// the long field of the Enhanced Chip Set has the lines 0 to `$800`.
+const HIGHEST_LINE: u16 = 0x0800;
+
+/// The longest a raster line can be, in colour clocks: HTOTAL has eight
+/// bits.
+const LONGEST_LINE: u16 = 0x0100;
+
+impl Board {
+    /// What the board's disks are to a saved state: see [`StateDisk`].
+    pub fn state_disks(&self) -> [StateDisk; crate::floppy::DRIVES] {
+        std::array::from_fn(|drive| match self.disk.disk(drive) {
+            None => StateDisk::Empty,
+            Some(disk) => match disk.image_id() {
+                Some(image) => StateDisk::Image(image),
+                None => StateDisk::Whole,
+            },
+        })
+    }
+
+    /// Writes the board into a saved state: one section for itself and one
+    /// for each of its parts.
+    pub fn save_state(&self, w: &mut Writer) {
+        let Self {
+            // Written first of all, by the machine.
+            config: _,
+            chip,
+            mem,
+            agnus,
+            denise,
+            paula,
+            audio_pointers,
+            blitter,
+            cia_a,
+            cia_b,
+            disk,
+            keyboard,
+            video,
+            audio,
+            clock,
+            ccks,
+            next_e_cck,
+            audio_requests,
+            line,
+            line_length,
+            field_long,
+            vertical,
+            field_end,
+            keyboard_pending,
+            // What the keyboard says of itself: see `keyboard_wires`.
+            keyboard_wake: _,
+            sp_out,
+            drive_lines,
+            fire,
+            reset_line,
+            fresh,
+            // The two records are not part of a state: see `crate::state`.
+            log: _,
+            access_log: _,
+        } = self;
+        w.section(tag::BOARD, |w| {
+            w.u64(*clock);
+            w.u64(*ccks);
+            w.u64(*next_e_cck);
+            for request in audio_requests {
+                w.u8(match request {
+                    None => 0,
+                    Some(AudioDmaRequest { reload: false }) => 1,
+                    Some(AudioDmaRequest { reload: true }) => 2,
+                });
+            }
+            w.u16(*line);
+            w.u16(*line_length);
+            w.bool(*field_long);
+            let VerticalState {
+                in_display_window,
+                blanking,
+            } = vertical;
+            w.bool(*in_display_window);
+            w.bool(*blanking);
+            let (lines, long, interlace) = field_end.unwrap_or((0, false, false));
+            w.bool(field_end.is_some());
+            w.u16(lines);
+            w.bool(long);
+            w.bool(interlace);
+            w.u32(*keyboard_pending);
+            w.bool(*sp_out);
+            w.u8(*drive_lines);
+            w.bools(fire);
+            w.bool(*reset_line);
+            w.bool(*fresh);
+        });
+        w.section(tag::CHIP_MEMORY, |w| chip.save_state(w));
+        w.section(tag::SLOW_MEMORY, |w| mem.save_state(w));
+        w.section(tag::AGNUS, |w| agnus.save_state(w));
+        w.section(tag::DENISE, |w| denise.save_state(w));
+        w.section(tag::PAULA, |w| paula.save_state(w));
+        w.section(tag::AUDIO_POINTERS, |w| audio_pointers.save_state(w));
+        w.section(tag::BLITTER, |w| blitter.save_state(w));
+        w.section(tag::CIA_A, |w| cia_a.save_state(w));
+        w.section(tag::CIA_B, |w| cia_b.save_state(w));
+        w.section(tag::DISK_CONTROLLER, |w| disk.save_state(w));
+        for (drive, tag) in tag::DISKS.into_iter().enumerate() {
+            if let Some(disk) = disk.disk(drive) {
+                w.section(tag, |w| disk.save_state(w));
+            }
+        }
+        w.section(tag::KEYBOARD, |w| keyboard.save_state(w));
+        w.section(tag::VIDEO, |w| video.save_state(w));
+        w.section(tag::AUDIO_OUT, |w| audio.save_state(w));
+    }
+
+    /// Reads a saved state into a board as it is at power-on, built with
+    /// the configuration of the state (and the audio rate the caller
+    /// wants). `info` is what the state says of itself, and `images` are
+    /// the disk images the host gives, by drive.
+    ///
+    /// If this fails, the board is in no usable state: the caller throws
+    /// it away.
+    pub fn load_state(
+        &mut self,
+        sections: &Sections<'_>,
+        info: &StateInfo,
+        images: &[Option<&[u8]>],
+    ) -> Result<(), StateError> {
+        // The disks first: what is wrong with them is what a host can put
+        // right.
+        let mut disks = [const { None }; crate::floppy::DRIVES];
+        for (drive, place) in disks.iter_mut().enumerate() {
+            let base = match info.disks[drive] {
+                StateDisk::Empty => continue,
+                StateDisk::Whole => crate::floppy::Disk::unformatted(),
+                StateDisk::Image(needed) => {
+                    let image = images
+                        .get(drive)
+                        .copied()
+                        .flatten()
+                        .ok_or(StateError::MissingDisk { drive, needed })?;
+                    let given = ImageId::of(image);
+                    if given != needed {
+                        return Err(StateError::WrongDisk {
+                            drive,
+                            needed,
+                            given,
+                        });
+                    }
+                    ramona_disk::Adf::new(image)
+                        .map(|image| crate::floppy::Disk::from_adf_with_id(&image, given))
+                        .ok_or(StateError::Damaged(
+                            "a disk was made from what is no disk image",
+                        ))?
+                }
+            };
+            *place = Some(sections.read(tag::DISKS[drive], |r| {
+                crate::floppy::Disk::load_state(r, base)
+            })?);
+        }
+
+        let Self {
+            config,
+            chip,
+            mem,
+            agnus,
+            denise,
+            paula,
+            audio_pointers,
+            blitter,
+            cia_a,
+            cia_b,
+            disk,
+            keyboard,
+            video,
+            audio,
+            clock,
+            ccks,
+            next_e_cck,
+            audio_requests,
+            line,
+            line_length,
+            field_long,
+            vertical,
+            field_end,
+            keyboard_pending,
+            keyboard_wake,
+            sp_out,
+            drive_lines,
+            fire,
+            reset_line,
+            fresh,
+            log,
+            access_log,
+        } = self;
+        debug_assert!(config.drives == info.config.drives);
+        sections.read(tag::CHIP_MEMORY, |r| chip.load_state(r))?;
+        sections.read(tag::SLOW_MEMORY, |r| mem.load_state(r))?;
+        sections.read(tag::AGNUS, |r| agnus.load_state(r))?;
+        sections.read(tag::DENISE, |r| denise.load_state(r))?;
+        sections.read(tag::PAULA, |r| paula.load_state(r))?;
+        sections.read(tag::AUDIO_POINTERS, |r| audio_pointers.load_state(r))?;
+        sections.read(tag::BLITTER, |r| blitter.load_state(r))?;
+        sections.read(tag::CIA_A, |r| cia_a.load_state(r))?;
+        sections.read(tag::CIA_B, |r| cia_b.load_state(r))?;
+        sections.read(tag::DISK_CONTROLLER, |r| disk.load_state(r, disks))?;
+        sections.read(tag::KEYBOARD, |r| keyboard.load_state(r))?;
+        sections.read(tag::VIDEO, |r| video.load_state(r))?;
+        sections.read(tag::AUDIO_OUT, |r| {
+            audio.load_state(r, info.config.audio_rate)
+        })?;
+        sections.read(tag::BOARD, |r| {
+            *clock = r.u64()?;
+            *ccks = r.u64()?;
+            *next_e_cck = r.u64()?;
+            ensure(*clock < CLOCK_LIMIT, "more time has passed than there is")?;
+            // The chips have done every colour clock that has ended by the
+            // processor's time, and no other: `catch_up` would otherwise
+            // have that many to do.
+            ensure(
+                *clock / 2 == *ccks,
+                "the processor and the chips are at different times",
+            )?;
+            // The 8520s count every fifth colour clock, and the next time
+            // is found by comparing for equality.
+            ensure(
+                (*ccks..*ccks + CCKS_PER_E_CYCLE).contains(next_e_cck),
+                "the E clock is not due within its period",
+            )?;
+            for request in audio_requests.iter_mut() {
+                *request = match r.u8()? {
+                    0 => None,
+                    1 => Some(AudioDmaRequest { reload: false }),
+                    2 => Some(AudioDmaRequest { reload: true }),
+                    _ => return Err(StateError::Damaged("an audio request of no known kind")),
+                };
+            }
+            *line = r.u16()?;
+            ensure(*line <= HIGHEST_LINE, "the beam is below the last line")?;
+            *line_length = r.u16()?;
+            ensure(
+                (1..=LONGEST_LINE).contains(line_length),
+                "a line has an impossible length",
+            )?;
+            *field_long = r.bool()?;
+            *vertical = VerticalState {
+                in_display_window: r.bool()?,
+                blanking: r.bool()?,
+            };
+            let ended = r.bool()?;
+            let lines = r.u16()?;
+            let long = r.bool()?;
+            let interlace = r.bool()?;
+            ensure(
+                lines <= HIGHEST_LINE + 1 && (ended || (lines == 0 && !long && !interlace)),
+                "a field has ended that cannot have been",
+            )?;
+            *field_end = ended.then_some((lines, long, interlace));
+            *keyboard_pending = r.u32()?;
+            *sp_out = r.bool()?;
+            *drive_lines = r.u8()?;
+            r.bools(fire)?;
+            *reset_line = r.bool()?;
+            *fresh = r.bool()?;
+            Ok(())
+        })?;
+        // As `keyboard_wires` leaves it. While the keyboard waits for an
+        // input, no time is kept for it; otherwise it has been told of all
+        // time up to its next event.
+        *keyboard_wake = keyboard.cycles_until_event().unwrap_or(u32::MAX);
+        ensure(
+            if *keyboard_wake == u32::MAX {
+                *keyboard_pending == 0
+            } else {
+                *keyboard_pending < *keyboard_wake
+            },
+            "the keyboard is behind its time",
+        )?;
+        *log = None;
+        *access_log = None;
+        Ok(())
     }
 }
 

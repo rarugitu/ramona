@@ -107,6 +107,7 @@
 mod execute;
 mod logic;
 mod sequence;
+mod state;
 
 pub use sequence::{LINE_CYCLES_PER_PIXEL, area_blit_cycles, area_cycles_per_word};
 

@@ -942,3 +942,178 @@ fn the_directed_programs_get_to_the_parts_they_aim_at() {
     run(Theme::Overlay, &|m| m.overlay() && m.cpu().pc() < 0x2000);
     run(Theme::Overlay, &|m| !m.overlay() && m.cpu().pc() < 0x2000);
 }
+
+// ----- Saved states at random moments -----
+
+/// Runs two machines on `rom` with the same random inputs. One runs
+/// straight through. The other is saved at random moments, between any two
+/// instructions of whatever the program is doing, and replaced by what its
+/// state gives: by a new machine, or by itself after it has run on and
+/// gone back to the state. The two must stay the same machine, with the
+/// same picture and the same sound.
+///
+/// No record of accesses is kept here: the records are not part of a
+/// state.
+fn saved_at_random_moments(
+    config: MachineConfig,
+    rom: Vec<u8>,
+    seed: u64,
+    frames: u32,
+    prepare: impl Fn(&mut Machine, &mut Rng),
+) {
+    let adf: Vec<u8> = (0..901_120)
+        .map(|n| (n as u32).wrapping_mul(2_654_435_761) as u8)
+        .collect();
+    // Every disk in a drive was made from this image or from none.
+    let images = [Some(&adf[..]); 4];
+    let mut straight = Machine::new(config, rom.clone()).expect("a valid machine");
+    prepare(&mut straight, &mut Rng::new(seed));
+    let mut chained = Machine::new(config, rom.clone()).expect("a valid machine");
+    prepare(&mut chained, &mut Rng::new(seed));
+    let mut inputs_straight = Rng::new(seed + 1);
+    let mut inputs_chained = Rng::new(seed + 1);
+    let mut moments = Rng::new(seed + 2);
+    for frame in 0..frames {
+        random_input(&mut straight, &mut inputs_straight, &adf);
+        random_input(&mut chained, &mut inputs_chained, &adf);
+        for _ in 0..1 + moments.next() % 2 {
+            let clocks = u64::from(moments.next() % 60_000) + 1;
+            straight.run_clocks(clocks);
+            chained.run_clocks(clocks);
+            for _ in 0..moments.next() % 4 {
+                straight.step_instruction();
+                chained.step_instruction();
+            }
+            let state = chained.save_state();
+            let loaded = match moments.next() % 3 {
+                0 => None,
+                _ => Some(Machine::from_state(&state, rom.clone(), &images)),
+            };
+            match loaded {
+                Some(Ok(loaded)) => {
+                    assert!(
+                        loaded == chained,
+                        "seed {seed}, field {frame}: the state gives another machine"
+                    );
+                    chained = loaded;
+                }
+                Some(Err(error)) => panic!("seed {seed}, field {frame}: {error}"),
+                None => {
+                    // On, somewhere else, and back.
+                    chained.run_clocks(u64::from(moments.next() % 30_000) + 1);
+                    if let Err(error) = chained.load_state(&state, &images) {
+                        panic!("seed {seed}, field {frame}: {error}");
+                    }
+                }
+            }
+            assert!(chained == straight, "seed {seed}, field {frame}");
+        }
+        assert_eq!(straight.run_frame(), chained.run_frame());
+        assert!(
+            straight.frame_buffer() == chained.frame_buffer(),
+            "seed {seed}, field {frame}: the picture"
+        );
+        assert!(
+            straight.audio_samples() == chained.audio_samples(),
+            "seed {seed}, field {frame}: the sound"
+        );
+        assert!(chained == straight, "seed {seed}, field {frame}");
+        if moments.next().is_multiple_of(3) {
+            straight.clear_audio();
+            chained.clear_audio();
+        }
+    }
+}
+
+/// States at random moments of directed programs about `theme`, on the
+/// usual configurations.
+fn directed_states(theme: Theme, seed_base: u64, frames: u32) {
+    let mut plus = MachineConfig::a500_plus();
+    plus.drives = 2;
+    let mut small = MachineConfig::a500();
+    small.chip_memory = 0x4_0000;
+    small.drives = 3;
+    let mut ntsc = MachineConfig::a500();
+    ntsc.video = ramona_core::agnus::VideoStandard::Ntsc;
+    let configs = [MachineConfig::a500(), plus, small, ntsc];
+    for round in 0..rounds() {
+        let mut rng = Rng::new(seed_base + round);
+        for (index, config) in configs.into_iter().enumerate() {
+            let image = directed_rom(&mut rng, theme, config, 600);
+            let seed = seed_base + 1000 * round + index as u64;
+            saved_at_random_moments(config, image, seed, frames, |machine, rng| {
+                match theme {
+                    Theme::Copper => fill_chip_memory(machine, rng, true),
+                    Theme::Overlay | Theme::Beam => fill_chip_memory(machine, rng, false),
+                    Theme::Blitter if rng.next().is_multiple_of(2) => {
+                        fill_chip_memory(machine, rng, false);
+                    }
+                    _ => {}
+                }
+                if theme == Theme::Disk {
+                    // The image of `saved_at_random_moments`.
+                    let image: Vec<u8> = (0..901_120)
+                        .map(|n| (n as u32).wrapping_mul(2_654_435_761) as u8)
+                        .collect();
+                    let disk = Disk::from_adf_bytes(&image).expect("an ADF image");
+                    let _ = machine.insert_disk(0, disk);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn states_at_random_moments_of_register_writes_with_dma_on() {
+    directed_states(Theme::Beam, 0x11_0000, 5);
+}
+
+#[test]
+fn states_at_random_moments_of_the_8520s() {
+    directed_states(Theme::Cia, 0x12_0000, 5);
+}
+
+#[test]
+fn states_at_random_moments_of_disk_dma() {
+    directed_states(Theme::Disk, 0x13_0000, 8);
+}
+
+#[test]
+fn states_at_random_moments_of_blits() {
+    directed_states(Theme::Blitter, 0x14_0000, 5);
+}
+
+#[test]
+fn states_at_random_moments_of_copper_lists() {
+    directed_states(Theme::Copper, 0x15_0000, 5);
+}
+
+#[test]
+fn states_at_random_moments_of_code_under_the_overlay() {
+    directed_states(Theme::Overlay, 0x16_0000, 5);
+}
+
+#[test]
+fn states_at_random_moments_of_random_roms_and_storms() {
+    let mut small = MachineConfig::a500();
+    small.chip_memory = 0x4_0000;
+    small.slow_memory = 0;
+    small.drives = 2;
+    small.audio_rate = 22_050;
+    let mut plus = MachineConfig::a500_plus();
+    plus.drives = 4;
+    for round in 0..rounds() {
+        let mut rng = Rng::new(0x17_0000 + round);
+        let seed = 0x17_0000 + 1000 * round;
+        // Random bytes: the processor is soon halted or in a tight loop
+        // of exceptions.
+        let image = random_bytes(&mut rng, 0x4_0000);
+        saved_at_random_moments(MachineConfig::a500(), image, seed, 4, |_, _| {});
+        let image = with_vectors(random_bytes(&mut rng, 0x8_0000), &mut rng);
+        saved_at_random_moments(MachineConfig::a500(), image, seed + 1, 4, |_, _| {});
+        for (index, config) in [MachineConfig::a500(), plus, small].into_iter().enumerate() {
+            let image = register_storm(&mut rng, 0x8_0000);
+            saved_at_random_moments(config, image, seed + 2 + index as u64, 5, |_, _| {});
+        }
+    }
+}

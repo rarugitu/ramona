@@ -52,6 +52,9 @@
 //! INTENA and INTREQ are zero: everything disabled, nothing pending. The two
 //! external lines are inputs and keep the level the machine last set.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 /// Bit 15 of a written INTENA or INTREQ word: set (1) or clear (0) the
 /// selected bits.
 pub const INTF_SETCLR: u16 = 0x8000;
@@ -333,5 +336,46 @@ impl Interrupts {
         if self.exter_line {
             self.intreq |= IrqSource::Exter.mask();
         }
+    }
+}
+
+// ----- A saved state -----
+
+impl Interrupts {
+    /// Writes the interrupt registers and the two lines into a saved state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            intena,
+            intreq,
+            ports_line,
+            exter_line,
+        } = self;
+        w.u16(*intena);
+        w.u16(*intreq);
+        w.bool(*ports_line);
+        w.bool(*exter_line);
+    }
+
+    /// Reads the interrupt registers and the two lines from a saved state.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            intena,
+            intreq,
+            ports_line,
+            exter_line,
+        } = self;
+        *intena = r.u16()?;
+        ensure(
+            *intena & !ENABLE_BITS == 0,
+            "INTENA has bits it does not have",
+        )?;
+        *intreq = r.u16()?;
+        ensure(
+            *intreq & !REQUEST_BITS == 0,
+            "INTREQ has bits it does not have",
+        )?;
+        *ports_line = r.bool()?;
+        *exter_line = r.bool()?;
+        Ok(())
     }
 }

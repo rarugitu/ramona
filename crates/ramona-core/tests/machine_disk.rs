@@ -6,8 +6,9 @@
 mod common;
 mod machine_common;
 
-use ramona_core::floppy::Disk;
+use ramona_core::floppy::{Disk, DiskError};
 use ramona_core::machine::Machine;
+use ramona_core::state::{self, ImageId, StateDisk, StateError};
 use ramona_disk::mfm::{MfmTrack, decode_track, encode_track};
 
 use common::asm::{BTST, addq, bit_static, move_, move_to_sr, moveq, or, rte};
@@ -389,4 +390,589 @@ fn disks_go_in_and_out_and_the_change_line_tells() {
     let out = machine.eject_disk(0).expect("the disk");
     assert!(out.is_write_protected());
     assert!(!machine.drive(0).unwrap().has_disk());
+}
+
+// ----- Saved states with disks -----
+//
+// A state names the disk image a disk was made from and holds the tracks
+// that differ from it. The host gives the image again when it loads.
+
+/// Saves `machine` and loads the state with `images` as the disk images
+/// of the drives: the result must be the machine that was saved.
+fn reloaded(machine: &Machine, images: &[Option<&[u8]>]) -> Machine {
+    let state = machine.save_state();
+    let loaded = match Machine::from_state(&state, machine.rom().to_vec(), images) {
+        Ok(loaded) => loaded,
+        Err(error) => panic!("the state does not load: {error}"),
+    };
+    assert!(loaded == *machine, "the loaded machine is another machine");
+    assert!(loaded.save_state() == state);
+    loaded
+}
+
+#[test]
+fn a_state_in_the_middle_of_a_read_goes_on_reading() {
+    let (cylinder, side) = (7u32, 1u8);
+    let words = 0x1A00u16;
+    let mut asm = Asm::new();
+    asm.boot();
+    start_drive(&mut asm, cylinder, side);
+    transfer(&mut asm, words, false);
+    let end = asm.here();
+    asm.halt();
+    let mut machine = machine_common::a500_with(&asm);
+    let image = random_adf(21);
+    machine
+        .insert_disk(0, Disk::from_adf_bytes(&image).unwrap())
+        .unwrap();
+    let images = [Some(&image[..])];
+
+    // Through the spin-up of the motor and the steps of the head, and then
+    // through the transfer: a state every few thousand colour clocks.
+    let mut spinning_up = 0;
+    let mut seeking = 0;
+    let mut transferring = 0;
+    let mut loaded = reloaded(&machine, &images);
+    for moment in 0.. {
+        assert!(moment < 2_000, "the routine does not end");
+        let pointer = machine.agnus().disk_pointer();
+        let in_transfer = pointer > BUFFER && pointer < BUFFER + 2 * u32::from(words);
+        // Close together while words are moved, further apart before.
+        let clocks = if in_transfer { 60_013 } else { 262_139 };
+        machine.run_clocks(clocks);
+        loaded.run_clocks(clocks);
+        assert!(loaded == machine, "moment {moment}");
+        loaded = reloaded(&machine, &images);
+        let drive = machine.drive(0).unwrap();
+        spinning_up += u32::from(drive.motor_on() && !drive.is_ready());
+        seeking += u32::from(drive.cylinder() > 0 && u32::from(drive.cylinder()) < cylinder);
+        transferring += u32::from(in_transfer);
+        if machine.cpu().pc() == end {
+            break;
+        }
+    }
+    assert!(spinning_up >= 1, "moments while the motor spins up");
+    assert!(seeking >= 1, "moments between two steps");
+    assert!(
+        transferring >= 15,
+        "moments in the transfer: {transferring}"
+    );
+
+    // The machine that came out of the last of all those states has read
+    // the track.
+    assert_eq!(loaded.agnus().disk_pointer(), BUFFER + 2 * u32::from(words));
+    let number = (2 * cylinder + u32::from(side)) as u8;
+    let decoded = decode_track(&read_back(&loaded, u32::from(words))).unwrap();
+    let data = decoded.track_data(number).expect("eleven good sectors");
+    let at = usize::from(number) * TRACK_BYTES;
+    assert!(data[..] == image[at..at + TRACK_BYTES]);
+
+    // The state names the image and does not hold the disk: nothing on it
+    // has changed.
+    let state = loaded.save_state();
+    let info = state::inspect(&state).unwrap();
+    assert_eq!(info.disks[0], StateDisk::Image(ImageId::of(&image)));
+    assert_eq!(info.disks[1..], [StateDisk::Empty; 3]);
+    // What it does hold is mostly the track in Chip memory. (The second
+    // of silence that nobody has taken packs to nothing.)
+    assert!(state.len() < 20_000, "{} bytes", state.len());
+    let disk = loaded.disk(0).unwrap();
+    assert_eq!(disk.image_id(), Some(ImageId::of(&image)));
+    assert_eq!(disk.changed_tracks().count(), 0);
+}
+
+#[test]
+fn a_state_in_the_middle_of_a_write_goes_on_writing() {
+    let cylinder = 3u32;
+    let number = 2 * cylinder as u8;
+    let mut rng = Rng::new(177);
+    let mut data = [0u8; TRACK_BYTES];
+    data.fill_with(|| rng.next() as u8);
+    let words = track_words(&data, number);
+
+    let mut asm = Asm::new();
+    asm.boot();
+    start_drive(&mut asm, cylinder, 0);
+    transfer(&mut asm, words.len() as u16, true);
+    let written = asm.here();
+    transfer(&mut asm, 0x1A00, false);
+    let end = asm.here();
+    asm.halt();
+    let mut machine = machine_common::a500_with(&asm);
+    let image = random_adf(22);
+    machine
+        .insert_disk(0, Disk::from_adf_bytes(&image).unwrap())
+        .unwrap();
+    poke_words(&mut machine, BUFFER, &words);
+    let images = [Some(&image[..])];
+
+    // To the write, and then through it in small steps.
+    let last = BUFFER + 2 * words.len() as u32;
+    while machine.agnus().disk_pointer() == BUFFER {
+        machine.run_clocks(20_011);
+    }
+    let mut loaded = reloaded(&machine, &images);
+    let mut half_written = 0;
+    let mut next = machine.clock();
+    while machine.cpu().pc() != written {
+        assert_eq!(machine.step_instruction(), loaded.step_instruction());
+        if machine.clock() < next {
+            continue;
+        }
+        next = machine.clock() + 60_013;
+        assert!(loaded == machine);
+        loaded = reloaded(&machine, &images);
+        let pointer = machine.agnus().disk_pointer();
+        if pointer > BUFFER && pointer < last {
+            half_written += 1;
+            // The track is partly the old one and partly the new one: no
+            // standard track, and in the state as it is.
+            let disk = loaded.disk(0).unwrap();
+            assert_eq!(disk.changed_tracks().collect::<Vec<_>>(), [number.into()]);
+            assert!(disk.is_dirty(number.into()));
+        }
+    }
+    assert!(loaded == machine);
+    assert!(half_written >= 15, "moments in the write: {half_written}");
+
+    // The machine from the states has written the track, and its disk
+    // says so like the other one.
+    let disk = loaded.disk(0).unwrap();
+    assert_eq!(disk.dirty_tracks().collect::<Vec<_>>(), [number.into()]);
+    assert_eq!(disk.image_id(), Some(ImageId::of(&image)));
+    let mut saved = image.clone();
+    disk.save_dirty_tracks(&mut saved).unwrap();
+    let at = usize::from(number) * TRACK_BYTES;
+    assert!(saved[at..at + TRACK_BYTES] == data[..]);
+
+    // The host stores the track and says so. The disk still differs from
+    // its image, and the state still holds the track.
+    loaded.disk_mut(0).unwrap().mark_all_saved();
+    machine.disk_mut(0).unwrap().mark_all_saved();
+    let mut loaded = reloaded(&loaded, &images);
+    let disk = loaded.disk(0).unwrap();
+    assert!(!disk.has_dirty_tracks());
+    assert!(disk.is_changed(number.into()));
+    assert!(!disk.is_changed(0));
+    // And it reads back what was written, like the machine that was never
+    // saved.
+    run_until(&mut loaded, end, 150);
+    run_until(&mut machine, end, 150);
+    assert!(loaded == machine);
+    let decoded = decode_track(&read_back(&loaded, 0x1A00)).unwrap();
+    assert!(decoded.track_data(number).expect("eleven good sectors")[..] == data[..]);
+}
+
+#[test]
+fn the_changed_tracks_of_a_disk_travel_in_the_state() {
+    let mut asm = Asm::new();
+    asm.halt();
+    let rom = machine_common::rom_of(&asm);
+    let image = random_adf(23);
+    let size = |disk: Disk| {
+        let mut machine = a500(rom.clone());
+        machine.insert_disk(0, disk).unwrap();
+        machine.run_clocks(1_000);
+        let loaded = reloaded(&machine, &[Some(&image)]);
+        (machine.save_state().len(), loaded)
+    };
+    let (unchanged, _) = size(Disk::from_adf_bytes(&image).unwrap());
+
+    // A track that the host has stored as sectors and puts back before
+    // the disk goes into the drive: a standard track. The state holds its
+    // 5,632 bytes of data.
+    let mut rng = Rng::new(24);
+    let mut data = [0u8; TRACK_BYTES];
+    data.fill_with(|| rng.next() as u8);
+    let standard = encode_track(&data, 5);
+    let disk = Disk::from_adf_bytes(&image)
+        .unwrap()
+        .with_track(5, standard.clone())
+        .unwrap();
+    assert_eq!(disk.changed_tracks().collect::<Vec<_>>(), [5]);
+    assert!(!disk.has_dirty_tracks(), "nothing for the host to store");
+    assert_eq!(disk.image_id(), Some(ImageId::of(&image)));
+    let (with_sectors, loaded) = size(disk);
+    let disk = loaded.disk(0).unwrap();
+    assert!(disk.track(5) == Some(&standard));
+    assert!(disk.is_changed(5) && !disk.is_dirty(5));
+    let more = with_sectors - unchanged;
+    assert!((TRACK_BYTES..TRACK_BYTES + 100).contains(&more), "{more}");
+
+    // A track that is no standard track: bit cells of an odd number, as a
+    // copy protection may leave them. The state holds every cell.
+    let bits = 100_003;
+    let cells: Vec<u8> = (0..bits / 8 + 1).map(|_| rng.next() as u8).collect();
+    let raw = MfmTrack::new(cells, bits).unwrap();
+    let disk = Disk::from_adf_bytes(&image)
+        .unwrap()
+        .with_track(5, standard.clone())
+        .unwrap()
+        .with_track(159, raw.clone())
+        .unwrap();
+    let (with_cells, loaded) = size(disk);
+    let disk = loaded.disk(0).unwrap();
+    assert!(disk.track(159) == Some(&raw));
+    assert!(disk.track(5) == Some(&standard));
+    assert_eq!(disk.changed_tracks().collect::<Vec<_>>(), [5, 159]);
+    let more = with_cells - with_sectors;
+    assert!((bits / 8..bits / 8 + 200).contains(&more), "{more}");
+
+    // A standard track that starts somewhere else on the disk is not the
+    // track that its sectors give: it is kept as bit cells too.
+    let turned: Vec<u16> = (0..standard.bit_len() / 16)
+        .map(|n| standard.word(16 * (n + 100)))
+        .collect();
+    let turned = MfmTrack::from_words(&turned);
+    let disk = Disk::from_adf_bytes(&image)
+        .unwrap()
+        .with_track(5, turned.clone())
+        .unwrap();
+    let (with_turned, loaded) = size(disk);
+    assert!(loaded.disk(0).unwrap().track(5) == Some(&turned));
+    assert!(with_turned > unchanged + 2 * TRACK_BYTES);
+
+    // There is no track 160, and a track has a longest length.
+    let disk = Disk::from_adf_bytes(&image).unwrap();
+    assert_eq!(
+        disk.clone().with_track(160, standard.clone()).unwrap_err(),
+        DiskError::NoSuchTrack { track: 160 }
+    );
+    let long = MfmTrack::from_bytes(vec![0xAA; 30_000]);
+    assert!(matches!(
+        disk.with_track(0, long),
+        Err(DiskError::TrackTooLong { track: 0, .. })
+    ));
+}
+
+#[test]
+fn a_disk_that_was_made_from_no_image_is_in_the_state_as_a_whole() {
+    let mut asm = Asm::new();
+    asm.halt();
+    let rom = machine_common::rom_of(&asm);
+    // Tracks as a host puts them together from somewhere else: the first
+    // twenty are standard tracks, the others are empty.
+    let mut rng = Rng::new(25);
+    let tracks: Vec<MfmTrack> = (0..160u8)
+        .map(|number| {
+            if number < 20 {
+                let mut data = [0u8; TRACK_BYTES];
+                data.fill_with(|| rng.next() as u8);
+                encode_track(&data, number)
+            } else {
+                MfmTrack::default()
+            }
+        })
+        .collect();
+    let disk = Disk::from_tracks(tracks).unwrap();
+    assert_eq!(disk.image_id(), None);
+    assert_eq!(disk.changed_tracks().count(), 160);
+    let mut machine = a500(rom.clone());
+    machine.insert_disk(0, disk.clone()).unwrap();
+    machine.run_clocks(1_000);
+    let state = machine.save_state();
+    assert_eq!(state::inspect(&state).unwrap().disks[0], StateDisk::Whole);
+    // No image is asked for, and one that is given is not looked at.
+    let loaded = reloaded(&machine, &[]);
+    assert!(loaded.disk(0) == Some(&disk));
+    let other = random_adf(26);
+    let loaded = reloaded(&machine, &[Some(&other)]);
+    assert!(loaded.disk(0) == Some(&disk));
+    // Twenty tracks of data, and little else.
+    assert!(
+        (20 * TRACK_BYTES..21 * TRACK_BYTES).contains(&state.len()),
+        "{}",
+        state.len()
+    );
+    // An unformatted disk is nearly nothing.
+    let mut machine = a500(rom);
+    machine.insert_disk(0, Disk::unformatted()).unwrap();
+    let loaded = reloaded(&machine, &[]);
+    assert!(loaded.disk(0) == Some(&Disk::unformatted()));
+    assert!(machine.save_state().len() < 4_096);
+}
+
+#[test]
+fn a_state_asks_for_the_disk_image_it_was_saved_with() {
+    let mut asm = Asm::new();
+    asm.boot();
+    start_drive(&mut asm, 2, 0);
+    asm.halt();
+    let rom = machine_common::rom_of(&asm);
+    let mut config = ramona_core::machine::MachineConfig::a500();
+    config.drives = 3;
+    let mut machine = Machine::new(config, rom.clone()).unwrap();
+    let image = random_adf(27);
+    let other = random_adf(28);
+    let mut protected = Disk::from_adf_bytes(&other).unwrap();
+    protected.set_write_protected(true);
+    machine
+        .insert_disk(0, Disk::from_adf_bytes(&image).unwrap())
+        .unwrap();
+    machine.insert_disk(2, protected).unwrap();
+    for _ in 0..40 {
+        machine.run_frame();
+    }
+    assert_eq!(machine.drive(0).unwrap().cylinder(), 2);
+    let state = machine.save_state();
+    let needed = ImageId::of(&image);
+    let needed_2 = ImageId::of(&other);
+    assert_eq!(needed.len, 901_120);
+    assert_eq!(needed.crc32, ramona_disk::crc32(&image));
+
+    // What the state says it needs.
+    let info = state::inspect(&state).unwrap();
+    assert_eq!(
+        info.disks,
+        [
+            StateDisk::Image(needed),
+            StateDisk::Empty,
+            StateDisk::Image(needed_2),
+            StateDisk::Empty
+        ]
+    );
+    let load = |images: &[Option<&[u8]>]| Machine::from_state(&state, rom.clone(), images);
+    let error = |images: &[Option<&[u8]>]| load(images).map(|_| ()).unwrap_err();
+
+    // With both images it loads, and the mechanism is where it was.
+    let loaded = load(&[Some(&image), None, Some(&other)]).unwrap();
+    assert!(loaded == machine);
+    let drive = loaded.drive(0).unwrap();
+    assert!(drive.motor_on() && drive.is_ready() && drive.cylinder() == 2);
+    assert!(loaded.disk(2).unwrap().is_write_protected());
+    // An image for a drive that is empty in the state is not looked at.
+    let loaded = load(&[Some(&image), Some(&[1, 2, 3]), Some(&other), Some(&image)]).unwrap();
+    assert!(loaded == machine);
+
+    // Without an image, by drive.
+    assert_eq!(error(&[]), StateError::MissingDisk { drive: 0, needed });
+    assert_eq!(
+        error(&[None, None, Some(&other)]),
+        StateError::MissingDisk { drive: 0, needed }
+    );
+    assert_eq!(
+        error(&[Some(&image)]),
+        StateError::MissingDisk {
+            drive: 2,
+            needed: needed_2
+        }
+    );
+    // With another image, by drive: the two exchanged, one changed in one
+    // byte, one that is no disk image at all.
+    assert_eq!(
+        error(&[Some(&other), None, Some(&image)]),
+        StateError::WrongDisk {
+            drive: 0,
+            needed,
+            given: needed_2
+        }
+    );
+    let mut nearly = other.clone();
+    nearly[500_000] ^= 0x10;
+    assert_eq!(
+        error(&[Some(&image), None, Some(&nearly)]),
+        StateError::WrongDisk {
+            drive: 2,
+            needed: needed_2,
+            given: ImageId::of(&nearly)
+        }
+    );
+    assert_eq!(
+        error(&[Some(&image[..1000]), None, Some(&other)]),
+        StateError::WrongDisk {
+            drive: 0,
+            needed,
+            given: ImageId::of(&image[..1000])
+        }
+    );
+    let text = error(&[Some(&image)]).to_string();
+    assert!(text.contains("DF2") && text.contains("901120"), "{text}");
+
+    // A machine that is to take the state stays as it is, with its disks.
+    let mut target = Machine::new(config, rom.clone()).unwrap();
+    target.insert_disk(1, Disk::unformatted()).unwrap();
+    target.run_clocks(10_000);
+    let before = target.clone();
+    assert_eq!(
+        target.load_state(&state, &[Some(&image)]),
+        Err(StateError::MissingDisk {
+            drive: 2,
+            needed: needed_2
+        })
+    );
+    assert!(target == before);
+    target
+        .load_state(&state, &[Some(&image), None, Some(&other)])
+        .unwrap();
+    assert!(target == machine);
+    assert!(target.disk(1).is_none(), "the state has no disk there");
+}
+
+/// Where the contents of the section `name` of a state are, found as the
+/// description of the format in `ramona_core::state` says.
+fn section(state: &[u8], name: &[u8; 4]) -> std::ops::Range<usize> {
+    let mut at = 16;
+    while at < state.len() - 4 {
+        let length = u32::from_le_bytes(state[at + 6..at + 10].try_into().unwrap()) as usize;
+        if state[at..at + 4] == *name {
+            return at + 10..at + 10 + length;
+        }
+        at += 10 + length;
+    }
+    panic!("no section {}", name.escape_ascii());
+}
+
+/// Puts the checksum of a state right after a change.
+fn fix_checksum(state: &mut [u8]) {
+    let end = state.len() - 4;
+    let checksum = state::crc32(&state[..end]);
+    state[end..].copy_from_slice(&checksum.to_le_bytes());
+}
+
+/// How many times the test below repeats with other patterns: 1, or the
+/// number in the environment variable `RAMONA_FUZZ_ROUNDS`.
+fn rounds() -> u64 {
+    std::env::var("RAMONA_FUZZ_ROUNDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1)
+}
+
+/// A machine that reads and writes, by DMA, a track that is no standard
+/// track and has an odd length, on a disk with two changed tracks. Then
+/// its state is changed where the drives and the disk are, with the
+/// checksum put right: whatever comes of it is refused or is a machine
+/// that goes on turning its disk.
+///
+/// The work is cut into two tests so that it runs on two processors:
+/// this one makes every second change, the even ones or the odd ones.
+fn changed_states_of_drives_and_disks(odd: bool) {
+    let (cylinder, side) = (1u32, 0u8);
+    let mut asm = Asm::new();
+    asm.boot();
+    start_drive(&mut asm, cylinder, side);
+    let top = asm.here();
+    transfer(&mut asm, 0x0800, false);
+    transfer(&mut asm, 0x0100, true);
+    asm.branch(cc::T, top);
+    let rom = machine_common::rom_of(&asm);
+    let image = random_adf(31);
+    let mut rng = Rng::new(32);
+    let bits = 99_989;
+    let mut cells: Vec<u8> = (0..bits / 8 + 1).map(|_| rng.next() as u8).collect();
+    // Sync words here and there, for the controller to find.
+    for at in (0..cells.len() - 2).step_by(997) {
+        cells[at..at + 2].copy_from_slice(&[0x44, 0x89]);
+    }
+    let mut data = [0u8; TRACK_BYTES];
+    data.fill_with(|| rng.next() as u8);
+    let disk = Disk::from_adf_bytes(&image)
+        .unwrap()
+        .with_track(2, MfmTrack::new(cells, bits).unwrap())
+        .unwrap()
+        .with_track(9, encode_track(&data, 9))
+        .unwrap();
+    let mut machine = a500(rom.clone());
+    machine.insert_disk(0, disk).unwrap();
+    // To the second transfer: the first has ended with its interrupt, and
+    // the controller writes.
+    for _ in 0..200 {
+        machine.run_frame();
+        if machine.disk(0).unwrap().has_dirty_tracks() {
+            break;
+        }
+    }
+    assert!(machine.disk(0).unwrap().is_dirty(2), "the routine writes");
+    machine.clear_audio();
+    machine.run_clocks(40_000);
+    let images = [Some(&image[..])];
+    reloaded(&machine, &images);
+    let state = machine.save_state();
+
+    let mut loaded = 0;
+    let mut refused = 0;
+    let mut attempts = 0u32;
+    let mut attempt = |changed: &mut Vec<u8>, what: &str| {
+        attempts += 1;
+        if (attempts % 2 == 1) != odd {
+            return;
+        }
+        fix_checksum(changed);
+        match Machine::from_state(changed, rom.clone(), &images) {
+            Ok(mut machine) => {
+                loaded += 1;
+                machine.run_clocks(30_000);
+                if loaded % 20 == 0 {
+                    // A fifth of a second is a turn of the disk.
+                    for _ in 0..10 {
+                        machine.run_frame();
+                    }
+                }
+                machine.eject_disk(0);
+                machine.run_clocks(20_000);
+                assert_eq!(machine.colour_clocks(), machine.clock() / 2, "{what}");
+            }
+            Err(
+                StateError::Damaged(_)
+                | StateError::MissingDisk { .. }
+                | StateError::WrongDisk { .. }
+                | StateError::WrongRom { .. },
+            ) => refused += 1,
+            Err(error) => panic!("{what}: {error:?}"),
+        }
+    };
+    for round in 0..rounds() {
+        let mut rng = Rng::new(0xD15C + round);
+        // Every byte of the controller and the drives, and of the list of
+        // what is in the drives.
+        for name in [b"DISK", b"MDIA"] {
+            for at in section(&state, name) {
+                let mut changed = state.clone();
+                changed[at] ^= match round {
+                    0 => 0xFF,
+                    1 => 0x01,
+                    _ => (rng.next() % 255 + 1) as u8,
+                };
+                attempt(&mut changed, &format!("byte {at}"));
+            }
+        }
+        // The disk: every byte of what comes before the first track, and
+        // bytes anywhere in the tracks.
+        let disk = section(&state, b"DSK0");
+        let anywhere: Vec<usize> = (0..120)
+            .map(|_| disk.start + rng.next() as usize % disk.len())
+            .collect();
+        for at in (disk.start..disk.start + 80).chain(anywhere) {
+            let mut changed = state.clone();
+            changed[at] ^= match round {
+                0 => 0xFF,
+                1 => 0x01,
+                _ => (rng.next() % 255 + 1) as u8,
+            };
+            attempt(&mut changed, &format!("byte {at}"));
+        }
+        // Numbers at their highest value.
+        for name in [b"DISK", b"DSK0"] {
+            let contents = section(&state, name);
+            for _ in 0..40 {
+                let mut changed = state.clone();
+                let width = [2, 4, 8][rng.next() as usize % 3];
+                let at = contents.start + rng.next() as usize % (contents.len().min(200) - width);
+                changed[at..at + width].fill(0xFF);
+                attempt(&mut changed, &format!("number at {at}"));
+            }
+        }
+    }
+    println!("{loaded} changed states ran, {refused} were refused");
+    assert!(loaded > 50 && refused > 50, "{loaded} ran, {refused} not");
+}
+
+#[test]
+fn a_changed_state_of_drives_and_disks_is_refused_or_runs_part_1() {
+    changed_states_of_drives_and_disks(false);
+}
+
+#[test]
+fn a_changed_state_of_drives_and_disks_is_refused_or_runs_part_2() {
+    changed_states_of_drives_and_disks(true);
 }

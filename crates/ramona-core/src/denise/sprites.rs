@@ -26,6 +26,9 @@
 
 use super::timing::SPRITE_START_DELAY;
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer};
+
 /// One sprite's registers and shift registers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Sprite {
@@ -156,5 +159,72 @@ impl Sprites {
             }
         }
         pixels
+    }
+}
+
+impl Sprites {
+    /// Writes the sprite registers and shift registers into a saved state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            sprites,
+            armed,
+            shifting,
+            // What `write_ctl` makes of the attach bits of SPRxCTL.
+            attached: _,
+        } = self;
+        for sprite in sprites {
+            let Sprite {
+                pos,
+                ctl,
+                data,
+                datb,
+                shift_a,
+                shift_b,
+                // What `update_hstart` makes of SPRxPOS and SPRxCTL.
+                hstart: _,
+            } = sprite;
+            w.u16s(&[*pos, *ctl, *data, *datb, *shift_a, *shift_b]);
+        }
+        w.u8(*armed);
+        w.u8(*shifting);
+    }
+
+    /// Reads the sprite registers and shift registers from a saved state.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            sprites,
+            armed,
+            shifting,
+            attached,
+        } = self;
+        *attached = 0;
+        for (n, sprite) in sprites.iter_mut().enumerate() {
+            let Sprite {
+                pos,
+                ctl,
+                data,
+                datb,
+                shift_a,
+                shift_b,
+                hstart: _,
+            } = sprite;
+            *pos = r.u16()?;
+            *ctl = r.u16()?;
+            *data = r.u16()?;
+            *datb = r.u16()?;
+            *shift_a = r.u16()?;
+            *shift_b = r.u16()?;
+            // As `write_ctl` keeps it: the attach bit of the odd sprite
+            // of a pair.
+            if n & 1 == 1 && *ctl & 0x0080 != 0 {
+                *attached |= 1 << (n >> 1);
+            }
+        }
+        *armed = r.u8()?;
+        *shifting = r.u8()?;
+        for n in 0..self.sprites.len() {
+            self.update_hstart(n);
+        }
+        Ok(())
     }
 }

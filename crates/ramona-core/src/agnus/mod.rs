@@ -124,6 +124,7 @@ pub mod copper;
 pub mod dma;
 pub mod reg;
 pub mod sprites;
+mod state;
 
 pub use beam::{
     Beam, CCK_PER_LONG_LINE, CCK_PER_SHORT_LINE, ChipSet, VideoStandard, cck_per_frame,

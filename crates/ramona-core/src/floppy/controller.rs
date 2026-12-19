@@ -1,5 +1,8 @@
 //! The disk controller of the Paula chip, with its four drives.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 use super::drive::{Disk, Drive, DriveKind, MAX_TRACK_BITS, Rotation};
 use super::{ControlLines, DRIVES, PAL_CCKS_PER_SECOND, REVOLUTIONS_PER_SECOND};
 
@@ -925,5 +928,148 @@ impl DiskController {
             self.dskblk = true;
         }
         Some(bit)
+    }
+}
+// ---------------------------------------------------------------------------
+// The controller in a saved state
+// ---------------------------------------------------------------------------
+
+impl DiskController {
+    /// Writes the controller and the mechanism of its four drives into a
+    /// saved state. The disks are written apart from them
+    /// ([`Disk::save_state`]).
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            drives,
+            lines,
+            active,
+            data_drive,
+            dmacon_enabled,
+            adkcon,
+            dsksync,
+            dsklen,
+            started,
+            synced,
+            shift,
+            bit_count,
+            out_bits,
+            second_half,
+            first_half,
+            byte,
+            byte_ready,
+            word_equal,
+            fifo,
+            fifo_len,
+            data_buffer,
+            dskblk,
+            dsksyn,
+            index_pulse,
+        } = self;
+        for drive in drives {
+            drive.save_state(w);
+        }
+        w.u8(lines.0);
+        w.u8(*active);
+        w.u8(*data_drive);
+        w.bool(*dmacon_enabled);
+        w.u16(*adkcon);
+        w.u16(*dsksync);
+        w.u16(*dsklen);
+        w.bool(*started);
+        w.bool(*synced);
+        w.u16(*shift);
+        w.u8(*bit_count);
+        w.u8(*out_bits);
+        w.bool(*second_half);
+        w.bool(*first_half);
+        w.u8(*byte);
+        w.bool(*byte_ready);
+        w.bool(*word_equal);
+        // All three places: the words behind the filled ones are what was
+        // there before, and two controllers are only equal with them.
+        w.u16s(fifo);
+        w.u8(*fifo_len);
+        w.u16(*data_buffer);
+        w.bool(*dskblk);
+        w.bool(*dsksyn);
+        w.bool(*index_pulse);
+    }
+
+    /// Reads the controller and its drives from a saved state into a
+    /// controller as it is after power-on, and puts `disks` into the
+    /// drives.
+    pub(crate) fn load_state(
+        &mut self,
+        r: &mut Reader<'_>,
+        disks: [Option<Disk>; DRIVES],
+    ) -> Result<(), StateError> {
+        let Self {
+            drives,
+            lines,
+            active,
+            data_drive,
+            dmacon_enabled,
+            adkcon,
+            dsksync,
+            dsklen,
+            started,
+            synced,
+            shift,
+            bit_count,
+            out_bits,
+            second_half,
+            first_half,
+            byte,
+            byte_ready,
+            word_equal,
+            fifo,
+            fifo_len,
+            data_buffer,
+            dskblk,
+            dsksyn,
+            index_pulse,
+        } = self;
+        for (drive, disk) in drives.iter_mut().zip(disks) {
+            drive.load_state(r, disk)?;
+        }
+        *lines = ControlLines(r.u8()?);
+        *active = r.u8()?;
+        ensure(*active < 1 << DRIVES, "a fifth drive is turning")?;
+        *data_drive = r.u8()?;
+        ensure(
+            *data_drive == NO_DRIVE || usize::from(*data_drive) < DRIVES,
+            "a fifth drive is selected",
+        )?;
+        *dmacon_enabled = r.bool()?;
+        *adkcon = r.u16()?;
+        ensure(
+            *adkcon & !ADKCON_DISK_BITS == 0,
+            "ADKCON has bits that are not the disk's",
+        )?;
+        *dsksync = r.u16()?;
+        *dsklen = r.u16()?;
+        *started = r.bool()?;
+        *synced = r.bool()?;
+        *shift = r.u16()?;
+        *bit_count = r.u8()?;
+        ensure(*bit_count < 16, "the disk shift register is over-full")?;
+        *out_bits = r.u8()?;
+        ensure(*out_bits <= 16, "the disk shift register is over-full")?;
+        *second_half = r.bool()?;
+        *first_half = r.bool()?;
+        *byte = r.u8()?;
+        *byte_ready = r.bool()?;
+        *word_equal = r.bool()?;
+        r.u16s(fifo)?;
+        *fifo_len = r.u8()?;
+        ensure(
+            usize::from(*fifo_len) <= DMA_FIFO_WORDS,
+            "the disk buffer is over-full",
+        )?;
+        *data_buffer = r.u16()?;
+        *dskblk = r.bool()?;
+        *dsksyn = r.bool()?;
+        *index_pulse = r.bool()?;
+        Ok(())
     }
 }

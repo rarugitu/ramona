@@ -53,6 +53,9 @@
 //! as 1), TXD at 1, receive buffer zero, no overrun. The level of RXD is an
 //! input and is kept.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 use super::interrupts::{Interrupts, IrqSource};
 
 /// Bit 15 of SERPER: LONG, receive nine data bits instead of eight.
@@ -434,5 +437,106 @@ impl Serial {
             data & 0x00FF | 0x0100
         };
         self.deliver(word, interrupts);
+    }
+}
+
+// ----- A saved state -----
+
+impl Serial {
+    /// Writes the serial port into a saved state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            serper,
+            tx_buffer,
+            tx_buffer_full,
+            tx_shift,
+            tx_active,
+            tx_count,
+            tx_line,
+            tx_word,
+            tx_done,
+            rxd,
+            rx_active,
+            rx_count,
+            rx_shift,
+            rx_bits,
+            rx_buffer,
+            overrun,
+        } = self;
+        w.u16(*serper);
+        w.u16(*tx_buffer);
+        w.bool(*tx_buffer_full);
+        w.u16(*tx_shift);
+        w.bool(*tx_active);
+        w.u16(*tx_count);
+        w.bool(*tx_line);
+        w.u16(*tx_word);
+        w.bool(tx_done.is_some());
+        w.u16(tx_done.unwrap_or(0));
+        w.bool(*rxd);
+        w.bool(*rx_active);
+        w.u32(*rx_count);
+        w.u16(*rx_shift);
+        w.u8(*rx_bits);
+        w.u16(*rx_buffer);
+        w.bool(*overrun);
+    }
+
+    /// Reads the serial port from a saved state.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            serper,
+            tx_buffer,
+            tx_buffer_full,
+            tx_shift,
+            tx_active,
+            tx_count,
+            tx_line,
+            tx_word,
+            tx_done,
+            rxd,
+            rx_active,
+            rx_count,
+            rx_shift,
+            rx_bits,
+            rx_buffer,
+            overrun,
+        } = self;
+        *serper = r.u16()?;
+        *tx_buffer = r.u16()?;
+        *tx_buffer_full = r.bool()?;
+        *tx_shift = r.u16()?;
+        *tx_active = r.bool()?;
+        *tx_count = r.u16()?;
+        // The transmitter counts a bit down to its end.
+        ensure(
+            !*tx_active || *tx_count > 0,
+            "a serial bit is sent and has no time left",
+        )?;
+        *tx_line = r.bool()?;
+        *tx_word = r.u16()?;
+        let done = r.bool()?;
+        let word = r.u16()?;
+        ensure(done || word == 0, "a serial word was sent and was not")?;
+        *tx_done = done.then_some(word);
+        *rxd = r.bool()?;
+        *rx_active = r.bool()?;
+        *rx_count = r.u32()?;
+        // A bit lasts at most 32,768 colour clocks, and the start bit one
+        // and a half times that.
+        ensure(
+            *rx_count <= 3 * 0x8000 / 2 && (!*rx_active || *rx_count > 0),
+            "a serial bit is received for an impossible time",
+        )?;
+        *rx_shift = r.u16()?;
+        *rx_bits = r.u8()?;
+        // Ten bits at most, and the tenth ends the word.
+        ensure(
+            *rx_bits <= 10 && (!*rx_active || *rx_bits <= 9),
+            "more serial bits were received than a word has",
+        )?;
+        *rx_buffer = r.u16()?;
+        *overrun = r.bool()?;
+        Ok(())
     }
 }

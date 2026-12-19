@@ -264,6 +264,9 @@
 //! input from Agnus; a machine reset clears them there, so they are cleared
 //! here too.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 use super::interrupts::{Interrupts, IrqSource};
 
 /// Number of audio channels.
@@ -1001,5 +1004,126 @@ impl AudioPointers {
             address.wrapping_add(2)
         };
         address
+    }
+}
+
+// ----- A saved state -----
+
+/// The most colour clocks the sum of the output is kept over before it is
+/// taken: far more than a sample of any rate lasts.
+const SUM_TICKS_LIMIT: u64 = 1 << 32;
+
+/// The loudest one side of the output can be: two channels at full volume.
+const SIDE_LIMIT: i64 = 2 * 128 * AUDIO_MAX_VOLUME as i64;
+
+impl Audio {
+    /// Writes the four channels and the sum of the output into a saved
+    /// state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self { channels, dma, sum } = self;
+        for channel in channels {
+            let Channel {
+                state,
+                len_latch,
+                len_counter,
+                per_latch,
+                per_counter,
+                vol_latch,
+                dat_latch,
+                buffer,
+                dac,
+                intreq2,
+                dma_request,
+                dma_reload,
+            } = channel;
+            w.u8(match state {
+                AudioState::Idle => 0,
+                AudioState::DmaStart => 1,
+                AudioState::DmaWait => 2,
+                AudioState::High => 3,
+                AudioState::Low => 4,
+            });
+            w.u16s(&[*len_latch, *len_counter, *per_latch, *per_counter]);
+            w.u8(*vol_latch);
+            w.u16(*dat_latch);
+            w.u16(*buffer);
+            w.i8(*dac);
+            w.bools(&[*intreq2, *dma_request, *dma_reload]);
+        }
+        w.u8(*dma);
+        let AudioSum { left, right, ticks } = sum;
+        w.i64(*left);
+        w.i64(*right);
+        w.u64(*ticks);
+    }
+
+    /// Reads the four channels and the sum of the output from a saved
+    /// state.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self { channels, dma, sum } = self;
+        for channel in channels {
+            *channel = Channel {
+                state: match r.u8()? {
+                    0 => AudioState::Idle,
+                    1 => AudioState::DmaStart,
+                    2 => AudioState::DmaWait,
+                    3 => AudioState::High,
+                    4 => AudioState::Low,
+                    _ => {
+                        return Err(StateError::Damaged("an audio channel is in no known state"));
+                    }
+                },
+                len_latch: r.u16()?,
+                len_counter: r.u16()?,
+                per_latch: r.u16()?,
+                per_counter: r.u16()?,
+                vol_latch: r.u8()?,
+                dat_latch: r.u16()?,
+                buffer: r.u16()?,
+                dac: r.i8()?,
+                intreq2: r.bool()?,
+                dma_request: r.bool()?,
+                dma_reload: r.bool()?,
+            };
+            ensure(
+                channel.vol_latch <= 0x7F,
+                "a volume has more than seven bits",
+            )?;
+        }
+        *dma = r.u8()?;
+        ensure(*dma <= 0x0F, "a fifth audio channel has DMA")?;
+        *sum = AudioSum {
+            left: r.i64()?,
+            right: r.i64()?,
+            ticks: r.u64()?,
+        };
+        // What `tick` adds per colour clock is no more than `SIDE_LIMIT`.
+        ensure(
+            sum.ticks <= SUM_TICKS_LIMIT,
+            "the audio output was summed for too long",
+        )?;
+        let limit = SIDE_LIMIT * sum.ticks as i64;
+        ensure(
+            (-limit..=limit).contains(&sum.left) && (-limit..=limit).contains(&sum.right),
+            "the audio output is louder than it can be",
+        )?;
+        Ok(())
+    }
+}
+
+impl AudioPointers {
+    /// Writes the audio pointers into a saved state.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self { location, pointer } = self;
+        w.u32s(location);
+        w.u32s(pointer);
+    }
+
+    /// Reads the audio pointers from a saved state.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self { location, pointer } = self;
+        r.u32s(location)?;
+        r.u32s(pointer)?;
+        Ok(())
     }
 }

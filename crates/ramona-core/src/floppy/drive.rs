@@ -3,7 +3,10 @@
 use std::fmt;
 
 use ramona_disk::adf::{ADF_SIZE, Adf, CYLINDERS, TRACK_SIZE, TRACKS};
-use ramona_disk::mfm::{MfmTrack, NOMINAL_TRACK_BITS, decode_track};
+use ramona_disk::mfm::{MfmTrack, NOMINAL_TRACK_BITS, decode_track, encode_track};
+
+use crate::state::codec::{Reader, Writer, ensure};
+use crate::state::{ImageId, StateError};
 
 use super::{
     ControlLines, REVOLUTIONS_PER_SECOND, STATUS_CHANGE, STATUS_PROTECTED, STATUS_READY,
@@ -76,6 +79,11 @@ pub enum DiskError {
         /// Its length in bit cells.
         bits: usize,
     },
+    /// A disk has no track with this number: they are 0 to 159.
+    NoSuchTrack {
+        /// The number that was given.
+        track: usize,
+    },
 }
 
 impl fmt::Display for DiskError {
@@ -88,6 +96,9 @@ impl fmt::Display for DiskError {
                 f,
                 "track {track} has {bits} bit cells, more than the {MAX_TRACK_BITS} a track may have"
             ),
+            DiskError::NoSuchTrack { track } => {
+                write!(f, "a disk has the tracks 0 to {}, not {track}", TRACKS - 1)
+            }
         }
     }
 }
@@ -139,14 +150,63 @@ pub struct SaveReport {
 /// The disk remembers which tracks were written to, so that the host can
 /// bring a stored image up to date: see [`Disk::dirty_tracks`],
 /// [`Disk::track_content`] and [`Disk::save_dirty_tracks`].
+///
+/// # Where the disk came from
+///
+/// A disk also remembers which disk image it was made from
+/// ([`Disk::image_id`]) and which of its tracks are no longer, or never
+/// were, the tracks of that image ([`Disk::changed_tracks`]). A saved state
+/// holds those tracks and the name of the image, and not the image (see
+/// [`crate::state`]). Unlike the note of the written tracks, this one is
+/// never cleared: it says how the disk differs from its image, not what
+/// the host has still to store.
+///
+/// - [`Disk::from_adf`] and [`Disk::from_adf_bytes`]: the image is known,
+///   and no track is changed.
+/// - [`Disk::with_track`] changes a track of such a disk. A host that keeps
+///   the changes of a disk beside its image builds the disk this way: the
+///   image first, then each stored track.
+/// - [`Disk::unformatted`]: no image, and no track is changed.
+/// - [`Disk::from_tracks`]: no image, and every track counts as changed,
+///   because nothing is known about any of them. A saved state holds such a
+///   disk as a whole.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Disk {
     /// Exactly [`TRACKS`] tracks.
     tracks: Vec<MfmTrack>,
     write_protected: bool,
     /// One bit per track: set when a bit cell of the track was recorded.
-    written: [u64; TRACKS.div_ceil(64)],
+    written: TrackSet,
+    /// The disk image the disk was made from, if it was made from one.
+    image: Option<ImageId>,
+    /// One bit per track: set when the track is not, or may not be, the
+    /// track that `image` describes; for a disk without an image, the track
+    /// of an unformatted disk.
+    changed: TrackSet,
 }
+
+/// One bit per track of a disk.
+type TrackSet = [u64; TRACKS.div_ceil(64)];
+
+/// No track.
+const NO_TRACKS: TrackSet = [0; TRACKS.div_ceil(64)];
+
+/// Every track.
+const ALL_TRACKS: TrackSet = {
+    let mut set = NO_TRACKS;
+    let mut track = 0;
+    while track < TRACKS {
+        set[track / 64] |= 1 << (track % 64);
+        track += 1;
+    }
+    set
+};
+
+/// How a changed track is written into a saved state: as the data of its
+/// eleven sectors.
+const FORM_SECTORS: u8 = 1;
+/// How a changed track is written into a saved state: as its bit cells.
+const FORM_BIT_CELLS: u8 = 2;
 
 impl fmt::Debug for Disk {
     /// The tracks themselves are left out: they are two megabytes of bit
@@ -156,6 +216,8 @@ impl fmt::Debug for Disk {
             .field("tracks", &self.tracks.len())
             .field("write_protected", &self.write_protected)
             .field("written", &self.dirty_tracks().collect::<Vec<_>>())
+            .field("image", &self.image)
+            .field("changed", &self.changed_tracks().count())
             .finish()
     }
 }
@@ -183,20 +245,32 @@ impl Disk {
         Ok(Disk {
             tracks,
             write_protected: false,
-            written: [0; TRACKS.div_ceil(64)],
+            written: NO_TRACKS,
+            image: None,
+            changed: ALL_TRACKS,
         })
     }
 
     /// The disk that a standard disk image describes: every track encoded
     /// as `ramona_disk::mfm::encode_track` lays it out. All 160 tracks are
     /// encoded here, so that nothing has to be built while the machine runs.
+    ///
+    /// The disk remembers the image by its length and CRC-32
+    /// ([`Disk::image_id`]).
     pub fn from_adf(image: &Adf<'_>) -> Disk {
+        Disk::from_adf_with_id(image, ImageId::of(image.as_bytes()))
+    }
+
+    /// [`Disk::from_adf`] for an image whose identification is known.
+    pub(crate) fn from_adf_with_id(image: &Adf<'_>, id: ImageId) -> Disk {
         Disk {
             tracks: (0..TRACKS)
                 .map(|track| image.mfm_track(track).unwrap_or_default())
                 .collect(),
             write_protected: false,
-            written: [0; TRACKS.div_ceil(64)],
+            written: NO_TRACKS,
+            image: Some(id),
+            changed: NO_TRACKS,
         }
     }
 
@@ -217,8 +291,54 @@ impl Disk {
                 .map(|_| MfmTrack::from_bytes(vec![0; NOMINAL_TRACK_BITS / 8]))
                 .collect(),
             write_protected: false,
-            written: [0; TRACKS.div_ceil(64)],
+            written: NO_TRACKS,
+            image: None,
+            changed: NO_TRACKS,
         }
+    }
+
+    /// The same disk with the bit cells `cells` as its track `track` (0 to
+    /// 159). The track counts as changed against the disk's image
+    /// ([`Disk::changed_tracks`]) and not as written
+    /// ([`Disk::dirty_tracks`]): this is for a host that puts back what it
+    /// has stored, before the disk goes into a drive.
+    ///
+    /// # Errors
+    ///
+    /// [`DiskError::NoSuchTrack`] or [`DiskError::TrackTooLong`].
+    pub fn with_track(mut self, track: usize, cells: MfmTrack) -> Result<Disk, DiskError> {
+        let Some(place) = self.tracks.get_mut(track) else {
+            return Err(DiskError::NoSuchTrack { track });
+        };
+        if cells.bit_len() > MAX_TRACK_BITS {
+            return Err(DiskError::TrackTooLong {
+                track,
+                bits: cells.bit_len(),
+            });
+        }
+        *place = cells;
+        self.changed[track / 64] |= 1 << (track % 64);
+        Ok(self)
+    }
+
+    /// The disk image the disk was made from, by length and CRC-32, or
+    /// `None` if it was not made from one. See "Where the disk came from"
+    /// above.
+    pub fn image_id(&self) -> Option<ImageId> {
+        self.image
+    }
+
+    /// The tracks that are not, or may not be, the tracks of the disk's
+    /// image, in rising order: what a drive recorded on, what
+    /// [`Disk::with_track`] put there, and every track of a disk made with
+    /// [`Disk::from_tracks`].
+    pub fn changed_tracks(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..TRACKS).filter(|&track| self.is_changed(track))
+    }
+
+    /// Whether track `track` is one of [`Disk::changed_tracks`].
+    pub fn is_changed(&self, track: usize) -> bool {
+        track < TRACKS && self.changed[track / 64] >> (track % 64) & 1 != 0
     }
 
     /// Whether the write-protect tab of the disk is open.
@@ -265,7 +385,7 @@ impl Disk {
 
     /// Forgets that any track was written to.
     pub fn mark_all_saved(&mut self) {
-        self.written = [0; TRACKS.div_ceil(64)];
+        self.written = NO_TRACKS;
     }
 
     /// Decodes track `track` (0 to 159) and says whether it is a standard
@@ -328,6 +448,127 @@ impl Disk {
             _ => NOMINAL_TRACK_BITS as u32,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// The disk in a saved state
+// ---------------------------------------------------------------------------
+
+impl Disk {
+    /// Writes the disk into a saved state: where it came from, and every
+    /// track that is not the track of its image. See [`crate::state`].
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            tracks,
+            write_protected,
+            written,
+            image,
+            changed,
+        } = self;
+        match image {
+            None => w.u8(0),
+            Some(image) => {
+                w.u8(1);
+                image.save_state(w);
+            }
+        }
+        w.bool(*write_protected);
+        w.u64s(written);
+        w.u64s(changed);
+        for track in self.changed_tracks() {
+            let Some(cells) = tracks.get(track) else {
+                continue;
+            };
+            match sectors_that_give(cells, track) {
+                Some(sectors) => {
+                    w.u8(FORM_SECTORS);
+                    w.pack(&sectors[..]);
+                }
+                None => {
+                    w.u8(FORM_BIT_CELLS);
+                    // A track has at most `MAX_TRACK_BITS` bit cells.
+                    w.u32(cells.bit_len() as u32);
+                    w.pack(cells.as_bytes());
+                }
+            }
+        }
+    }
+
+    /// Reads a disk from a saved state. `base` is the disk as its image
+    /// describes it, or an unformatted disk if the state's disk has no
+    /// image: the tracks that the state holds take their places on it.
+    pub(crate) fn load_state(r: &mut Reader<'_>, base: Disk) -> Result<Disk, StateError> {
+        let mut disk = base;
+        let Self {
+            tracks,
+            write_protected,
+            written,
+            image,
+            changed,
+        } = &mut disk;
+        let stated = match r.u8()? {
+            0 => None,
+            1 => Some(ImageId::load_state(r)?),
+            _ => return Err(StateError::Damaged("a disk comes from nowhere known")),
+        };
+        ensure(
+            stated == *image,
+            "a disk does not have the image the list of disks names",
+        )?;
+        *write_protected = r.bool()?;
+        r.u64s(written)?;
+        r.u64s(changed)?;
+        for (index, (written, changed)) in written.iter().zip(changed.iter()).enumerate() {
+            ensure(
+                changed & !ALL_TRACKS[index] == 0,
+                "a disk has more than 160 tracks",
+            )?;
+            // A drive notes both when it records.
+            ensure(
+                written & !changed == 0,
+                "a track was written and has not changed",
+            )?;
+        }
+        for (track, place) in tracks.iter_mut().enumerate() {
+            if changed[track / 64] >> (track % 64) & 1 == 0 {
+                continue;
+            }
+            *place = match r.u8()? {
+                FORM_SECTORS => {
+                    let mut sectors = Box::new([0; TRACK_SIZE]);
+                    r.unpack(&mut sectors[..])?;
+                    // `tracks` has 160 entries: the number fits a byte.
+                    encode_track(&sectors, track as u8)
+                }
+                FORM_BIT_CELLS => {
+                    let bits = r.u32()? as usize;
+                    ensure(bits <= MAX_TRACK_BITS, "a track is too long")?;
+                    let mut bytes = vec![0; bits.div_ceil(8)];
+                    r.unpack(&mut bytes)?;
+                    MfmTrack::new(bytes, bits).ok_or(StateError::Damaged("a track is too long"))?
+                }
+                _ => return Err(StateError::Damaged("a track has no known form")),
+            };
+        }
+        Ok(disk)
+    }
+}
+
+/// The data of the eleven sectors of track `track`, if encoding them the
+/// standard way gives exactly the bit cells `cells`: then the sectors say
+/// everything about the track, in less than half the room.
+///
+/// A track that a program wrote is a standard track at most in what it
+/// holds: its sectors begin wherever the disk stood when the write began,
+/// and its gap holds what the program put there. Such a track is kept as
+/// its bit cells.
+fn sectors_that_give(cells: &MfmTrack, track: usize) -> Option<Box<[u8; TRACK_SIZE]>> {
+    if cells.bit_len() != NOMINAL_TRACK_BITS {
+        return None;
+    }
+    let number = u8::try_from(track).ok()?;
+    let sectors = decode_track(cells).ok()?.track_data(number)?;
+    (encode_track(&sectors, number) == *cells).then(|| Box::new(sectors))
 }
 
 // ---------------------------------------------------------------------------
@@ -897,6 +1138,7 @@ impl Drive {
         {
             cells.set_bit(position, bit);
             disk.written[track / 64] |= 1 << (track % 64);
+            disk.changed[track / 64] |= 1 << (track % 64);
         }
     }
 
@@ -931,6 +1173,116 @@ impl Drive {
         self.accumulator = (angle % clock) as u32;
         self.track_bits = bits;
         self.increment = REVOLUTIONS_PER_SECOND * bits;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The drive in a saved state
+// ---------------------------------------------------------------------------
+
+impl Drive {
+    /// Writes the mechanism into a saved state. The disk is written apart
+    /// from it ([`Disk::save_state`]).
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            // What is connected follows from the configuration.
+            kind: _,
+            disk: _,
+            selected,
+            step_line,
+            side,
+            cylinder,
+            motor,
+            spin_up,
+            stepping,
+            changed,
+            id_register,
+            id_line,
+            // The clock follows from the configuration.
+            clock: _,
+            // The length of the track follows from the disk and the place
+            // of the head.
+            track_bits: _,
+            increment: _,
+            cell,
+            accumulator,
+        } = self;
+        w.bool(*selected);
+        w.bool(*step_line);
+        w.u8(*side);
+        w.u8(*cylinder);
+        w.bool(*motor);
+        w.u32(*spin_up);
+        w.u32(*stepping);
+        w.bool(*changed);
+        w.u32(*id_register);
+        w.bool(*id_line);
+        w.u32(*cell);
+        w.u32(*accumulator);
+    }
+
+    /// Reads the mechanism from a saved state into a drive as it is after
+    /// power-on, and puts `disk` into it.
+    pub(super) fn load_state(
+        &mut self,
+        r: &mut Reader<'_>,
+        disk: Option<Disk>,
+    ) -> Result<(), StateError> {
+        let Self {
+            kind: _,
+            disk: place,
+            selected,
+            step_line,
+            side,
+            cylinder,
+            motor,
+            spin_up,
+            stepping,
+            changed,
+            id_register,
+            id_line,
+            clock,
+            track_bits,
+            increment,
+            cell,
+            accumulator,
+        } = self;
+        *selected = r.bool()?;
+        *step_line = r.bool()?;
+        *side = r.u8()?;
+        ensure(*side <= 1, "a disk has two sides")?;
+        *cylinder = r.u8()?;
+        ensure(*cylinder <= LAST_CYLINDER, "a disk has 80 cylinders")?;
+        *motor = r.bool()?;
+        *spin_up = r.u32()?;
+        ensure(
+            *spin_up <= spin_up_ccks(*clock),
+            "a motor takes too long to spin up",
+        )?;
+        *stepping = r.u32()?;
+        // The time of a step is a constant that is 0 at present.
+        #[allow(clippy::absurd_extreme_comparisons)]
+        let in_time = *stepping <= HEAD_STEP_CCKS;
+        ensure(in_time, "a head takes too long to step")?;
+        *changed = r.bool()?;
+        *id_register = r.u32()?;
+        *id_line = r.bool()?;
+        *cell = r.u32()?;
+        *accumulator = r.u32()?;
+        // As `track_changed` leaves them.
+        let track = 2 * usize::from(*cylinder) + usize::from(*side);
+        *track_bits = match &disk {
+            Some(disk) => disk.rotation_bits(track),
+            None => NOMINAL_TRACK_BITS as u32,
+        };
+        *increment = REVOLUTIONS_PER_SECOND * *track_bits;
+        ensure(*cell < *track_bits, "a head is beyond the end of its track")?;
+        ensure(
+            *accumulator < *clock,
+            "a bit cell has passed and was not counted",
+        )?;
+        *place = disk;
+        Ok(())
     }
 }
 

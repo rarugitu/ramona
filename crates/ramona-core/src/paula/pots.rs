@@ -50,6 +50,9 @@
 //! with the first START), capacitors discharged. The external inputs and the
 //! length of the reset interval belong to the machine and are kept.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 /// Bit 0 of POTGO: start the pot counters.
 pub const POTGO_START: u16 = 0x0001;
 
@@ -316,5 +319,70 @@ impl Pots {
                 self.charged[i] = level;
             }
         }
+    }
+}
+
+// ----- A saved state -----
+
+impl Pots {
+    /// Writes the pot counters and the four pins into a saved state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            potgo,
+            inputs,
+            charged,
+            charge_lines,
+            counters,
+            reset_left,
+            started,
+            // The board sets it from the television standard.
+            reset_lines: _,
+        } = self;
+        w.u16(*potgo);
+        for input in inputs {
+            let (kind, value) = match *input {
+                PotInput::Open => (0, 0),
+                PotInput::Level(level) => (1, u8::from(level)),
+                PotInput::Position(position) => (2, position),
+            };
+            w.u8(kind);
+            w.u8(value);
+        }
+        w.bools(charged);
+        w.u8s(charge_lines);
+        w.u8s(counters);
+        w.u8(*reset_left);
+        w.bool(*started);
+    }
+
+    /// Reads the pot counters and the four pins from a saved state.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            potgo,
+            inputs,
+            charged,
+            charge_lines,
+            counters,
+            reset_left,
+            started,
+            reset_lines: _,
+        } = self;
+        *potgo = r.u16()?;
+        ensure(*potgo & 0x00FF == 0, "POTGO has bits it does not keep")?;
+        for input in inputs {
+            *input = match (r.u8()?, r.u8()?) {
+                (0, 0) => PotInput::Open,
+                (1, 0) => PotInput::Level(false),
+                (1, 1) => PotInput::Level(true),
+                (2, position) => PotInput::Position(position),
+                _ => return Err(StateError::Damaged("a pot pin holds what no pin can")),
+            };
+        }
+        r.bools(charged)?;
+        r.u8s(charge_lines)?;
+        r.u8s(counters)?;
+        *reset_left = r.u8()?;
+        *started = r.bool()?;
+        Ok(())
     }
 }

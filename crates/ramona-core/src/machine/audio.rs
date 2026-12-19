@@ -27,6 +27,8 @@
 //! host.
 
 use crate::paula::Paula;
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
 
 /// The sample buffer and the fraction accumulator.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,5 +104,81 @@ impl AudioOut {
     /// Stereo samples lost so far because the buffer was full.
     pub fn dropped(&self) -> u64 {
         self.dropped
+    }
+
+    /// Writes the samples the host has not taken, and where in a sample
+    /// the output is, into a saved state.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            // The rates follow from the configuration.
+            rate: _,
+            cck_hz: _,
+            phase,
+            buffer,
+            capacity: _,
+            dropped,
+        } = self;
+        w.u32(*phase);
+        w.u64(*dropped);
+        // At most one second of sound. The count of the values first, then
+        // their bytes, the low one of each first, as packed bytes: a host
+        // that does not take the sound has a second of silence here.
+        w.u32(buffer.len() as u32);
+        let bytes: Vec<u8> = buffer
+            .iter()
+            .flat_map(|sample| sample.to_le_bytes())
+            .collect();
+        w.pack(&bytes);
+    }
+
+    /// Reads the output from a saved state that was saved at `saved_rate`
+    /// samples per second.
+    ///
+    /// If that is not the rate of this output, the samples in the state
+    /// are left out: they would play at the wrong pitch. The machine goes
+    /// on exactly as it would have; only the host hears a gap of at most
+    /// the sound it had not taken.
+    pub(crate) fn load_state(
+        &mut self,
+        r: &mut Reader<'_>,
+        saved_rate: u32,
+    ) -> Result<(), StateError> {
+        let Self {
+            rate,
+            cck_hz,
+            phase,
+            buffer,
+            capacity,
+            dropped,
+        } = self;
+        *phase = r.u32()?;
+        // `cck` adds the rate to it, and takes the colour clock rate off
+        // once.
+        ensure(
+            *phase < *cck_hz,
+            "the audio output is further into a sample than a sample is long",
+        )?;
+        *dropped = r.u64()?;
+        ensure(
+            *dropped < 1 << 62,
+            "more samples were dropped than there was time for",
+        )?;
+        let count = r.u32()? as usize;
+        ensure(
+            count.is_multiple_of(2) && count <= saved_rate as usize * 2,
+            "more audio samples than a second has",
+        )?;
+        // The count has been checked against the rate, and the rate
+        // against what a machine can have: at most 768,000 bytes.
+        let mut bytes = vec![0; count * 2];
+        r.unpack(&mut bytes)?;
+        buffer.clear();
+        if saved_rate == *rate {
+            // `capacity` is what the buffer was made with.
+            debug_assert!(count <= *capacity);
+            let (samples, _) = bytes.as_chunks::<2>();
+            buffer.extend(samples.iter().map(|sample| i16::from_le_bytes(*sample)));
+        }
+        Ok(())
     }
 }

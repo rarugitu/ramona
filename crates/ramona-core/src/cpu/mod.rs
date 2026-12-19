@@ -70,6 +70,8 @@ pub use decode::{
 };
 
 use crate::bus::{Bus, BusError, FunctionCode};
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
 
 /// Status register bits (PRM 1.3.2, Figure 1-8). The MC68000 has one trace
 /// bit and no M bit.
@@ -646,6 +648,90 @@ impl Cpu {
         let value = self.read_32(bus, self.a[7], fc)?;
         self.a[7] = self.a[7].wrapping_add(4);
         Ok(value)
+    }
+}
+
+// ----- a saved state -------------------------------------------------------
+
+impl Cpu {
+    /// Writes the processor into a saved state. It is between two
+    /// instructions whenever a host can call this, and all of it is in
+    /// these fields.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            d,
+            a,
+            inactive_sp,
+            pc,
+            sr,
+            ir,
+            irc,
+            state,
+            last_interrupt_level,
+            clocks,
+            exceptions,
+            last_vector,
+        } = self;
+        w.u32s(d);
+        w.u32s(a);
+        w.u32(*inactive_sp);
+        w.u32(*pc);
+        w.u16(*sr);
+        w.u16(*ir);
+        w.u16(*irc);
+        w.u8(match state {
+            State::Running => 0,
+            State::Stopped => 1,
+            State::Halted => 2,
+        });
+        w.u8(*last_interrupt_level);
+        w.u32(*clocks);
+        w.u32(*exceptions);
+        w.u8(*last_vector);
+    }
+
+    /// Reads the processor from a saved state.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            d,
+            a,
+            inactive_sp,
+            pc,
+            sr,
+            ir,
+            irc,
+            state,
+            last_interrupt_level,
+            clocks,
+            exceptions,
+            last_vector,
+        } = self;
+        r.u32s(d)?;
+        r.u32s(a)?;
+        *inactive_sp = r.u32()?;
+        *pc = r.u32()?;
+        *sr = r.u16()?;
+        ensure(
+            *sr & !sr::IMPLEMENTED == 0,
+            "the status register has bits the processor does not have",
+        )?;
+        *ir = r.u16()?;
+        *irc = r.u16()?;
+        *state = match r.u8()? {
+            0 => State::Running,
+            1 => State::Stopped,
+            2 => State::Halted,
+            _ => return Err(StateError::Damaged("the processor is in no known state")),
+        };
+        *last_interrupt_level = r.u8()?;
+        ensure(
+            *last_interrupt_level <= 7,
+            "there is no interrupt level above 7",
+        )?;
+        *clocks = r.u32()?;
+        *exceptions = r.u32()?;
+        *last_vector = r.u8()?;
+        Ok(())
     }
 }
 

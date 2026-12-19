@@ -64,6 +64,9 @@
 //! Levels driven from outside the chip (the two interrupt lines, RXD, what
 //! is connected to the pot pins) are inputs and survive [`Paula::reset`].
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 pub mod audio;
 pub mod interrupts;
 pub mod pots;
@@ -445,5 +448,43 @@ impl Paula {
     /// [`POT_RESET_LINES_NTSC`].
     pub fn set_pot_reset_lines(&mut self, lines: u8) {
         self.pots.set_reset_lines(lines);
+    }
+}
+
+// ----- A saved state -----
+
+impl Paula {
+    /// Writes Paula into a saved state.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            interrupts,
+            audio,
+            serial,
+            pots,
+            adkcon,
+        } = self;
+        interrupts.save_state(w);
+        audio.save_state(w);
+        serial.save_state(w);
+        pots.save_state(w);
+        w.u16(*adkcon);
+    }
+
+    /// Reads Paula from a saved state.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            interrupts,
+            audio,
+            serial,
+            pots,
+            adkcon,
+        } = self;
+        interrupts.load_state(r)?;
+        audio.load_state(r)?;
+        serial.load_state(r)?;
+        pots.load_state(r)?;
+        *adkcon = r.u16()?;
+        ensure(*adkcon & 0x8000 == 0, "ADKCON has a bit it does not keep")?;
+        Ok(())
     }
 }

@@ -21,6 +21,26 @@
 //!   (default 512).
 //! - `--ntsc`: an NTSC machine instead of a PAL one.
 //!
+//! # Saved states
+//!
+//! - `--save-state <file>`: writes the complete state of the machine to
+//!   the file when the run is over (`ramona_core::state` describes what
+//!   that is).
+//! - `--load-state <file>`: starts from the state in the file instead of
+//!   turning the machine on. `--rom` is still needed, and it has to be the
+//!   ROM the state was saved with: a state names its ROM and does not
+//!   contain it. The same holds for `--df0` if the state has a disk in the
+//!   internal drive that was made from an image. (If the drive is empty in
+//!   the state, `--df0` puts a disk in, as it does without a state.) The
+//!   machine is the one of the state: `--chip`, `--slow` and `--ntsc` are
+//!   not used. A file that is not a state, is damaged, comes from a
+//!   version this build does not read or needs another ROM or disk is
+//!   refused, and the message says which of these it is.
+//!
+//! A state file holds the contents of the machine's memory, and the tracks
+//! a program wrote to its disk. It is as private as a memory dump: do not
+//! attach one to a problem report.
+//!
 //! # How long, and when to stop
 //!
 //! - `--frames N`: how many fields to run (default 50, one second).
@@ -90,6 +110,7 @@ use ramona_core::machine::access::{AccessKind, AccessLog};
 use ramona_core::machine::{
     FRAME_HEIGHT, FRAME_WIDTH, Machine, MachineConfig, RUN_FRAME_LIMIT_CLOCKS,
 };
+use ramona_core::state::{self, StateDisk, StateError};
 
 /// What the command line asks for.
 struct Options {
@@ -98,6 +119,8 @@ struct Options {
     chip_kb: usize,
     slow_kb: usize,
     ntsc: bool,
+    load_state: Option<String>,
+    save_state: Option<String>,
     frames: u64,
     stop: bool,
     loop_frames: u64,
@@ -113,6 +136,7 @@ struct Options {
 }
 
 const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--chip KB] [--slow KB] [--ntsc]
+           [--load-state <file>] [--save-state <file>]
            [--frames N] [--stop] [--loop-frames N]
            [--report] [--exceptions] [--accesses] [--colours]
            [--colour-notes <file>] [--where] [--frame-log [K]]
@@ -126,6 +150,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
         chip_kb: 512,
         slow_kb: 512,
         ntsc: false,
+        load_state: None,
+        save_state: None,
         frames: 50,
         stop: false,
         loop_frames: 100,
@@ -168,6 +194,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--chip" => options.chip_kb = number(&mut index, "--chip")? as usize,
             "--slow" => options.slow_kb = number(&mut index, "--slow")? as usize,
             "--ntsc" => options.ntsc = true,
+            "--load-state" => options.load_state = Some(value(&mut index, "--load-state")?),
+            "--save-state" => options.save_state = Some(value(&mut index, "--save-state")?),
             "--frames" => options.frames = number(&mut index, "--frames")?,
             "--stop" => options.stop = true,
             "--loop-frames" => options.loop_frames = number(&mut index, "--loop-frames")?,
@@ -476,19 +504,64 @@ impl Watch {
 
 // ----- The run -----
 
+/// The machine of the state in the file `path`, with the ROM `rom` and the
+/// disk image `df0` if the state's disk in the internal drive needs one.
+/// Returns the machine and whether the drive is empty in the state.
+fn machine_from_state(
+    path: &str,
+    rom: Vec<u8>,
+    df0: Option<&[u8]>,
+) -> Result<(Machine, bool), String> {
+    let bytes = fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+    let explain = |error: StateError| {
+        let hint = match error {
+            StateError::WrongRom { .. } => "; give the ROM it was saved with as --rom",
+            StateError::MissingDisk { drive: 0, .. } | StateError::WrongDisk { drive: 0, .. } => {
+                "; give the disk image it was saved with as --df0"
+            }
+            StateError::MissingDisk { .. } | StateError::WrongDisk { .. } => {
+                "; this tool has only --df0"
+            }
+            _ => "",
+        };
+        format!("{path}: {error}{hint}")
+    };
+    let info = state::inspect(&bytes).map_err(explain)?;
+    let empty = info.disks[0] == StateDisk::Empty;
+    if info.disks[0] == StateDisk::Whole && df0.is_some() {
+        println!("the disk in DF0 is in the state as a whole; --df0 is not used");
+    }
+    let machine = Machine::from_state(&bytes, rom, &[df0]).map_err(explain)?;
+    println!(
+        "state loaded from {path}: {} bytes, {:.3} s after power-on",
+        bytes.len(),
+        machine.clock() as f64 / f64::from(machine.clock_hz()),
+    );
+    Ok((machine, empty))
+}
+
 fn run(options: &Options) -> Result<(), String> {
     let rom = fs::read(&options.rom).map_err(|error| format!("{}: {error}", options.rom))?;
-    let mut config = MachineConfig::a500();
-    config.chip_memory = options.chip_kb * 1024;
-    config.slow_memory = options.slow_kb * 1024;
-    if options.ntsc {
-        config.video = VideoStandard::Ntsc;
-    }
-    let mut machine =
-        Machine::new(config, rom).map_err(|error| format!("{}: {error}", options.rom))?;
-    if let Some(path) = &options.df0 {
-        let image = fs::read(path).map_err(|error| format!("{path}: {error}"))?;
-        let disk = Disk::from_adf_bytes(&image)
+    let image = match &options.df0 {
+        Some(path) => Some(fs::read(path).map_err(|error| format!("{path}: {error}"))?),
+        None => None,
+    };
+    let (mut machine, insert) = match &options.load_state {
+        Some(path) => machine_from_state(path, rom, image.as_deref())?,
+        None => {
+            let mut config = MachineConfig::a500();
+            config.chip_memory = options.chip_kb * 1024;
+            config.slow_memory = options.slow_kb * 1024;
+            if options.ntsc {
+                config.video = VideoStandard::Ntsc;
+            }
+            let machine =
+                Machine::new(config, rom).map_err(|error| format!("{}: {error}", options.rom))?;
+            (machine, true)
+        }
+    };
+    if insert && let (Some(path), Some(image)) = (&options.df0, &image) {
+        let disk = Disk::from_adf_bytes(image)
             .ok_or_else(|| format!("{path}: not an ADF image of 901,120 bytes"))?;
         if machine.insert_disk(0, disk).is_err() {
             return Err("the machine has no drive 0".to_string());
@@ -553,6 +626,11 @@ fn run(options: &Options) -> Result<(), String> {
 
     if let Some(path) = &options.screenshot {
         write_ppm(path, machine.frame_buffer()).map_err(|error| format!("{path}: {error}"))?;
+    }
+    if let Some(path) = &options.save_state {
+        let bytes = machine.save_state();
+        fs::write(path, &bytes).map_err(|error| format!("{path}: {error}"))?;
+        println!("state saved to {path}: {} bytes", bytes.len());
     }
     summary(&machine);
     println!(

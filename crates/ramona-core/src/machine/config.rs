@@ -106,7 +106,7 @@ impl MachineConfig {
     }
 
     /// Checks the fields against what the model allows.
-    pub(super) fn validate(&self) -> Result<(), MachineError> {
+    pub(crate) fn validate(&self) -> Result<(), MachineError> {
         let chip = self.chip_memory;
         if !chip.is_power_of_two() || chip < 0x4_0000 || chip > self.model.chip_memory_max() {
             return Err(MachineError::ChipMemorySize(chip));

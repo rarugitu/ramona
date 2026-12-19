@@ -2,7 +2,7 @@
 
 The emulation core of Ramona: an Amiga 500 built from its chips, in Rust, with no dependencies outside this workspace and no `unsafe` code.
 
-The crate has one module per chip (`cpu`, `agnus`, `denise`, `paula`, `blitter`, `cia`, `floppy`, `keyboard`) and the module `machine`, which wires them into a computer. `machine::Machine` is what a front end uses: it takes a ROM image, runs field by field, and gives back a frame buffer and audio samples. The documentation of each module says what it models, which manual each behaviour comes from, and what it leaves out. A behaviour that the manuals do not settle is marked `UNDOCUMENTED:` in the source, with the choice that was made.
+The crate has one module per chip (`cpu`, `agnus`, `denise`, `paula`, `blitter`, `cia`, `floppy`, `keyboard`), the module `machine`, which wires them into a computer, and the module `state`, which turns a machine into bytes and back. `machine::Machine` is what a front end uses: it takes a ROM image, runs field by field, and gives back a frame buffer and audio samples. The documentation of each module says what it models, which manual each behaviour comes from, and what it leaves out. A behaviour that the manuals do not settle is marked `UNDOCUMENTED:` in the source, with the choice that was made.
 
 Everything here is written from scratch from manuals, data sheets and published hardware documentation. The rules are in [CONTRIBUTING.md](../../CONTRIBUTING.md) and [AGENTS.md](../../AGENTS.md).
 
@@ -33,6 +33,22 @@ The speed of the machine is measured by a test that is not part of the normal ru
 cargo test --release -p ramona-core --test machine_speed -- --ignored --nocapture
 ```
 
+So are the time it takes to save and to load a state, and the size of a state:
+
+```sh
+cargo test --release -p ramona-core --test machine_state_speed -- --ignored --nocapture
+```
+
+## Saved states
+
+`Machine::save_state` gives the complete state of a machine as bytes, between any two instructions. `Machine::from_state` builds the machine again, and `Machine::load_state` puts a state into a machine that exists; the machine then goes on exactly as the one that was saved. The format is Ramona's own and has a version. The documentation of the module `state` describes it, says what a state holds and what it leaves out, and lists what a later version has to do to keep reading the states of this one.
+
+A state does not contain the ROM or the disk images. It names them by length and CRC-32, and the host gives the same files again when it loads the state; `state::inspect` says which files a state needs. What a program wrote to a disk is in the state, track by track.
+
+A state is treated as untrusted input. Every length and every value in it is checked before it is used, and a file that is damaged, cut short, written by a version this build does not read, or saved with another ROM, disk or configuration gives a `StateError` that says which. Nothing of such a file is loaded.
+
+The tests are in `machine_state` (states at many moments of busy programs, and every way a file can be wrong), in `machine_disk` (states in the middle of reading and writing a disk) and in `machine_fuzz` (states at random moments of random programs). `RAMONA_FUZZ_ROUNDS` makes these longer too.
+
 ## The runner
 
 `examples/run.rs` runs a machine on a ROM file without a window and reports what state it is in.
@@ -52,6 +68,8 @@ cargo run --release -p ramona-core --example run -- --rom <file> --frames 1500 -
 | `--rom <file>` | The ROM image, 262,144 or 524,288 bytes. Required. |
 | `--df0 <adf>` | An ADF image for the internal drive. |
 | `--chip <KB>`, `--slow <KB>`, `--ntsc` | Chip memory (256 or 512), slow memory (0 to 1536), an NTSC machine. |
+| `--save-state <file>` | Writes the state of the machine to the file when the run is over. |
+| `--load-state <file>` | Starts from the state in the file. `--rom` must be the ROM the state was saved with, and `--df0` the disk image of the disk it has in the internal drive, if it has one. `--chip`, `--slow` and `--ntsc` are not used: the machine is the one of the state. |
 | `--frames N` | How many fields to run. The default is 50, one second. |
 | `--stop` | Stops early when the processor halts, executes outside ROM and RAM, or stays in the same small loop for more than `--loop-frames N` fields (default 100, 0 for never). |
 | `--report` | `--stop` and all the lists below. |
@@ -68,6 +86,8 @@ The comment at the top of `examples/run.rs` describes each option in full.
 ## Reporting a problem
 
 A report must not contain copyrighted material. Do not attach a ROM, a disk image, a dump of memory or a disassembly of either, and do not paste them into an issue.
+
+A state file written with `--save-state` contains the contents of the machine's memory, and the tracks a program wrote to its disk. For a report it is the same as a dump of memory: do not attach it.
 
 What helps:
 

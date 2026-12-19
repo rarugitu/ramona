@@ -26,6 +26,9 @@
 //! dual-playfield mode. Collision detection depends only on the actual bits
 //! present in the odd-numbered or even-numbered bitplanes" (chapter 7).
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer};
+
 /// CLXCON, CLXDAT and what is derived from CLXCON.
 ///
 /// Reset state: both registers zero. With CLXCON zero no plane is enabled,
@@ -144,5 +147,32 @@ impl Collisions {
             self.clxdat |= groups << 5;
         }
         self.clxdat |= SPRITE_TO_SPRITE[groups as usize];
+    }
+}
+
+impl Collisions {
+    /// Writes the collision registers into a saved state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            clxcon,
+            clxdat,
+            // What `write_control` makes of CLXCON.
+            sprite_mask: _,
+        } = self;
+        w.u16(*clxcon);
+        w.u16(*clxdat);
+    }
+
+    /// Reads the collision registers from a saved state.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let clxcon = r.u16()?;
+        self.write_control(clxcon);
+        let Self {
+            clxcon: _,
+            clxdat,
+            sprite_mask: _,
+        } = self;
+        *clxdat = r.u16()?;
+        Ok(())
     }
 }

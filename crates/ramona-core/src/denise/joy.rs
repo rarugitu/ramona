@@ -32,6 +32,9 @@
 //! connector pins are active low, so `true` here means the pin is pulled to
 //! ground.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer};
+
 /// The four direction pins of one controller port, in true logic: `true`
 /// means the joystick switch is closed (the pin is pulled low).
 ///
@@ -157,6 +160,48 @@ impl Counters {
             self.vertical[port] = vertical | (self.vertical[port] & 3);
             self.horizontal[port] = horizontal | (self.horizontal[port] & 3);
         }
+    }
+}
+
+impl Counters {
+    /// Writes the controller pins and the counters into a saved state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            pins,
+            vertical,
+            horizontal,
+        } = self;
+        for port in pins {
+            let ControllerPins {
+                forward,
+                back,
+                left,
+                right,
+            } = port;
+            w.bools(&[*forward, *back, *left, *right]);
+        }
+        w.u8s(vertical);
+        w.u8s(horizontal);
+    }
+
+    /// Reads the controller pins and the counters from a saved state.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            pins,
+            vertical,
+            horizontal,
+        } = self;
+        for port in pins {
+            *port = ControllerPins {
+                forward: r.bool()?,
+                back: r.bool()?,
+                left: r.bool()?,
+                right: r.bool()?,
+            };
+        }
+        r.u8s(vertical)?;
+        r.u8s(horizontal)?;
+        Ok(())
     }
 }
 

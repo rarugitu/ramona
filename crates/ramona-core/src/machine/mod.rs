@@ -153,6 +153,16 @@
 //!   chapter 7). A program that runs in Chip memory below 512 KB therefore
 //!   finds the ROM under its feet, as on the real machine.
 //!
+//! # Saved states
+//!
+//! [`Machine::save_state`] gives the complete state of the machine as
+//! bytes, and [`Machine::from_state`] and [`Machine::load_state`] make a
+//! machine of them again that goes on exactly as the one that was saved.
+//! A state can be taken whenever the host holds the machine, which is
+//! always between two instructions. It names the ROM and the disk images
+//! and does not contain them. The format, its versions and what is checked
+//! when a state is loaded are described in [`crate::state`].
+//!
 //! # What is not there
 //!
 //! The battery-backed clock at `$DC0000`, expansion boards (autoconfig),
@@ -171,6 +181,7 @@ mod board;
 mod config;
 mod cpu_bus;
 pub mod memory;
+mod state;
 pub mod video;
 
 use crate::agnus::Agnus;

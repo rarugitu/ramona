@@ -42,6 +42,9 @@
 
 use super::timing::BITPLANE_OUTPUT_DELAY;
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer};
+
 /// BPLCON0 bit 15: high resolution.
 pub(super) const BPLCON0_HIRES: u16 = 0x8000;
 /// BPLCON0 bit 11: hold-and-modify.
@@ -181,5 +184,42 @@ pub(super) const fn playfield_mode(bplcon0: u16, half_brite: bool) -> PlayfieldM
         PlayfieldMode::ExtraHalfBrite
     } else {
         PlayfieldMode::Single
+    }
+}
+
+impl Bitplanes {
+    /// Writes the shift registers into a saved state.
+    pub(super) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            data,
+            shift,
+            // What `configure` makes of BPLCON0 and BPLCON1.
+            tap_odd: _,
+            tap_even: _,
+            plane_mask: _,
+            hires: _,
+        } = self;
+        w.u16s(data);
+        for register in shift {
+            w.u128(*register);
+        }
+    }
+
+    /// Reads the shift registers from a saved state. The caller calls
+    /// `configure` afterwards.
+    pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            data,
+            shift,
+            tap_odd: _,
+            tap_even: _,
+            plane_mask: _,
+            hires: _,
+        } = self;
+        r.u16s(data)?;
+        for register in shift {
+            *register = r.u128()?;
+        }
+        Ok(())
     }
 }

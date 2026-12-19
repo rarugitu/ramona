@@ -135,6 +135,9 @@ use collision::Collisions;
 use priority::{DualLayer, Priorities, dual_playfield_layer, front_sprite, sprite_in_front_of};
 use sprites::Sprites;
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 pub use joy::ControllerPins;
 pub use registers::owns_register;
 
@@ -773,6 +776,122 @@ fn hold_and_modify(held: u16, planes: u8, colours: &[u16; 32]) -> u16 {
 #[inline]
 const fn half_brite(rgb: u16) -> u16 {
     (rgb >> 1) & 0x0777
+}
+
+// ----- A saved state -----
+
+impl Denise {
+    /// Writes Denise into a saved state.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            // The kind of chip follows from the configuration.
+            config: _,
+            bplcon0,
+            bplcon1,
+            bplcon2,
+            bplcon3,
+            // What `update_mode` makes of BPLCON0 and BPLCON1.
+            mode: _,
+            // What BPLCON2 says.
+            priorities: _,
+            diw_hstart,
+            diw_hstop,
+            colours,
+            ham_hold,
+            bitplanes,
+            sprites,
+            collisions,
+            counters,
+            pending,
+            pending_len,
+        } = self;
+        w.u16s(&[*bplcon0, *bplcon1, *bplcon2, *bplcon3]);
+        w.u16(*diw_hstart);
+        w.u16(*diw_hstop);
+        w.u16s(colours);
+        w.u16(*ham_hold);
+        bitplanes.save_state(w);
+        sprites.save_state(w);
+        collisions.save_state(w);
+        counters.save_state(w);
+        // All places of the queue: the ones behind the waiting writes hold
+        // what was there before, and two chips are only equal with them.
+        for write in pending {
+            let PendingWrite {
+                offset,
+                value,
+                countdown,
+            } = write;
+            w.u16(*offset);
+            w.u16(*value);
+            w.u8(*countdown);
+        }
+        w.u8(*pending_len);
+    }
+
+    /// Reads Denise from a saved state into a chip of the right kind.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            config: _,
+            bplcon0,
+            bplcon1,
+            bplcon2,
+            bplcon3,
+            mode: _,
+            priorities,
+            diw_hstart,
+            diw_hstop,
+            colours,
+            ham_hold,
+            bitplanes,
+            sprites,
+            collisions,
+            counters,
+            pending,
+            pending_len,
+        } = self;
+        *bplcon0 = r.u16()?;
+        *bplcon1 = r.u16()?;
+        *bplcon2 = r.u16()?;
+        *bplcon3 = r.u16()?;
+        *priorities = Priorities::from_bplcon2(*bplcon2);
+        *diw_hstart = r.u16()?;
+        *diw_hstop = r.u16()?;
+        ensure(
+            *diw_hstart <= 0x01FF && *diw_hstop <= 0x01FF,
+            "the display window is outside the positions there are",
+        )?;
+        r.u16s(colours)?;
+        *ham_hold = r.u16()?;
+        ensure(
+            colours.iter().all(|colour| *colour <= 0x0FFF) && *ham_hold <= 0x0FFF,
+            "a colour has more than twelve bits",
+        )?;
+        bitplanes.load_state(r)?;
+        sprites.load_state(r)?;
+        collisions.load_state(r)?;
+        counters.load_state(r)?;
+        for write in pending.iter_mut() {
+            *write = PendingWrite {
+                offset: r.u16()?,
+                value: r.u16()?,
+                countdown: r.u8()?,
+            };
+        }
+        *pending_len = r.u8()?;
+        ensure(
+            usize::from(*pending_len) <= PENDING_WRITES,
+            "more register writes are waiting than can wait",
+        )?;
+        ensure(
+            pending[..usize::from(*pending_len)]
+                .iter()
+                .all(|write| owns_register(write.offset)),
+            "a write waits for a register Denise does not have",
+        )?;
+        self.update_mode();
+        Ok(())
+    }
 }
 
 #[cfg(test)]

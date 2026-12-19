@@ -61,6 +61,8 @@
 
 use crate::agnus::VideoStandard;
 use crate::denise::Pixel;
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
 
 /// Width of the frame buffer in pixels (high-resolution pixels).
 pub const FRAME_WIDTH: usize = 736;
@@ -208,6 +210,147 @@ impl Video {
         self.front_interlace = interlace;
         self.frames += 1;
     }
+}
+
+// ----- A saved state -----
+
+/// The most fields a machine has completed: more than it does in a
+/// hundred million years, and far from the end of the counter.
+const FRAMES_LIMIT: u64 = 1 << 62;
+
+/// In a run of pixels of a saved state: the count field that says that the
+/// length of the run follows.
+const LONG_RUN: u16 = 15;
+
+impl Video {
+    /// Writes the two frame buffers into a saved state, as runs of pixels
+    /// of one colour.
+    ///
+    /// A run is a word: the twelve bits of the colour, and in the top four
+    /// bits the length of the run minus one. If those four bits are all
+    /// set, a number of variable length follows, and the run is that much
+    /// longer than sixteen pixels. The complete field is one sequence of
+    /// runs. The field in progress is written row by row: a byte 0 if the
+    /// row equals the row of the complete field, or a byte 1 and the runs
+    /// of the row.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            front,
+            back,
+            // The first row follows from the television standard.
+            first_line: _,
+            previous_line,
+            previous_line_length,
+            front_long,
+            front_interlace,
+            frames,
+        } = self;
+        w.u16(*previous_line);
+        w.u16(*previous_line_length);
+        w.bool(*front_long);
+        w.bool(*front_interlace);
+        w.u64(*frames);
+        write_runs(w, front);
+        let row = FRAME_WIDTH * BYTES_PER_PIXEL;
+        for (back, front) in back.chunks_exact(row).zip(front.chunks_exact(row)) {
+            if back == front {
+                w.u8(0);
+            } else {
+                w.u8(1);
+                write_runs(w, back);
+            }
+        }
+    }
+
+    /// Reads the two frame buffers from a saved state.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            front,
+            back,
+            first_line: _,
+            previous_line,
+            previous_line_length,
+            front_long,
+            front_interlace,
+            frames,
+        } = self;
+        *previous_line = r.u16()?;
+        *previous_line_length = r.u16()?;
+        // `put` adds it to a horizontal count.
+        ensure(
+            (1..=0x0100).contains(previous_line_length),
+            "a line has an impossible length",
+        )?;
+        *front_long = r.bool()?;
+        *front_interlace = r.bool()?;
+        *frames = r.u64()?;
+        ensure(*frames < FRAMES_LIMIT, "more fields than there is time for")?;
+        read_runs(r, front)?;
+        let row = FRAME_WIDTH * BYTES_PER_PIXEL;
+        for (back, front) in back.chunks_exact_mut(row).zip(front.chunks_exact(row)) {
+            match r.u8()? {
+                0 => back.copy_from_slice(front),
+                1 => read_runs(r, back)?,
+                _ => {
+                    return Err(StateError::Damaged(
+                        "a row of the picture has no known form",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Writes pixels as runs of one colour. See [`Video::save_state`].
+fn write_runs(w: &mut Writer, bytes: &[u8]) {
+    let (mut pixels, _) = bytes.as_chunks::<BYTES_PER_PIXEL>();
+    while let Some(first) = pixels.first() {
+        let run = pixels.iter().take_while(|pixel| *pixel == first).count();
+        // Every pixel in a buffer came from `rgba` or is black: its
+        // components are multiples of 17.
+        let colour = u16::from(first[0] / 17) << 8
+            | u16::from(first[1] / 17) << 4
+            | u16::from(first[2] / 17);
+        match u16::try_from(run - 1) {
+            Ok(count) if count < LONG_RUN => w.u16(colour | count << 12),
+            _ => {
+                w.u16(colour | LONG_RUN << 12);
+                w.variable((run - 1 - usize::from(LONG_RUN)) as u64);
+            }
+        }
+        pixels = &pixels[run..];
+    }
+}
+
+/// Reads runs of pixels until `bytes` is full. See [`Video::save_state`].
+fn read_runs(r: &mut Reader<'_>, bytes: &mut [u8]) -> Result<(), StateError> {
+    let (mut pixels, _) = bytes.as_chunks_mut::<BYTES_PER_PIXEL>();
+    while !pixels.is_empty() {
+        let word = r.u16()?;
+        let mut run = usize::from(word >> 12) + 1;
+        if word >> 12 == LONG_RUN {
+            // Checked against what is left before it is added: no sum
+            // here can overflow.
+            let more = r.variable()?;
+            ensure(
+                more <= pixels.len() as u64,
+                "a run of pixels is longer than the picture",
+            )?;
+            run += more as usize;
+        }
+        let (now, later) = pixels.split_at_mut_checked(run).ok_or(StateError::Damaged(
+            "a run of pixels is longer than the picture",
+        ))?;
+        now.fill([
+            ((word >> 8) & 0xF) as u8 * 17,
+            ((word >> 4) & 0xF) as u8 * 17,
+            (word & 0xF) as u8 * 17,
+            255,
+        ]);
+        pixels = later;
+    }
+    Ok(())
 }
 
 fn fill_black(bytes: &mut [u8]) {

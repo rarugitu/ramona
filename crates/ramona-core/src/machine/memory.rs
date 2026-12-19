@@ -52,6 +52,8 @@
 use std::sync::Arc;
 
 use crate::chip_memory::ChipMemory;
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer};
 
 /// What an address with nothing behind it reads.
 ///
@@ -190,6 +192,30 @@ impl ChipRam {
         self.data.fill(0);
         self.latch = 0;
     }
+
+    /// Writes the memory and the bus latch into a saved state.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            data,
+            // The size follows from the configuration.
+            mask: _,
+            latch,
+        } = self;
+        w.u16(*latch);
+        w.pack(data);
+    }
+
+    /// Reads the memory and the bus latch from a saved state into memory
+    /// of the right size.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            data,
+            mask: _,
+            latch,
+        } = self;
+        *latch = r.u16()?;
+        r.unpack(data)
+    }
 }
 
 impl ChipMemory for ChipRam {
@@ -228,14 +254,49 @@ pub struct Memory {
 impl Memory {
     /// `rom.len()` is 256 KB or 512 KB.
     pub fn new(rom: Vec<u8>, chip_size: usize, slow_size: usize) -> Self {
+        Self::with_shared_rom(rom.into(), chip_size, slow_size)
+    }
+
+    /// [`Memory::new`] with a ROM image that another machine may hold as
+    /// well.
+    pub(crate) fn with_shared_rom(rom: Arc<[u8]>, chip_size: usize, slow_size: usize) -> Self {
         debug_assert!(rom.len().is_power_of_two());
         Self {
             slow: vec![0; slow_size],
             rom_mask: rom.len() - 1,
-            rom: rom.into(),
+            rom,
             chip_size: chip_size as u32,
             overlay: true,
         }
+    }
+
+    /// Writes slow memory and the overlay into a saved state. The ROM is
+    /// not written: the state names it (see [`crate::state`]).
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            slow,
+            rom: _,
+            // The sizes follow from the ROM and the configuration.
+            rom_mask: _,
+            chip_size: _,
+            overlay,
+        } = self;
+        w.bool(*overlay);
+        w.pack(slow);
+    }
+
+    /// Reads slow memory and the overlay from a saved state into memory of
+    /// the right size.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            slow,
+            rom: _,
+            rom_mask: _,
+            chip_size: _,
+            overlay,
+        } = self;
+        *overlay = r.bool()?;
+        r.unpack(slow)
     }
 
     /// What the 24-bit address `address` reaches.

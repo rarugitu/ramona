@@ -108,6 +108,9 @@
 //! text, and each is meant to be settled later by a test program on a real
 //! machine.
 
+use crate::state::StateError;
+use crate::state::codec::{Reader, Writer, ensure};
+
 mod keys;
 
 pub use keys::{KEY_TABLE, KeyInfo, RawKey, raw_key_from_code};
@@ -1114,4 +1117,240 @@ const RESET_KEYS: u128 = mask(RawKey::Control) | mask(RawKey::AmigaLeft) | mask(
 /// The bit of `key` in a set of keys.
 const fn mask(key: RawKey) -> u128 {
     1 << key.code()
+}
+
+// ----- A saved state -----
+
+impl Keyboard {
+    /// Writes the keyboard into a saved state: its lines, the frame it is
+    /// sending, the keys that are down and the codes that wait.
+    pub(crate) fn save_state(&self, w: &mut Writer) {
+        let Self {
+            // The timing and the way of resetting follow from the
+            // configuration.
+            timing: _,
+            reset_style: _,
+            phase,
+            timer,
+            frame,
+            shift,
+            bits_left,
+            kdat_out,
+            kclk_out,
+            kdat_in,
+            handshake,
+            start_up,
+            stream_keys,
+            warning,
+            lost_sync,
+            held,
+            buffer,
+            buffered,
+            overflow_queued,
+            caps_lock_led,
+            reset_asserted,
+        } = self;
+        w.u8(match phase {
+            Phase::SelfTest => 0,
+            Phase::Idle => 1,
+            Phase::DataSetup => 2,
+            Phase::ClockLow => 3,
+            Phase::ClockHigh => 4,
+            Phase::AwaitHandshake => 5,
+            Phase::WarningAwaitLineFree => 6,
+            Phase::WarningAwaitLow => 7,
+            Phase::WarningAwaitHigh => 8,
+            Phase::HardReset => 9,
+            Phase::HardResetHeld => 10,
+        });
+        w.u32(*timer);
+        w.u8(match frame {
+            Frame::None => 0,
+            Frame::SyncBit => 1,
+            Frame::LostSync => 2,
+            Frame::InitiateStream => 3,
+            Frame::StreamKey => 4,
+            Frame::TerminateStream => 5,
+            Frame::Buffered => 6,
+            Frame::FirstWarning => 7,
+            Frame::SecondWarning => 8,
+        });
+        w.u8(*shift);
+        w.u8(*bits_left);
+        w.bools(&[*kdat_out, *kclk_out, *kdat_in, *handshake]);
+        w.u8(match start_up {
+            StartUp::Synchronising => 0,
+            StartUp::Initiate => 1,
+            StartUp::Keys => 2,
+            StartUp::Terminate => 3,
+            StartUp::Done => 4,
+        });
+        w.u128(*stream_keys);
+        w.u8(match warning {
+            Warning::Off => 0,
+            Warning::First => 1,
+            Warning::Second => 2,
+        });
+        w.bool(*lost_sync);
+        w.u128(*held);
+        w.u8s(buffer);
+        w.u8(*buffered);
+        w.bools(&[*overflow_queued, *caps_lock_led, *reset_asserted]);
+    }
+
+    /// Reads the keyboard from a saved state.
+    pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let Self {
+            timing: _,
+            reset_style: _,
+            phase,
+            timer,
+            frame,
+            shift,
+            bits_left,
+            kdat_out,
+            kclk_out,
+            kdat_in,
+            handshake,
+            start_up,
+            stream_keys,
+            warning,
+            lost_sync,
+            held,
+            buffer,
+            buffered,
+            overflow_queued,
+            caps_lock_led,
+            reset_asserted,
+        } = self;
+        *phase = match r.u8()? {
+            0 => Phase::SelfTest,
+            1 => Phase::Idle,
+            2 => Phase::DataSetup,
+            3 => Phase::ClockLow,
+            4 => Phase::ClockHigh,
+            5 => Phase::AwaitHandshake,
+            6 => Phase::WarningAwaitLineFree,
+            7 => Phase::WarningAwaitLow,
+            8 => Phase::WarningAwaitHigh,
+            9 => Phase::HardReset,
+            10 => Phase::HardResetHeld,
+            _ => return Err(StateError::Damaged("the keyboard is in no known phase")),
+        };
+        *timer = r.u32()?;
+        *frame = match r.u8()? {
+            0 => Frame::None,
+            1 => Frame::SyncBit,
+            2 => Frame::LostSync,
+            3 => Frame::InitiateStream,
+            4 => Frame::StreamKey,
+            5 => Frame::TerminateStream,
+            6 => Frame::Buffered,
+            7 => Frame::FirstWarning,
+            8 => Frame::SecondWarning,
+            _ => return Err(StateError::Damaged("the keyboard sends no known frame")),
+        };
+        *shift = r.u8()?;
+        *bits_left = r.u8()?;
+        // A bit that is on the data line, or whose clock pulse is low, is
+        // still to be counted off.
+        let bit_in_progress = matches!(*phase, Phase::DataSetup | Phase::ClockLow);
+        ensure(
+            *bits_left <= 8 && (!bit_in_progress || *bits_left > 0),
+            "the keyboard sends a bit that no frame has",
+        )?;
+        *kdat_out = r.bool()?;
+        *kclk_out = r.bool()?;
+        *kdat_in = r.bool()?;
+        *handshake = r.bool()?;
+        *start_up = match r.u8()? {
+            0 => StartUp::Synchronising,
+            1 => StartUp::Initiate,
+            2 => StartUp::Keys,
+            3 => StartUp::Terminate,
+            4 => StartUp::Done,
+            _ => {
+                return Err(StateError::Damaged(
+                    "the keyboard is at no known point of its start",
+                ));
+            }
+        };
+        *stream_keys = r.u128()?;
+        // While keys of the power-up stream are sent, there is one to send.
+        ensure(
+            *stream_keys != 0 || (*start_up != StartUp::Keys && *frame != Frame::StreamKey),
+            "the keyboard reports keys held at power-up and has none",
+        )?;
+        *warning = match r.u8()? {
+            0 => Warning::Off,
+            1 => Warning::First,
+            2 => Warning::Second,
+            _ => return Err(StateError::Damaged("the keyboard gives no known warning")),
+        };
+        *lost_sync = r.bool()?;
+        *held = r.u128()?;
+        r.u8s(buffer)?;
+        *buffered = r.u8()?;
+        *overflow_queued = r.bool()?;
+        // The buffer holds ten key codes and one overflow code; the
+        // overflow code is in it exactly while it is noted as queued, and
+        // the places behind the codes are empty.
+        let filled = usize::from(*buffered);
+        ensure(
+            filled <= TYPE_AHEAD_CAPACITY + usize::from(*overflow_queued),
+            "the keyboard buffer is over-full",
+        )?;
+        let overflows = buffer[..filled]
+            .iter()
+            .filter(|code| **code == CODE_BUFFER_OVERFLOW)
+            .count();
+        ensure(
+            overflows == usize::from(*overflow_queued),
+            "the keyboard buffer and its overflow note disagree",
+        )?;
+        ensure(
+            buffer[filled..].iter().all(|code| *code == 0),
+            "the keyboard buffer holds codes behind its end",
+        )?;
+        *caps_lock_led = r.bool()?;
+        *reset_asserted = r.bool()?;
+        // No phase lasts longer than the longest time the keyboard knows.
+        let Timing {
+            data_setup,
+            clock_low,
+            clock_high,
+            handshake_timeout,
+            hard_reset,
+            reset_warning_answer,
+            reset_warning_grace,
+            reset_warning_line_free,
+            self_test,
+        } = self.timing;
+        let longest = [
+            data_setup,
+            clock_low,
+            clock_high,
+            handshake_timeout,
+            hard_reset,
+            reset_warning_answer,
+            reset_warning_grace,
+            reset_warning_line_free,
+            self_test,
+        ]
+        .into_iter()
+        .fold(0, u32::max);
+        ensure(
+            self.timer <= longest,
+            "the keyboard waits longer than it ever does",
+        )?;
+        // The keyboard does what is due as soon as it is due: between two
+        // calls nothing is left to do, and a timed phase has time left.
+        // The machine relies on it when it skips the time in which the
+        // keyboard does nothing.
+        ensure(
+            !self.clone().step(),
+            "the keyboard has not done what is due",
+        )?;
+        Ok(())
+    }
 }
