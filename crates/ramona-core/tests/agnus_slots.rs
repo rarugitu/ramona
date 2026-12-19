@@ -512,6 +512,36 @@ fn words_fetched_per_line() {
 }
 
 #[test]
+fn a_stop_inside_a_unit_fetches_the_next_unit_too() {
+    // "Amiga Intern", section 11.7: lines are divided "into sections of
+    // eight bus cycles", and the fetch goes on "for eight bus cycles beyond"
+    // the stop.
+    let words = |resolution, ddfstrt, ddfstop| {
+        let settings = display_line(resolution, 1, ddfstrt, ddfstop);
+        count(&settings, |s| s == Slot::Bitplane(1))
+    };
+    assert_eq!(words(Resolution::Hires, 0x3C, 0xCC), 38);
+    assert_eq!(words(Resolution::Hires, 0x3C, 0xD0), 40);
+    assert_eq!(words(Resolution::Hires, 0x3C, 0xD4), 40);
+    assert_eq!(words(Resolution::Lores, 0x38, 0xCC), 20);
+    assert_eq!(words(Resolution::Lores, 0x38, 0xD4), 21);
+    for start in (0x18..=0xD8u16).step_by(4) {
+        for stop in (start..=0xD8).step_by(4) {
+            let window = FetchWindow::new(start, stop, Resolution::Lores).unwrap();
+            assert_eq!((window.end - start) % 8, 0, "{start:X} {stop:X}");
+            // Never past the end of the last unit the hardware stop allows.
+            assert!(window.end <= 0xE0, "{start:X} {stop:X}");
+            let limit = if (0xD8 - start) % 8 == 0 { 0xE0 } else { 0xDC };
+            let beyond = (stop + 8).min(limit);
+            assert!(
+                (beyond..beyond + 8).contains(&window.end),
+                "{start:X} {stop:X}"
+            );
+        }
+    }
+}
+
+#[test]
 fn fetch_window_limits() {
     // Table 3-14: "DDFSTRT (hw limits) $0018", "DDFSTOP (hw limits) $00D8".
     let window = |ddfstrt, ddfstop, resolution| FetchWindow::new(ddfstrt, ddfstop, resolution);

@@ -13,8 +13,17 @@
 //! high resolution two words. This follows from the two formulas of chapter
 //! 3: `DDFSTRT = DDFSTOP - 8 * (word count - 1)` for low resolution and
 //! `DDFSTRT = DDFSTOP - 4 * (word count - 2)` for high resolution. Both say
-//! that the unit in which the horizontal position reaches DDFSTOP is the last
-//! one, and that it is fetched completely.
+//! that the unit that begins at DDFSTOP is the last one, and that it is
+//! fetched completely.
+//!
+//! The formulas do not say what happens when DDFSTOP lies inside a unit.
+//! "Amiga Intern" (Abacus, 1992), section 11.7, "Programming the Hardware",
+//! does in its description of the two registers: "the hardware always divides
+//! the lines into sections of eight bus cycles. Even in hi-res mode the
+//! bit-plane DMA is performed for eight bus cycles beyond" the stop, "so that
+//! 32 points are always read". (It prints DIWSTOP there and means DDFSTOP.)
+//! Eight more cycles and only whole units: the last unit is then the first
+//! one that begins after DDFSTOP.
 //!
 //! Which bitplane is read in which of the eight slots of a unit is given by
 //! the tables below. They are read from page scans of Figure 6-9 (book page
@@ -144,8 +153,9 @@ impl FetchWindow {
     /// registers. Returns `None` if nothing can be fetched.
     ///
     /// - Fetch starts at DDFSTRT, but not before `$18`.
-    /// - Fetch runs in units of eight colour clocks. The unit in which the
-    ///   position DDFSTOP lies is the last one (see the module text).
+    /// - Fetch runs in units of eight colour clocks. The first unit that
+    ///   begins at DDFSTOP or after it is the last one (see the module
+    ///   text).
     /// - The hardware stop at `$D8` acts like a DDFSTOP of `$D8` when
     ///   DDFSTOP itself is not reached first.
     /// - In the unit that begins at the hardware stop, high resolution
@@ -169,7 +179,8 @@ impl FetchWindow {
     /// reading: the positions are compared for equality as the beam passes,
     /// so a DDFSTOP that lies before the start, or beyond `$D8`, is never
     /// seen and the hardware stop ends the fetch; a DDFSTRT beyond the
-    /// hardware stop fetches nothing. For SuperHires the cut at the hardware
+    /// hardware stop fetches nothing. No unit begins after the hardware stop,
+    /// which is there to keep the fetch out of the refresh slots. For SuperHires the cut at the hardware
     /// stop is taken to be the same four colour clocks as for high
     /// resolution.
     pub fn new(ddfstrt: u16, ddfstop: u16, resolution: Resolution) -> Option<Self> {
@@ -188,7 +199,10 @@ impl FetchWindow {
         } else {
             DDF_HARD_STOP
         };
-        let last_unit = start + (stop - start) / FETCH_UNIT * FETCH_UNIT;
+        let mut last_unit = start + (stop - start).div_ceil(FETCH_UNIT) * FETCH_UNIT;
+        if last_unit > DDF_HARD_STOP {
+            last_unit -= FETCH_UNIT;
+        }
         let cut = last_unit == DDF_HARD_STOP && !matches!(resolution, Resolution::Lores);
         let end = last_unit + if cut { FETCH_UNIT / 2 } else { FETCH_UNIT };
         Some(Self { start, end })
