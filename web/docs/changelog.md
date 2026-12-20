@@ -19,6 +19,7 @@ The first preview. It is still being put together.
 - Keyboard, mouse, a joystick from the keyboard in several layouts, and gamepads. Each game remembers what is in the two ports, and "up" can be on a key or a button of its own. Games that use a second fire button have one, on the End key and on the shoulder buttons of a gamepad. "Controls" in the overlay shows how the game is controlled. Amiga keys below the picture for what a browser keeps for itself.
 - The lights of the disk drives are visible in full screen too, below the picture.
 - A picture can be saved to a file with "Save a screenshot".
+- ROM files can be dropped on any view. If a game lacks its Kickstart, "Play" shows which file is missing.
 - A ROM that Ramona does not know can be kept and chosen by hand.
 - Ramona can be installed as an app. Help says how, and what is different in Safari.
 - If stored games, ROMs or saves have gone from the browser, Ramona says which.

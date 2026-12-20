@@ -6,7 +6,8 @@ import { startDataWatch } from './data-watch.ts';
 import { append, h } from './dom.ts';
 import { startEmulatorWatch } from './emulator.ts';
 import { collectDroppedFiles } from './file-drop.ts';
-import { importGames, startLibrary } from './library.ts';
+import { importFromLibrary, importRomsFromMachine } from './intake.ts';
+import { startLibrary } from './library.ts';
 import { log } from './log.ts';
 import { offlineState, startOffline, watchForUpdates } from './offline.ts';
 import { parseRoute, routeHash, VIEWS, type Route, type ViewName } from './router.ts';
@@ -94,7 +95,8 @@ function startRouter(views: Map<ViewName, View>, links: Map<ViewName, HTMLAnchor
     view.onShow?.();
 
     // A place inside the view, such as a section of the ROM guide.
-    const target = route.anchor === null ? null : document.getElementById(`guide-${route.anchor}`);
+    const target =
+      route.anchor === null ? null : document.getElementById(route.view === 'roms' ? `needs-rom-${route.anchor}` : `guide-${route.anchor}`);
     if (target !== null) {
       target.scrollIntoView();
       target.focus({ preventScroll: true });
@@ -115,7 +117,7 @@ function startRouter(views: Map<ViewName, View>, links: Map<ViewName, HTMLAnchor
  * Dropping files anywhere on the page takes them in. What they are taken
  * for depends on the view: on the Library view they are games, on the
  * Machine view a dropped file is a disk for the first drive, and everywhere
- * else they are ROMs.
+ * else they are ROMs. Files that look like ROMs are ROMs everywhere.
  */
 function startDropTarget(): void {
   const overlay = h('div', { class: 'drop-overlay', hidden: true, 'aria-hidden': 'true' }, texts.roms.dropHere);
@@ -150,15 +152,17 @@ function startDropTarget(): void {
     depth = 0;
     overlay.hidden = true;
     const view = currentView();
+    // The files are taken from the event now; reading them goes on afterwards.
+    const disk = event.dataTransfer.files[0];
+    const collected = collectDroppedFiles(event.dataTransfer);
     if (view === 'machine') {
-      const disk = event.dataTransfer.files[0];
-      if (disk !== undefined) offerDroppedDisk(disk);
+      void importRomsFromMachine(collected).then((roms) => {
+        if (!roms && disk !== undefined) offerDroppedDisk(disk);
+      });
       return;
     }
-    // The files are taken from the event now; reading them goes on afterwards.
-    const collected = collectDroppedFiles(event.dataTransfer);
     if (view === 'library') {
-      void importGames(collected);
+      void importFromLibrary(collected);
       return;
     }
     if (view !== 'roms') window.location.hash = routeHash('roms');

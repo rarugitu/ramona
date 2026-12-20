@@ -154,6 +154,28 @@ export function collectDroppedFiles(transfer: DataTransfer): Promise<CollectedFi
   return Promise.resolve(collectPickedFiles(files));
 }
 
+const ROM_SIZES: readonly number[] = [262_144, 524_288];
+
+/** Whether a file is named or sized like a Kickstart. What it is in truth is found out by its content. */
+export function looksLikeRom(file: { readonly name: string; readonly size: number }): boolean {
+  if (/\.rom$/i.test(file.name)) return true;
+  return ROM_SIZES.includes(file.size) && !/\.(adf|adz|gz|zip|dms|ipf|rp9)$/i.test(file.name);
+}
+
+/**
+ * Sorts files that were added where games are expected (requirement ROM-2:
+ * ROMs can be dropped anywhere). With ROMs and no disk among them, as in a
+ * folder of ROMs, everything goes to the ROM import, which reports the other
+ * files too.
+ */
+export function sortFiles({ files, truncated }: CollectedFiles): { roms: CollectedFiles; games: CollectedFiles } {
+  const roms = files.filter(looksLikeRom);
+  const rest = files.filter((file) => !looksLikeRom(file));
+  const disks = rest.some((file) => /\.(adf|adz|gz|zip|dms|ipf|rp9)$/i.test(file.name) || file.size === 901_120);
+  if (roms.length > 0 && !disks) return { roms: { files, truncated }, games: { files: [], truncated: false } };
+  return { roms: { files: roms, truncated: false }, games: { files: rest, truncated } };
+}
+
 /** A dropped file in the shape of an entry, so that it takes its place in the walk. */
 function droppedFile(file: File): FileEntryLike {
   return { isFile: true, isDirectory: false, name: file.name, file: (success) => success(file) };

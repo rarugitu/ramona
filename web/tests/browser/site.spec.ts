@@ -12,7 +12,7 @@ test('the project page says what Ramona is and where it stands', async ({ page, 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ramona');
   await expect(page.locator('.lead')).toContainText('An Amiga emulator for your web browser.');
   await expect(page.getByRole('heading', { name: 'Status' })).toBeVisible();
-  await expect(page.locator('main')).toContainText('There is no emulator yet.');
+  await expect(page.locator('main')).toContainText('The emulator runs, and only a few games have been tried on it.');
 
   await expect(page.getByRole('link', { name: 'The repository on GitHub' })).toHaveAttribute(
     'href',
@@ -47,7 +47,7 @@ test('the project page leads to the ROM guide, the app and the storage test', as
   await page.getByRole('link', { name: 'Ramona', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ramona');
 
-  await page.getByRole('link', { name: 'The skeleton of the app' }).click();
+  await page.getByRole('link', { name: 'The app as it is now' }).click();
   await expect(page).toHaveURL(/\/app\/$/);
   await expect(page.locator('html[data-app="started"]')).toBeAttached();
   await page.goBack();

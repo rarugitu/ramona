@@ -428,6 +428,45 @@ fn random_data_of_rom_size_is_unrecognised() {
     }
 }
 
+/// Files of any size and with changed beginnings: nothing panics, the facts
+/// about the file are right, and made-up bytes are never taken for a known
+/// ROM.
+#[test]
+fn made_up_files_of_every_kind_are_examined_without_a_panic() {
+    let mut random = Random::new(0x51AB);
+    let beginnings: [&[u8]; 5] = [
+        b"",
+        ENCODED_ROM_SIGNATURE,
+        &[0x11, 0x11, 0x4E, 0xF9],
+        &[0x11, 0x14, 0x4E, 0xF9],
+        &[0x11, 0x11, 0xF9, 0x4E],
+    ];
+    for round in 0..400usize {
+        let len = match round % 4 {
+            0 => (random.next() % 64) as usize,
+            1 => (random.next() % 70_000) as usize,
+            2 => ROM_SIZE_256K,
+            _ => ROM_SIZE_256K - 2 + (random.next() % 5) as usize,
+        };
+        let mut data = random.bytes(len);
+        let beginning = beginnings[(random.next() % 5) as usize];
+        let kept = beginning.len().min(len);
+        data[..kept].copy_from_slice(&beginning[..kept]);
+        if random.next().is_multiple_of(3) && len > 0 {
+            let at = (random.next() % len as u64) as usize;
+            data[at..].fill(random.next() as u8);
+        }
+        let info = identify(&data);
+        assert_eq!((info.size, info.known()), (len, None), "round {round}");
+        assert_eq!(info.crc32, crc32(&data));
+        if len != ROM_SIZE_256K {
+            assert!(!info.is_usable(), "round {round}");
+        }
+        let encoded = data.starts_with(ENCODED_ROM_SIGNATURE);
+        assert_eq!(info.kind == RomKind::Encoded, encoded, "round {round}");
+    }
+}
+
 #[test]
 fn other_sizes_are_not_roms() {
     let sizes = [

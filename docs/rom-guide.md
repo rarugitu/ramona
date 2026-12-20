@@ -2,7 +2,7 @@
 
 Which Kickstart ROM Ramona needs for which machine, where those files are in Amiga Forever, what the AROS ROM is, and what to do when a file is not recognised.
 
-> **Ramona is not built yet.** This guide describes ROM setup as specified in the [product requirements](PRD.md), so that the files can be prepared and the app built to match. Points that are not confirmed are listed under [Verification status](#verification-status).
+> **Ramona is an early preview.** This guide describes how ROMs are set up in it. Points that are not confirmed are listed under [Verification status](#verification-status).
 
 Ramona ships no ROM. Kickstart ROMs are copyrighted, so you supply your own: from [Amiga Forever](https://www.amigaforever.com/), or read out of an Amiga you own. The free [AROS ROM](#aros-rom) is meant to stand in for a Kickstart later; this version of Ramona does not recognise it yet. Ramona never sends your files anywhere; they stay in your browser's storage on your device.
 
@@ -102,7 +102,7 @@ Things to know:
 
 ## Which Kickstart a game wants
 
-Ramona chooses the machine, and with it the Kickstart, for each game. If you ever need to choose by hand, this is the rule of thumb:
+Games start on the Amiga 500, and those whose file names say AGA on the Amiga 1200. Each game remembers its machine, and with it the Kickstart. If a game needs another machine, choose it in the details of the game. This is the rule of thumb:
 
 | Game | Machine | Kickstart |
 |---|---|---|
@@ -185,7 +185,7 @@ Ramona does not link to ROM downloads and cannot help with files from unlicensed
 
 ## Verification status
 
-This guide was written before the app exists and without access to an Amiga Forever installation.
+This guide was written without access to an Amiga Forever installation.
 
 Confirmed from the published documentation listed under [Sources](#sources):
 

@@ -14,6 +14,7 @@ import { testRomColour, testTrackData } from '../test-rom.ts';
 import { storedZip } from '../zip.ts';
 import { expect, test } from './fixtures.ts';
 import { downloadName, expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors, watchRequests } from './helpers.ts';
+import { screenshots } from './library-helpers.ts';
 import { expectPicture, openMachineWithTestRom } from './machine-helpers.ts';
 
 interface TestFile {
@@ -502,17 +503,40 @@ test('a game set up for two drives starts with its second disk in DF1, and remem
   expect(errors).toEqual([]);
 });
 
-test('without a Kickstart, "Play" leads to the explanation of what is missing', async ({ page }) => {
+test('without a Kickstart, "Play" leads to the ROMs view with the missing one marked (requirement ROM-7)', async ({ page, installHooks, coreFacts }) => {
   const errors = watchErrors(page);
   await openApp(page, '#/library');
   await addGames(page, [LONE]);
   await game(page, 'Lone Star').getByRole('button', { name: 'Play Lone Star' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Machine');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kickstart ROMs');
+  const a500 = coreFacts.machines.machines.find((machine) => machine.id === 'a500');
+  const row = page.locator('tr[data-machine="a500"]');
+  await expect(row).toHaveAttribute('data-wanted', 'true');
+  await expect(row).toContainText(a500?.amigaForeverFile ?? 'no file');
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  await expect(page.locator('tr[data-wanted="true"]')).toHaveCount(1);
+  await expect(page.locator('#view-roms')).toContainText('The game cannot start yet: the Amiga 500 needs Kickstart');
+  await screenshots(page, 'roms-wanted', row);
+  await expectBasicAccessibility(page);
+
+  // The Machine view says it too, and has the disk.
+  await page.goto('app/#/machine');
   await expect(page.locator('#machine-needs-rom')).toContainText('cannot start: it needs');
   await expect(page.locator('#machine-needs-rom')).toContainText('Ramona ships no Kickstart; add your own file on the ROMs view.');
   await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'off');
   // The disk is in the drive all the same, ready for the start.
   await expect(page.locator('.drive[data-drive="0"] .drive-disk')).toHaveText('Disk: Lone Star (1990)(Made Up)[a].adf');
+
+  // With its Kickstart there, nothing is marked and "Play" starts the game.
+  await openMachineWithTestRom(page, installHooks, coreFacts);
+  await page.goto('app/#/roms/a500');
+  await expect(row).toHaveAttribute('data-wanted', 'false');
+  await expect(page.locator('#view-roms')).toContainText('The Amiga 500 has its Kickstart now.');
+  await page.goto('app/#/library');
+  await game(page, 'Lone Star').getByRole('button', { name: 'Play Lone Star' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Machine');
+  await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
   expect(errors).toEqual([]);
 });
 

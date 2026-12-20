@@ -16,6 +16,7 @@ import { noteExport } from '../data-watch.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { driveSlots } from '../emulator.ts';
 import { collectPickedFiles } from '../file-drop.ts';
+import { importFromLibrary } from '../intake.ts';
 import { isChosenState, useAutomaticPicture, useCover, useStatePicture } from '../game-picture.ts';
 import {
   addBlankDisk,
@@ -24,7 +25,6 @@ import {
   chosenPicture,
   diskAsFile,
   games,
-  importGames,
   libraryImport,
   libraryProblem,
   libraryReady,
@@ -89,7 +89,7 @@ function picker(label: string, folder: boolean): { control: HTMLButtonElement; i
     const picked = collectPickedFiles(input.files ?? []);
     // Emptied so that picking the same files again is noticed as a change.
     input.value = '';
-    if (picked.files.length > 0) void importGames(picked);
+    if (picked.files.length > 0) void importFromLibrary(picked);
   });
   return { control: button(label, () => input.click()), input };
 }

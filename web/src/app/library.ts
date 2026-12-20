@@ -356,7 +356,7 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
       for (const item of inspection.skipped) {
         // Something inside an archive is named with the archive.
         const name = item.name === file.name ? file.name : `${file.name}: ${item.name}`;
-        const later = item.format === 'dms' || item.format === 'rp9';
+        const later = item.format === 'dms' || item.format === 'rp9' || item.format === 'ipf';
         skip(name, item.kind, later ? `${item.reason} ${texts.library.reason.plannedLater}` : item.reason, item.format);
       }
       for (const [at, image] of inspection.images.entries()) {
@@ -928,7 +928,7 @@ export async function deleteAllChanges(): Promise<void> {
 export type PlayOutcome =
   /** The machine was started. */
   | 'started'
-  /** The disks are in the drives, and the machine cannot start: the Machine view says what is missing. */
+  /** The disks are in the drives, and the machine cannot start: the ROMs view or the Machine view says what is missing. */
   | 'not-ready'
   /** The game or its disk could not be used. */
   | 'failed';
@@ -950,16 +950,21 @@ export async function playGame(id: string): Promise<PlayOutcome> {
     if (slot.name !== null) ejectDisk(drive);
   });
   playingGame.set(id);
-  giveKeyboardToMachine();
   changePlaySettings({ ...sessionPart(game.settings), preset: game.machine });
-  if (parseRoute(window.location.hash).view !== 'machine') window.location.hash = routeHash('machine');
+  const status = machineStatuses().find((candidate) => candidate.machine.id === game.machine);
+  const rom = status === undefined || !status.machine.available ? null : kickstartFor(status, game.settings.kickstart);
+  if (status?.machine.available === true && rom === null) {
+    // Requirement ROM-7: the ROMs view, with the machine that lacks its Kickstart marked.
+    window.location.hash = routeHash('roms', game.machine);
+  } else {
+    giveKeyboardToMachine();
+    if (parseRoute(window.location.hash).view !== 'machine') window.location.hash = routeHash('machine');
+  }
 
   const [first, second] = game.disks;
   if (first === undefined || !(await insertGameDisk(0, first.id))) return 'failed';
   if (second !== undefined && game.settings.secondDrive && game.settings.spreadDisks) await insertGameDisk(1, second.id);
 
-  const status = machineStatuses().find((candidate) => candidate.machine.id === game.machine);
-  const rom = status === undefined || !status.machine.available ? null : kickstartFor(status, game.settings.kickstart);
   const sha1 = rom === null ? null : storedRomSha1(rom.id);
   if (status === undefined || sha1 === null) return 'not-ready';
   await startMachine(game.machine, sha1, driveCount(game.settings), machineChoice(game.settings, status.machine.options));

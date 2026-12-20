@@ -994,6 +994,11 @@ button.picture-choice canvas {
   margin-bottom: 0.75rem;
 }
 
+.machines tr[data-wanted="true"] {
+  outline: 3px solid var(--missing);
+  outline-offset: 4px;
+}
+
 .saves-owner {
   font-weight: 600;
   overflow-wrap: anywhere;

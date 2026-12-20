@@ -77,7 +77,7 @@ test('the ROM screen explains what is needed, and links to no download', async (
   for (const text of [
     'A Kickstart ROM is the system software built into every Amiga.',
     'Ramona ships none',
-    'Kickstart ROMs are copyrighted, so the file has to be your own.',
+    'Kickstart ROMs are copyrighted, so the file has to be your own. Use only files that you have the right to use.',
     'Amiga Forever, a commercial package from Cloanto.',
     'the ROM can be read out of the real machine',
     'The free AROS ROM',
@@ -174,6 +174,49 @@ test('files dropped on the page are examined, from the views that have no drop o
   // The drop leads to the ROM screen and its report.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kickstart ROMs');
   await expectReport(page);
+  expect(errors).toEqual([]);
+});
+
+test('ROM files are taken for ROMs on the Library view and the Machine view too (requirement ROM-2)', async ({ page }) => {
+  const errors = watchErrors(page);
+  const drop = async (files: { name: string; size: number }[]): Promise<void> => {
+    const transfer = await page.evaluateHandle((list) => {
+      const data = new DataTransfer();
+      for (const { name, size } of list) {
+        // Made-up bytes: no ROM and no disk.
+        const bytes = new Uint8Array(size);
+        for (let index = 0; index < size; index += 1) bytes[index] = (index * 13 + (index >> 8)) & 0xff;
+        data.items.add(new File([bytes], name));
+      }
+      return data;
+    }, files);
+    await page.dispatchEvent('body', 'dragenter', { dataTransfer: transfer });
+    await page.dispatchEvent('body', 'drop', { dataTransfer: transfer });
+  };
+  const summary = page.locator('#import-report .report-summary');
+  for (const view of ['library', 'machine']) {
+    await openApp(page, `#/${view}`);
+    await drop([
+      { name: 'made-up.rom', size: 262_144 },
+      { name: 'rom.key', size: 100 },
+    ]);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kickstart ROMs');
+    await expect(summary).toHaveText('2 files examined: 0 kept, 2 left out.');
+  }
+
+  // Together with a game each goes to its own place, and the library stays in sight.
+  await openApp(page, '#/library');
+  await drop([
+    { name: 'made-up.rom', size: 524_288 },
+    { name: 'Both.adf', size: 901_120 },
+    { name: 'Protected.ipf', size: 5_000 },
+  ]);
+  const report = page.locator('#library-report');
+  await expect(report.locator('.report-summary')).toHaveText('2 files examined: 1 disk added (1 new game), 1 left out.');
+  await expect(report).toContainText('Unsupported format: IPF files are not supported yet. Support for this format is planned for after version 1.0.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
+  await page.goto('app/#/roms');
+  await expect(summary).toHaveText('1 file examined: 0 kept, 1 left out.');
   expect(errors).toEqual([]);
 });
 

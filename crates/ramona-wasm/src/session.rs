@@ -1479,6 +1479,7 @@ pub fn inspect_json(report: &ramona_disk::ImportReport) -> String {
                 Some(match format {
                     UnsupportedFormat::Dms => "dms",
                     UnsupportedFormat::Rp9 => "rp9",
+                    UnsupportedFormat::Ipf => "ipf",
                     UnsupportedFormat::HighDensity => "high-density",
                     UnsupportedFormat::Zip64 => "zip64",
                     UnsupportedFormat::SplitZip => "split-zip",

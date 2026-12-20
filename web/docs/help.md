@@ -36,6 +36,8 @@ Ramona has an Amiga 500, an Amiga 500 Plus and an Amiga 1200.
 
 Ramona reads ADF files, which are images of Amiga disks, ADZ files, which are compressed ADF files, and ZIP archives that contain ADF files. Other formats are left out, and the report after an import says which files and why.
 
+An ADF file holds the ordinary data of a disk and nothing else. Many original games came on disks with a copy protection that an ADF cannot hold, so an image made from such a disk may not start, or may stop later. IPF files do hold it, and Ramona does not read them yet. If a game fails, try another image of it before you blame the machine.
+
 - The disks of one game are put together by their file names, such as "Game (Disk 1 of 2).adf". If that goes wrong, open the details of a game: disks can be moved, split off, and games merged.
 - Ramona keeps copies in this browser. Your own files are not changed and are not needed again.
 - What a game writes to a disk is stored beside the image, and the image stays as it was. "Restore original disk" deletes what was written.
@@ -57,6 +59,10 @@ Ramona loads as slowly as a real machine. "Fast loading from disks" makes the wa
 - While the machine loads, everything in it runs fast. Music sounds hurried and broken, and animation and clocks in the game run ahead.
 - The speed below the picture shows how fast it is, and goes back to about 100 % when loading is over.
 - Switch it off for a game that loads while you play, because the game then speeds up under your hands, and for one that stops or goes wrong while loading.
+
+## Smooth movement
+
+The picture of a European Amiga changes 50 times a second, and most screens show 60 pictures a second. So every few pictures one is shown for longer, and smooth scrolling can look slightly uneven. Nothing is wrong with the game or with your computer: Ramona keeps the speed and the sound right and accepts this. On a screen that can be set to 50 or 100 Hz the movement is even.
 
 ## Your library
 
@@ -114,5 +120,5 @@ The [keyboard map and the shortcuts](#keyboard) have a section of their own.
 
 - Ramona contains no Kickstart, no Workbench and no game, and links to none.
 - The Kickstart ROMs are copyrighted software. The [ROM guide](#rom-guide) says which file is which. Whether you may use a file here depends on the agreement it came with: please check it. Ramona cannot judge that for you.
-- The same holds for games and other disks: what you import is your own decision.
+- The same holds for games and other disks: import only files that you have the right to use. What you import is your own decision.
 - Ramona is not affiliated with, or endorsed by, the owners of the Amiga trademarks, Cloanto or Hyperion Entertainment.

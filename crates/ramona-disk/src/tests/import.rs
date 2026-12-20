@@ -197,6 +197,22 @@ fn dms_files_are_named_as_unsupported() {
 }
 
 #[test]
+fn ipf_files_are_named_as_what_they_are() {
+    for name in ["Game.ipf", "Games/Game (Disk 1).IPF"] {
+        only_skip(
+            &inspect(name, b"made-up bytes, not those of an IPF file"),
+            name,
+            SkipReason::Unsupported(UnsupportedFormat::Ipf),
+        );
+    }
+    only_skip(&inspect("x.ipf", b""), "x.ipf", SkipReason::Empty);
+    assert_eq!(
+        SkipReason::Unsupported(UnsupportedFormat::Ipf).to_string(),
+        "Unsupported format: IPF files are not supported yet."
+    );
+}
+
+#[test]
 fn rp9_packages_are_not_opened() {
     // An RP9 package is a ZIP archive. Even with a disk image inside, it is
     // left alone.

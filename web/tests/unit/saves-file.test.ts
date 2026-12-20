@@ -521,6 +521,38 @@ test('a cut, padded or changed file of saves is refused as a whole', () => {
   refused(writeStoredZip([{ name: MANIFEST_NAME, data: new TextEncoder().encode('[1, 2') }], WHEN), 'damaged');
 });
 
+test('a file of saves with random damage is read right or refused, and nothing else happens', () => {
+  const file = writeSavesFile(example(), WHEN);
+  const whole = readSavesFile(file);
+  let state = 0x2f6e;
+  const random = (below: number): number => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+  let refusals = 0;
+  for (let round = 0; round < 300; round += 1) {
+    let damaged = file.slice();
+    // Most of the damage where the structure is: at the beginning and at the end.
+    const place = (): number => [random(400), damaged.length - 1 - random(1200), random(damaged.length)][random(3)] ?? 0;
+    for (let change = 0; change <= random(4); change += 1) {
+      const at = Math.max(0, Math.min(damaged.length - 1, place()));
+      const what = random(4);
+      if (what === 0) damaged[at] = random(256);
+      else if (what === 1) damaged.fill([0, 0xff][random(2)] ?? 0, at, at + 1 + random(8));
+      else if (what === 2) damaged = damaged.slice(0, Math.max(1, at));
+      else damaged = new Uint8Array([...damaged.subarray(0, at), ...damaged.subarray(Math.min(damaged.length, at + 1 + random(16)))]);
+      if (damaged.length === 0) damaged = new Uint8Array(1);
+    }
+    try {
+      assert.deepEqual(readSavesFile(damaged), whole, `round ${round}`);
+    } catch (error) {
+      if (!(error instanceof SavesFormatError)) throw error;
+      refusals += 1;
+    }
+  }
+  assert.ok(refusals > 250, String(refusals));
+});
+
 test('a file of saves of another version is refused before anything else is looked at', () => {
   const file = writeSavesFile(example(), WHEN);
   // A later version, with a layout that this version would call damaged.

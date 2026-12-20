@@ -119,6 +119,7 @@ export const texts = {
     empty: [
       'Your games will be listed here. Ramona ships no games: add disk images of your own, with "Choose files…" above or by dropping files or a folder on this page.',
       'A game needs a Kickstart ROM to start. If you have not added one, the ROMs view tells you how.',
+      'Games are copyrighted too. Add only files that you have the right to use: Ramona cannot judge that for you.',
     ],
     emptyGone: 'If you had games here before, the browser may have cleared its storage.',
     emptyGoneLink: 'What to do when games are gone',
@@ -458,7 +459,7 @@ export const texts = {
     aboutHeading: 'What Ramona needs from you',
     about: [
       'A Kickstart ROM is the system software built into every Amiga. An emulated machine cannot start without one, and Ramona ships none.',
-      'Kickstart ROMs are copyrighted, so the file has to be your own. It can come from:',
+      'Kickstart ROMs are copyrighted, so the file has to be your own. Use only files that you have the right to use. A Kickstart can come from:',
     ],
     sources: [
       'Amiga Forever, a commercial package from Cloanto. Its ROM files are in the folder Amiga Files/Shared/rom.',
@@ -548,6 +549,10 @@ export const texts = {
 
     statusHeading: 'Machines',
     statusIntro: 'Each machine needs its own Kickstart.',
+    wanted: (machine: string, kickstart: string): string =>
+      `The game cannot start yet: the ${machine} needs ${kickstart}, and none is stored in this browser. Add your own file above; the marked line says which one.`,
+    wantedReady: (machine: string): string => `The ${machine} has its Kickstart now. The disk of the game is in the drive:`,
+    wantedGo: 'start it on the Machine view.',
     statusColumnMachine: 'Machine',
     statusColumnNeeds: 'Kickstart it needs',
     statusColumnStatus: 'Status',

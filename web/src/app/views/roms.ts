@@ -21,6 +21,7 @@ import {
   storeProblem,
   type ShownRom,
 } from '../state.ts';
+import { parseRoute } from '../router.ts';
 import { texts } from '../texts.ts';
 import {
   currentStatuses,
@@ -265,6 +266,8 @@ function reportPanel(): HTMLElement {
 
 function statusPanel(): HTMLElement {
   const body = h('tbody', {});
+  // Requirement ROM-7: what a game that was to start is waiting for.
+  const waiting = h('p', { class: 'problem', role: 'status' });
   const unavailable = h('p', { class: 'hint' });
   const table = h(
     'table',
@@ -283,11 +286,17 @@ function statusPanel(): HTMLElement {
     body,
   );
 
-  watchMachines(() => {
+  const refresh = (): void => {
     const reason = machinesUnavailable();
     unavailable.textContent = reason ?? '';
     unavailable.hidden = reason === null;
     table.hidden = reason !== null;
+    const route = parseRoute(window.location.hash);
+    const wanted = route.view === 'roms' ? currentStatuses().find((status) => status.machine.id === route.anchor) : undefined;
+    if (wanted === undefined) setChildren(waiting);
+    else if (wanted.ready) setChildren(waiting, t.wantedReady(wanted.machine.name), ' ', viewLink('machine', t.wantedGo, undefined, 'plain'));
+    else setChildren(waiting, t.wanted(wanted.machine.name, texts.machines.kickstart(wanted.machine.kickstart)));
+    waiting.hidden = wanted === undefined;
     setChildren(
       body,
       ...currentStatuses().map((status) => {
@@ -304,12 +313,18 @@ function statusPanel(): HTMLElement {
         const row = h('tr', {}, h('th', { scope: 'row' }, machine.name), needs, state);
         row.dataset['machine'] = machine.id;
         row.dataset['ready'] = String(status.ready);
+        row.dataset['wanted'] = String(machine.id === wanted?.machine.id && !status.ready);
+        row.id = `needs-rom-${machine.id}`;
+        row.tabIndex = -1;
         return row;
       }),
     );
-  });
+  };
+  watchMachines(refresh);
+  // Before the router looks for the row: its own listener comes later.
+  window.addEventListener('hashchange', refresh);
 
-  return section(t.statusHeading, h('p', {}, t.statusIntro), unavailable, table);
+  return section(t.statusHeading, h('p', {}, t.statusIntro), waiting, unavailable, table);
 }
 
 function storedPanel(): HTMLElement {

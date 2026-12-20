@@ -104,6 +104,9 @@ pub enum UnsupportedFormat {
     /// such a file is not opened, not even as the archive it is (decision
     /// D31).
     Rp9,
+    /// An IPF file, an image of an original disk with its copy protection,
+    /// told by its name. Support is an optional milestone after version 1.0.
+    Ipf,
     /// A high-density disk image (1,802,240 bytes).
     HighDensity,
     /// A ZIP archive in the ZIP64 format.
@@ -190,6 +193,7 @@ impl fmt::Display for SkipReason {
             SkipReason::Unsupported(format) => f.write_str(match format {
                 UnsupportedFormat::Dms => "Unsupported format: DMS files are not supported yet.",
                 UnsupportedFormat::Rp9 => "Unsupported format: RP9 packages are not supported yet.",
+                UnsupportedFormat::Ipf => "Unsupported format: IPF files are not supported yet.",
                 UnsupportedFormat::HighDensity => {
                     "Unsupported format: high-density disk images are not supported."
                 }
@@ -505,6 +509,7 @@ fn reason_for_other_file(name: &str, signature: &[u8], size: usize) -> SkipReaso
     }
     match SizeClass::of(size) {
         SizeClass::Empty => SkipReason::Empty,
+        _ if has_extension(name, ".ipf") => SkipReason::Unsupported(UnsupportedFormat::Ipf),
         SizeClass::HighDensity => SkipReason::Unsupported(UnsupportedFormat::HighDensity),
         class if is_named_like_an_image(name) => SkipReason::WrongSize(class),
         _ => SkipReason::NotADiskImage,
