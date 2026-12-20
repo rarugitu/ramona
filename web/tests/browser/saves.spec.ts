@@ -564,6 +564,8 @@ test('a state brings back the tracks its disk had, the library follows, the user
   // By shortcut the question is shown in the picture's frame, and the same shortcut once more is the yes.
   await page.locator('.screen').focus();
   await page.keyboard.press('Control+Alt+KeyR');
+  // Hidden, it still has the words of the question before.
+  await expect(page.locator('.screen-toast')).toBeVisible();
   await expect(page.locator('.screen-toast')).toContainText('Loading Quick save rewinds the disk Saver.adf');
   await expect(page.locator('.screen-toast')).toContainText(`${MOD}+R once more loads it.`);
   await expect(page.locator('.screen')).toBeFocused();

@@ -63,6 +63,8 @@ test('a game can be tried on the other machine, which the library remembers, and
   await screenshots(page, 'machine-try-other', offer);
   await offer.getByRole('button', { name: 'Try it on the Amiga 500 Plus' }).click();
   await expect(offer.getByRole('button', { name: 'Try it on the Amiga 500', exact: true })).toBeVisible();
+  // The offer changes while the machine before still runs, with the same picture. The new one takes the keyboard when it runs.
+  await expect(page.locator('.screen')).toBeFocused();
   await expectPicture(page, testRomColour());
   await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
   expect(await runningPreset(page)).toBe('a500plus');
