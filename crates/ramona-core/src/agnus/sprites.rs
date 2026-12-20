@@ -54,10 +54,11 @@ pub const fn sprite_first_line(standard: VideoStandard) -> u16 {
 pub struct SpriteChannel {
     /// SPRxPT: address of the next word to fetch.
     pub pointer: u32,
-    /// First line of the sprite: SPRxPOS bits 15 to 8 and SPRxCTL bit 2.
+    /// First line of the sprite: SPRxPOS bits 15 to 8 and SPRxCTL bit 2, on
+    /// Alice also bit 6.
     pub vstart: u16,
     /// The line after the last line of the sprite: SPRxCTL bits 15 to 8 and
-    /// bit 1.
+    /// bit 1, on Alice also bit 5.
     pub vstop: u16,
     /// The beam is between VSTART and VSTOP: data words are fetched.
     pub active: bool,
@@ -66,7 +67,7 @@ pub struct SpriteChannel {
 impl SpriteChannel {
     /// Takes the vertical start from a word written to SPRxPOS.
     pub(super) fn write_pos(&mut self, value: u16) {
-        self.vstart = (self.vstart & 0x100) | (value >> 8);
+        self.vstart = (self.vstart & 0x300) | (value >> 8);
     }
 
     /// Takes the vertical stop and the high bit of the vertical start from a
@@ -75,9 +76,16 @@ impl SpriteChannel {
     /// DMA channel will wait until the vertical beam counter value is the
     /// same as the data in the VSTART (Y value) part of SPRxPOS" (HRM chapter
     /// 4, "Sprite Hardware Details").
-    pub(super) fn write_ctl(&mut self, value: u16) {
+    ///
+    /// `alice`: each of the two lines has a tenth bit, E9 and L9 in J.
+    /// Schimanski, "Amiga Hardware ... auf einen Schlag", 1996, page 571.
+    pub(super) fn write_ctl(&mut self, value: u16, alice: bool) {
         self.vstop = (value >> 8) | ((value & 0x0002) << 7);
         self.vstart = (self.vstart & 0x0FF) | ((value & 0x0004) << 6);
+        if alice {
+            self.vstart |= (value & 0x0040) << 3;
+            self.vstop |= (value & 0x0020) << 4;
+        }
         self.active = false;
     }
 }
@@ -138,13 +146,17 @@ impl Agnus {
         let second = cell & 1 != 0;
         let control = self.sprite_control_lines & (1 << index) != 0;
         let mask = self.pointer_mask();
+        let alice = self.is_aga();
         let sprite = &mut self.sprites[index];
         // AGA: bits 3 and 2 of FMODE make the pieces of a sprite two or four
         // words wide ("How to Code 7": the control words are then "2
         // longwords" or "2 double long words").
         //
-        // UNDOCUMENTED: where the control word is in a piece. Here it is the
-        // first word, for Lisa as for Alice.
+        // The control word is the first word of its piece, for Lisa as for
+        // Alice. For SPRxCTL that is in the autodocs of graphics.library
+        // (NDK 3.2, AllocSpriteDataA, "BUGS"): the attach bit is "bit 7 of
+        // the 3rd word" of a 32-bit sprite and "bit 7 of the 5th word" of a
+        // 64-bit one. UNDOCUMENTED: that it is the same for SPRxPOS.
         let count = FetchMode::from_fmode(self.fmode >> 2).words();
         let words = if count == 1 {
             [memory.read_word(sprite.pointer), 0, 0, 0]
@@ -160,7 +172,7 @@ impl Agnus {
                 base
             }
             (true, true) => {
-                sprite.write_ctl(word);
+                sprite.write_ctl(word, alice);
                 base + 2
             }
             (false, false) => base + 4,

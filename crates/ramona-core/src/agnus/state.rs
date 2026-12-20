@@ -330,8 +330,13 @@ impl Agnus {
                 vstop: r.u16()?,
                 active: r.bool()?,
             };
+            let highest = if matches!(chip_set, ChipSet::Aga) {
+                0x03FF
+            } else {
+                0x01FF
+            };
             ensure(
-                sprite.vstart <= 0x01FF && sprite.vstop <= 0x01FF,
+                sprite.vstart <= highest && sprite.vstop <= highest,
                 "a sprite is outside the lines there are",
             )?;
         }

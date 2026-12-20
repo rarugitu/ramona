@@ -527,7 +527,9 @@ impl Watch {
     /// whether a field ended, and whether nothing was found to stop for.
     fn run_field(&mut self, machine: &mut Machine, stop: bool) -> (bool, bool) {
         let frames = machine.frames();
-        let limit = machine.clock() + RUN_FRAME_LIMIT_CLOCKS;
+        // The constant is for the two clocks per colour clock of an A500.
+        let clocks = u64::from(machine.config().model.clocks_per_colour_clock());
+        let limit = machine.clock() + RUN_FRAME_LIMIT_CLOCKS / 2 * clocks;
         while machine.frames() == frames {
             if machine.clock() >= limit {
                 return (false, true);

@@ -221,9 +221,14 @@ fn picture() -> Vec<u8> {
 
 /// The number of the colour at a pixel of the picture.
 fn pixel_of(picture: &[u8], x: usize, y: usize) -> usize {
-    (0..8)
+    pixel_in(picture, 8, ROW, x, y)
+}
+
+/// The same for a picture of `planes` planes with `row` bytes in a row.
+fn pixel_in(picture: &[u8], planes: usize, row: usize, x: usize, y: usize) -> usize {
+    (0..planes)
         .map(|plane| {
-            let byte = picture[plane * PLANE + y * ROW + x / 8];
+            let byte = picture[plane * PLANE + y * row + x / 8];
             usize::from(byte >> (7 - x % 8) & 1) << plane
         })
         .sum()
@@ -235,9 +240,15 @@ fn colour_of(n: usize) -> [u8; 3] {
 
 /// An A1200 that shows the picture with fetches as `fmode` says.
 fn showing(fmode: u16) -> (Machine, Vec<u8>) {
-    let picture = picture();
     let bytes = [40u16, 44, 44, 48][usize::from(fmode & 3)];
     let modulo = (ROW as u16).wrapping_sub(bytes);
+    showing_as(fmode, 0x0210, (0x0038, 0x00D0), modulo)
+}
+
+/// The same with a choice of BPLCON0, the data-fetch registers and the
+/// modulos.
+fn showing_as(fmode: u16, bplcon0: u16, fetch: (u16, u16), modulo: u16) -> (Machine, Vec<u8>) {
+    let picture = picture();
     let mut asm = Asm::new();
     asm.boot();
     for n in 0..256usize {
@@ -255,9 +266,9 @@ fn showing(fmode: u16) -> (Machine, Vec<u8>) {
         (0x1FC, fmode),
         (reg::DIWSTRT, 0x2C81),
         (reg::DIWSTOP, 0x6CC1),
-        (reg::DDFSTRT, 0x0038),
-        (reg::DDFSTOP, 0x00D0),
-        (reg::BPLCON0, 0x0210),
+        (reg::DDFSTRT, fetch.0),
+        (reg::DDFSTOP, fetch.1),
+        (reg::BPLCON0, bplcon0),
         (reg::BPLCON1, 0x0000),
         (reg::BPLCON2, 0x0000),
         (reg::BPL1MOD, modulo),
@@ -310,6 +321,90 @@ fn a_picture_of_256_colours_is_the_same_with_every_width_of_fetch() {
             }
         }
     }
+}
+
+#[test]
+fn a_high_resolution_picture_stays_in_its_place_with_every_width_of_fetch() {
+    const HIRES: u16 = 0x8200;
+    let normal = (0x003C, 0x00D4);
+    let rounded = (0x0038, 0x00D0);
+    for (fmode, planes, fetch, modulo) in [
+        (0, 4, normal, 0),
+        (1, 4, normal, 0),
+        (2, 4, normal, 0),
+        (3, 4, normal, -8i16),
+        (1, 4, rounded, 0),
+        (3, 4, rounded, -8),
+        (1, 8, normal, 0),
+        (3, 8, normal, -8),
+    ] {
+        let bplcon0 = HIRES | if planes == 8 { 0x0010 } else { 0x4000 };
+        let (machine, picture) = showing_as(fmode, bplcon0, fetch, modulo as u16);
+        let frame = machine.frame_buffer();
+        for y in 0..ROWS {
+            for x in 0..640 {
+                let at = ((15 + y) * 736 + 48 + x) * 4;
+                assert_eq!(
+                    frame[at..at + 3],
+                    colour_of(pixel_in(&picture, planes, 80, x, y)),
+                    "FMODE {fmode}, {planes} planes, {fetch:X?}, ({x}, {y})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_superhires_picture_is_the_same_with_fetches_of_two_and_four_words() {
+    // Four planes need two words at least.
+    let show = |fmode| showing_as(fmode, 0x4240, (0x003C, 0x00D4), 0).0;
+    let (two, four) = (show(1), show(3));
+    assert!(two.frame_buffer() == four.frame_buffer());
+    let row = &two.frame_buffer()[(15 * 736 + 48) * 4..][..640 * 4];
+    let first = &row[..4];
+    assert!(row.chunks(4).any(|pixel| pixel != first), "a picture");
+}
+
+#[test]
+fn every_bit_of_a_sprite_position_comes_back_with_a_state() {
+    let machine = a1200(|asm| {
+        for sprite in 0..8 {
+            asm.custom(0x140 + 8 * sprite, 0xFFFF);
+            asm.custom(0x142 + 8 * sprite, 0xFFFF);
+        }
+    });
+    let saved = machine.save_state();
+    let back = Machine::from_state(&saved, machine.rom().to_vec(), &[]).expect("its own state");
+    assert!(back == machine);
+}
+
+#[test]
+fn the_watch_of_chip_memory_sees_both_halves_of_a_long_word() {
+    use ramona_core::machine::access::ChipEvent;
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.put(move_(Sz::L, Ea::Imm(1), Ea::AbsL(0x1_1000)));
+    asm.put(move_(Sz::L, Ea::Imm(1), Ea::AbsL(0x1_1004)));
+    let end = asm.here();
+    asm.halt();
+    let seen = |range| {
+        let mut machine = Machine::new(MachineConfig::a1200(), rom_of(&asm)).unwrap();
+        machine.watch_chip_memory(Some(range));
+        run_to(&mut machine, end, 100_000);
+        let events = machine.access_log().unwrap().chip_events();
+        let writes: Vec<_> = events
+            .iter()
+            .filter_map(|event| match *event {
+                ChipEvent::Write {
+                    first, last, count, ..
+                } => Some((first, last, count)),
+                _ => None,
+            })
+            .collect();
+        writes
+    };
+    assert_eq!(seen((0x1_1000, 0x1_10FF)), [(0x1_1000, 0x1_1006, 4)]);
+    assert_eq!(seen((0x1_1002, 0x1_1003)), [(0x1_1002, 0x1_1002, 1)]);
 }
 
 #[test]

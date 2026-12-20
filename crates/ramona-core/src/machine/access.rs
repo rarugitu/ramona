@@ -20,7 +20,9 @@ use crate::agnus::ChipSet;
 
 /// What an address in the block of the custom chip registers is, by the
 /// register summary of the manual (HRM Appendix B, "Register Summary
-/// Address Order", and for the Enhanced Chip Set Appendix C).
+/// Address Order", and for the Enhanced Chip Set Appendix C). Those of the
+/// AGA chips are in J. Schimanski, "Amiga Hardware ... auf einen Schlag",
+/// 1996, pages 563 to 571.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RegisterUse {
     /// A register that is read (`R` and `ER` in the summary).
@@ -39,6 +41,11 @@ pub enum RegisterUse {
 pub const fn register_use(offset: u16, chips: ChipSet) -> RegisterUse {
     let ecs = chips.is_enhanced();
     let enhanced = if ecs {
+        RegisterUse::Write
+    } else {
+        RegisterUse::Unused
+    };
+    let aga = if matches!(chips, ChipSet::Aga) {
         RegisterUse::Write
     } else {
         RegisterUse::Unused
@@ -83,12 +90,16 @@ pub const fn register_use(offset: u16, chips: ChipSet) -> RegisterUse {
         }
         // BPL1PTH to BPL6PTL.
         0x0E0..=0x0F6 => RegisterUse::Write,
+        // BPL7PTH to BPL8PTL.
+        0x0F8..=0x0FE => aga,
         // BPLCON0 to BPLCON2.
         0x100..=0x104 => RegisterUse::Write,
         // BPLCON3.
         0x106 => enhanced,
         // BPL1MOD, BPL2MOD, BPL1DAT to BPL6DAT.
         0x108 | 0x10A | 0x110..=0x11A => RegisterUse::Write,
+        // BPLCON4, CLXCON2, BPL7DAT, BPL8DAT, FMODE.
+        0x10C | 0x10E | 0x11C | 0x11E | 0x1FC => aga,
         // The sprite pointers, positions and data; the colours.
         0x120..=0x1BE => RegisterUse::Write,
         // HTOTAL to VBSTOP, BEAMCON0 to DIWHIGH.

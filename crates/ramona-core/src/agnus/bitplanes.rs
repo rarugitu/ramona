@@ -61,6 +61,14 @@
 //!   A normal low-resolution line, `$38` to `$D0`, then has 20 words, 11
 //!   pieces of two words, which is 4 bytes too many, or 6 pieces of four
 //!   words, which is 8 bytes too many.
+//! - In the finer resolutions a unit with a slot for each of eight planes
+//!   begins at a multiple of eight, so bit 2 of the two data-fetch registers
+//!   does not count. Figure 6-9 says so of the low-resolution unit, which is
+//!   built in the same way: "Data fetch start can only be specified at even
+//!   multiples of 8 clocks". With it the normal high-resolution values, `$3C`
+//!   and `$D4`, put the picture where a fetch of one word puts it; Schimanski
+//!   names only the modulos and the addresses as things to change for a wide
+//!   fetch. `$38` and `$D0` then mean the same.
 //! - The slots are the first eight of a unit. The last unit of such a line
 //!   begins at `$D8`, and only its beginning fits into the line.
 //! - Planes 7 and 8 take the two slots that the low-resolution unit has
@@ -153,6 +161,15 @@ impl FetchMode {
             (_, 2) => &SUPERHIRES_FETCH_ORDER,
             (_, 4) => &HIRES_FETCH_ORDER,
             _ => &EIGHT_PLANES_FETCH_ORDER,
+        }
+    }
+
+    /// The bits of DDFSTRT and DDFSTOP that count. See the module text.
+    pub const fn position_mask(self, resolution: Resolution) -> u16 {
+        match (self, resolution) {
+            (Self::Agnus, _) | (_, Resolution::Lores) => DDF_MASK,
+            _ if self.period(resolution) < FETCH_UNIT => DDF_MASK,
+            _ => DDF_MASK & !(FETCH_UNIT - 1),
         }
     }
 

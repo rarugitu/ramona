@@ -660,7 +660,10 @@ impl Agnus {
                 let sprite = usize::from((offset - reg::SPR0POS) >> 3);
                 match offset & 0x0006 {
                     0 => self.sprites[sprite].write_pos(value),
-                    2 => self.sprites[sprite].write_ctl(value),
+                    2 => {
+                        let alice = self.is_aga();
+                        self.sprites[sprite].write_ctl(value, alice);
+                    }
                     _ => {}
                 }
             }
@@ -1006,6 +1009,9 @@ impl Agnus {
 
     /// The number of bitplanes that BPLCON0 asks for. AGA: bit 4 is BPU3,
     /// and with it there are eight (Schimanski, page 563).
+    ///
+    /// UNDOCUMENTED: BPU3 together with BPU2 to BPU0, which "should be zero"
+    /// then ("How to Code 7"). Here they do not count.
     fn plane_count(&self) -> u8 {
         if self.is_aga() && self.bplcon0 & BPLCON0_BPU3 != 0 {
             8

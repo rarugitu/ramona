@@ -732,7 +732,13 @@ impl Board {
                 if access.write {
                     let long = (long & !access.lanes) | (access.long & access.lanes);
                     ram.copy_from_slice(&long.to_be_bytes());
-                    self.note_chip_write(ChipWriter::Processor, offset as u32);
+                    // Word by word, as on a bus of 16 bits.
+                    for (half, lanes) in [(at, access.lanes >> 16), (at + 2, access.lanes & 0xFFFF)]
+                    {
+                        if lanes != 0 {
+                            self.note_chip_write(ChipWriter::Processor, half.max(offset) as u32);
+                        }
+                    }
                 } else {
                     access.long = long;
                 }

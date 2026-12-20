@@ -77,6 +77,19 @@ fn the_register_table_follows_the_summary_of_the_manual() {
     assert_eq!(ecs(0x07C), Read);
     assert_eq!(ecs(0x1D0), Unused);
     assert_eq!(ecs(0x1E6), Unused);
+    // The registers of the AGA chips, which the others do not have.
+    let aga = |offset| register_use(offset, ChipSet::Aga);
+    for offset in (0..0x200).step_by(2) {
+        let new = matches!(
+            offset,
+            0x0F8..=0x0FE | 0x10C | 0x10E | 0x11C | 0x11E | 0x1FC
+        );
+        if new {
+            assert_eq!((ecs(offset), aga(offset)), (Unused, Write), "{offset:#05X}");
+        } else {
+            assert_eq!(aga(offset), ecs(offset), "{offset:#05X}");
+        }
+    }
     // Everything that is not an enhanced register is the same in both.
     for offset in (0..0x200).step_by(2) {
         if ocs(offset) != Unused {

@@ -166,6 +166,37 @@ fn wide_sprites_have_control_words_in_wide_pieces() {
 }
 
 #[test]
+fn the_lines_of_a_sprite_have_a_tenth_bit() {
+    let lines = |chip_set, control: u16| {
+        let mut machine = Machine::new(VideoStandard::Pal, chip_set);
+        machine.memory.poke(0x2000, &[0x4050, control]);
+        machine.memory.poke(0x3000, &[0; 8]);
+        machine.run_to(10, 0);
+        for sprite in 0..8 {
+            let start = if sprite == 0 { 0x2000 } else { 0x3000 };
+            machine.write_pointer(reg::SPR0PTH + 4 * sprite, start);
+        }
+        machine.dma_on(DMAF_SPREN);
+        machine.run_to(0x50, 0);
+        let lines: Vec<u16> = machine
+            .writes_to(reg::SPR0DATA)
+            .iter()
+            .map(|(line, ..)| *line)
+            .collect();
+        lines
+    };
+    assert_eq!(lines(ChipSet::Aga, 0x4200), [0x40, 0x41]);
+    // E9: it begins at line $240, which no field has.
+    assert_eq!(lines(ChipSet::Aga, 0x4240), []);
+    // L9: it ends after line $241, so it is still on.
+    assert_eq!(
+        lines(ChipSet::Aga, 0x4220),
+        (0x40..0x50).collect::<Vec<u16>>()
+    );
+    assert_eq!(lines(ChipSet::Ecs, 0x4260), [0x40, 0x41]);
+}
+
+#[test]
 fn the_other_chips_have_none_of_it() {
     for chip_set in [ChipSet::Ocs, ChipSet::Ecs] {
         let mut machine = Machine::new(VideoStandard::Pal, chip_set);

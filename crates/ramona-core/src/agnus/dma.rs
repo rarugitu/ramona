@@ -207,7 +207,12 @@ impl LineSettings {
         if !self.dma_on(DMAF_BPLEN) || !self.bitplane_window || self.planes == 0 {
             return None;
         }
-        FetchWindow::with_unit(self.ddfstrt, self.ddfstop, self.fetch.unit(self.resolution))
+        let mask = self.fetch.position_mask(self.resolution);
+        FetchWindow::with_unit(
+            self.ddfstrt & mask,
+            self.ddfstop & mask,
+            self.fetch.unit(self.resolution),
+        )
     }
 
     /// The slot allocation of the whole line, indexed by horizontal position.

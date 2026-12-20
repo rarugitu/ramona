@@ -304,9 +304,13 @@ impl Lisa {
     /// A write of one, two or four words by a DMA channel: the data of a
     /// bit-plane or a sprite. The first word is the leftmost.
     ///
-    /// UNDOCUMENTED: where the control words of a wide sprite are in the
-    /// wider pieces. Schimanski, page 571, has not found it out and expects
-    /// the first or the last word of each piece; here it is the first.
+    /// The control words of a wide sprite are the first words of the wider
+    /// pieces. Schimanski, page 571, has not found it out and expects the
+    /// first or the last word of each. For SPRxCTL the autodocs of
+    /// graphics.library say it: the attach bit is "bit 7 of the 3rd word" of
+    /// a 32-bit sprite and "bit 7 of the 5th word" of a 64-bit one (NDK 3.2,
+    /// AllocSpriteDataA, "BUGS"). UNDOCUMENTED: that it is the same for
+    /// SPRxPOS.
     #[inline(never)]
     pub(super) fn write_wide(&mut self, offset: u16, words: &[u16]) {
         let first = words.first().copied().unwrap_or(0);
@@ -384,6 +388,8 @@ impl Lisa {
             (_, true) => 2,
             _ => 4,
         };
+        // UNDOCUMENTED: BPU3 together with BPU2 to BPU0, which "should be
+        // zero" then (HowToCode). Here they do not count.
         let planes = if con0 & BPLCON0_BPU3 != 0 {
             8
         } else {
@@ -396,6 +402,13 @@ impl Lisa {
         // of the other chips rules it out there; "256-colour screens are
         // possible in every mode" (Schimanski, page 562), and here so is
         // this.
+        //
+        // Schimanski, page 564, gives KILLEHB and bit 0 of BPLCON0 set as
+        // further conditions of hold-and-modify with eight planes. HowToCode
+        // asks only for HAM and eight planes, and is followed.
+        //
+        // UNDOCUMENTED: hold-and-modify with seven planes, or with less than
+        // five. Here the planes give the number of a colour.
         self.mode = match (dual, ham, planes) {
             (true, ..) => Mode::Dual,
             (_, true, 5 | 6) => Mode::Ham6,
@@ -408,6 +421,9 @@ impl Lisa {
         // Schimanski, page 564: H7 and H6 of playfield 1 are bits 11 and 10,
         // H5 to H2 bits 3 to 0, H1 and H0 bits 9 and 8; playfield 2 has the
         // same four bits higher.
+        //
+        // UNDOCUMENTED: whether some of the bits do not count in a
+        // resolution or for a width of fetch. Here all eight always do.
         let scroll = |bits: u16| (bits >> 10 & 3) << 6 | (bits & 0xF) << 2 | (bits >> 8 & 3);
         let latency = 4 * timing::BITPLANE_OUTPUT_DELAY;
         self.delay = [latency + scroll(con1), latency + scroll(con1 >> 4)];
