@@ -24,12 +24,13 @@ To remove the app, use the browser's own way of removing web apps. If you are as
 
 ## Choosing a machine
 
-Ramona has an Amiga 500 and an Amiga 500 Plus. The Amiga 1200 is not available yet.
+Ramona has an Amiga 500, an Amiga 500 Plus and an Amiga 1200.
 
 - Games start on the Amiga 500. If one does not start or does not look right, "Try it on the Amiga 500 Plus" below the picture starts it on the other machine, and the library remembers that. The offer is there when the Kickstart of the other machine is stored. The machine of a game is in its details too.
 - The Amiga 500 Plus needs Kickstart 2.04. The [ROM guide](#rom-guide) names the file.
 - The Amiga 500 Plus has a battery-backed clock. It has the date and the time of your computer. The Amiga 500 has no clock.
-- The finest pictures of the Amiga 500 Plus (Super High Resolution) are shown with two pixels as one. Pictures for special monitors are cut to the size of a television picture.
+- The Amiga 1200 is for games marked AGA or "A1200". It needs Kickstart 3.1. It is new and little tried: expect games that do not work yet. It has no hard disk and no card slot.
+- The finest pictures of the Amiga 500 Plus and the Amiga 1200 (Super High Resolution) are shown with two pixels as one. Pictures for special monitors are cut to the size of a television picture.
 
 ## Importing games
 

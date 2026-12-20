@@ -97,7 +97,6 @@ use ramona_core::floppy::{Disk, TrackContent};
 use ramona_core::keyboard::{KEY_TABLE, raw_key_from_code};
 use ramona_core::machine::{
     BYTES_PER_PIXEL, FRAME_HEIGHT, FRAME_WIDTH, Joystick, Machine, MachineConfig, MachineError,
-    SLOW_MEMORY_MAX,
 };
 use ramona_disk::adf::{ADF_SIZE, TRACK_SIZE};
 use ramona_disk::mfm::{MfmTrack, encode_track};
@@ -195,11 +194,12 @@ pub const MOUSE_STEP_LIMIT: i32 = 127;
 /// (`a500`, `a500plus`, `a1200`), or `None` if this version of the core
 /// cannot start it.
 ///
-/// The Amiga 500 and the Amiga 500 Plus start; there is no Amiga 1200 yet.
+/// All three start.
 pub fn preset_config(preset: &str) -> Option<MachineConfig> {
     match preset {
         "a500" => Some(MachineConfig::a500()),
         "a500plus" => Some(MachineConfig::a500_plus()),
+        "a1200" => Some(MachineConfig::a1200()),
         _ => None,
     }
 }
@@ -237,7 +237,9 @@ pub fn preset_options(preset: &str) -> Option<PresetOptions> {
     Some(PresetOptions {
         chip_memory,
         default_chip_memory: config.chip_memory,
-        slow_memory: (0..=SLOW_MEMORY_MAX).step_by(MEMORY_STEP).collect(),
+        slow_memory: (0..=config.model.slow_memory_max())
+            .step_by(MEMORY_STEP)
+            .collect(),
         default_slow_memory: config.slow_memory,
         video: vec![VideoStandard::Pal, VideoStandard::Ntsc],
         max_drives: DRIVE_SLOTS,
@@ -1300,11 +1302,12 @@ pub fn raw_code(code: &str) -> Option<u8> {
 /// {"ok":true,"preset":"a500","frame_width":736,"frame_height":284,
 ///  "audio_rate":48000,"drives":1,"clock_hz":7093790,"video":"pal",
 ///  "chip_memory":524288,"slow_memory":524288,"error":null,"message":null}
-/// {"ok":false,"preset":"a1200","error":"not-available",
-///  "message":"This machine is not available yet."}
+/// {"ok":false,"preset":"a500","error":"rom-size","message":"…"}
 /// ```
 ///
 /// `error` is `unknown-preset`, `not-available`, `rom-size` or `config`.
+/// `not-available` is for a machine of the ROM table that this version of
+/// the core cannot build; at present there is none.
 pub fn start_json(preset: &str, result: &Result<MachineFacts, StartError>) -> String {
     let mut writer = JsonWriter::new();
     writer.begin_object();
@@ -1671,8 +1674,8 @@ mod tests {
     }
 
     #[test]
-    fn the_a500_and_the_a500_plus_start_and_the_a1200_does_not() {
-        for preset in ["a500", "a500plus"] {
+    fn every_preset_starts_and_an_unknown_one_does_not() {
+        for preset in ["a500", "a500plus", "a1200"] {
             assert!(preset_is_known(preset) && preset_config(preset).is_some());
             let mut session = Session::new();
             let facts = session
@@ -1681,15 +1684,6 @@ mod tests {
             assert_eq!(facts.preset, preset);
             assert_eq!(session.run_frame(), Some(true), "{preset}");
         }
-        assert!(preset_is_known("a1200"));
-        let mut session = Session::new();
-        let result = session.start("a1200", test_rom(), 48_000, 1);
-        assert_eq!(result, Err(StartError::NotAvailable));
-        assert!(!session.is_on());
-        assert_eq!(
-            start_json("a1200", &result),
-            r#"{"ok":false,"preset":"a1200","error":"not-available","message":"This machine is not available yet."}"#
-        );
         let mut session = Session::new();
         assert_eq!(
             session.start("a4000", test_rom(), 48_000, 1),
@@ -1734,6 +1728,20 @@ mod tests {
     }
 
     #[test]
+    fn the_a1200_has_two_megabytes_and_twice_the_clock() {
+        let mut session = Session::new();
+        let mut rom = test_rom();
+        rom.resize(0x8_0000, 0);
+        let facts = session.start("a1200", rom, 48_000, 1).expect("starts");
+        assert_eq!(facts.chip_memory, 0x20_0000);
+        assert_eq!(facts.slow_memory, 0);
+        assert_eq!(facts.clock_hz, 2 * 7_093_790);
+        assert_eq!((facts.frame_width, facts.frame_height), (736, 284));
+        let model = session.machine().expect("on").config().model;
+        assert_eq!(model, MachineConfig::a1200().model);
+    }
+
+    #[test]
     fn a_wrong_rom_or_configuration_is_an_error_and_not_a_panic() {
         let mut session = Session::new();
         let result = session.start("a500", vec![0; 1000], 48_000, 1);
@@ -1755,11 +1763,12 @@ mod tests {
 
     #[test]
     fn every_option_of_a_preset_builds_a_machine_and_nothing_else_does() {
-        assert_eq!(preset_options("a1200"), None);
         assert_eq!(preset_options("a4000"), None);
         check_options("a500", &[0x4_0000, 0x8_0000], 0x8_0000, 0x8_0000);
         let sizes = [0x4_0000, 0x8_0000, 0x10_0000];
         check_options("a500plus", &sizes, 0x10_0000, 0);
+        let sizes = [0x4_0000, 0x8_0000, 0x10_0000, 0x20_0000];
+        check_options("a1200", &sizes, 0x20_0000, 0);
     }
 
     /// Builds every machine the options of `preset` offer, and some that
@@ -1771,7 +1780,8 @@ mod tests {
         assert_eq!(options.default_chip_memory, default_chip);
         assert_eq!(options.default_slow_memory, default_slow);
         assert_eq!(options.slow_memory.first(), Some(&0));
-        assert_eq!(options.slow_memory.last(), Some(&0x18_0000));
+        let most_slow = if preset == "a1200" { 0 } else { 0x18_0000 };
+        assert_eq!(options.slow_memory.last(), Some(&most_slow));
         assert!(options.slow_memory.contains(&options.default_slow_memory));
         assert_eq!(options.max_drives, 4);
 

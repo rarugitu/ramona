@@ -51,6 +51,40 @@ test('the Amiga 500 Plus needs its own Kickstart, is chosen on the Machine view,
   expect(errors).toEqual([]);
 });
 
+test('the Amiga 1200 needs its own Kickstart, has no slow memory to choose, and runs with keyboard, joystick and saves', async ({ page, installHooks, coreFacts }) => {
+  const errors = watchErrors(page);
+  await openMachineWithTestRom(page, installHooks, coreFacts);
+  const view = page.locator('#view-machine');
+  const a1200 = coreFacts.machines.machines.find((machine) => machine.id === 'a1200');
+  await view.locator('label.choice[data-machine="a1200"] input').check();
+  await expect(view.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
+  await expect(page.locator('#machine-needs-rom')).toContainText(a1200?.amigaForeverFile ?? 'no file');
+
+  await openMachineWithTestRom(page, installHooks, coreFacts, { presets: ['a500', 'a1200'] });
+  await expect(view.locator('label.choice[data-machine="a1200"] input')).toBeChecked();
+  await screenshots(page, 'machine-a1200', view.locator('label.choice[data-machine="a1200"]'));
+  await expectBasicAccessibility(page);
+  await expectNoSidewaysScroll(page);
+  await startMachine(page);
+  await expectPicture(page, testRomColour());
+  await page.locator('.screen').focus();
+  await page.keyboard.down('ArrowRight');
+  await expectPicture(page, testRomColour({ right: true }));
+  await page.keyboard.up('ArrowRight');
+  await expect.poll(() => statusNumber(page, 'frames')).toBeGreaterThan(100);
+  await page.keyboard.press('KeyA');
+  await expectPicture(page, testRomColour({ lastKey: 0xa0 }));
+  await page.getByRole('button', { name: 'Quick save', exact: true }).click();
+  await expect(page.locator('#save-status')).toHaveText('Quick save made.');
+  await page.locator('.screen').focus();
+  await page.keyboard.press('KeyS');
+  await expectPicture(page, testRomColour({ lastKey: 0xa1 }));
+  await page.getByRole('button', { name: 'Quick load', exact: true }).click();
+  await expectPicture(page, testRomColour({ lastKey: 0xa0 }));
+  expect(await runningPreset(page)).toBe('a1200');
+  expect(errors).toEqual([]);
+});
+
 test('a game can be tried on the other machine, which the library remembers, and its saves come back on it (requirement LIB-13)', async ({ page, installHooks, coreFacts }) => {
   const errors = watchErrors(page);
   await openMachineWithTestRom(page, installHooks, coreFacts, { presets: BOTH });

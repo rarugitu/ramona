@@ -205,18 +205,15 @@ test('reset and power cycle', async () => {
   assert.equal(core.key(0x20, true), false);
 });
 
-test('the Amiga 500 and the Amiga 500 Plus start, the Amiga 1200 does not yet, and a wrong ROM is refused in words', async () => {
+test('every machine starts, and a wrong ROM is refused in words', async () => {
   const core = await MachineCore.load(builtCore());
-  assert.deepEqual(core.start('a1200', testRom(), 48_000, 1), {
-    ok: false,
-    error: 'not-available',
-    message: 'This machine is not available yet.',
-  });
-  const plus = core.start('a500plus', testRom(), 48_000, 1);
-  assert.ok(plus.ok);
-  assert.deepEqual([plus.facts.preset, plus.facts.frameWidth, plus.facts.frameHeight], ['a500plus', WIDTH, HEIGHT]);
-  run(core, 3);
-  runUntilColour(core, testRomColour());
+  for (const preset of ['a500plus', 'a1200']) {
+    const started = core.start(preset, testRom(), 48_000, 1);
+    assert.ok(started.ok);
+    assert.deepEqual([started.facts.preset, started.facts.frameWidth, started.facts.frameHeight], [preset, WIDTH, HEIGHT]);
+    run(core, 3);
+    runUntilColour(core, testRomColour());
+  }
   const unknown = core.start('a4000', testRom(), 48_000, 1);
   assert.ok(!unknown.ok && unknown.error === 'unknown-preset');
   const short = core.start('a500', madeUpBytes(2048), 48_000, 1);

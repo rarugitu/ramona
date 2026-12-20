@@ -2,7 +2,7 @@
 
 An Amiga emulator for your web browser. It runs entirely on your device and plays classic Amiga games: on a Mac first, on an iPad later.
 
-> **Status: early development.** The Amiga 500 starts and runs games, but only a few games have been tried so far, and the Amiga 1200 is not there yet. What it will be is specified in the [product requirements](docs/PRD.md).
+> **Status: early development.** The Amiga 500 starts and runs games, but only a few games have been tried so far, and the Amiga 1200 is a first version. What it will be is specified in the [product requirements](docs/PRD.md).
 
 ## What it will be
 
@@ -20,7 +20,7 @@ Written, each with tests derived from the manufacturers' manuals:
 - the custom chips of the original chip set: Agnus (beam, DMA slots, Copper, blitter), Denise (bitplanes, sprites, collisions) and Paula (interrupts, audio, serial port, disk controller);
 - the two 8520 interface adapters, the keyboard and the floppy drives;
 - the Amiga 500 itself, which wires them together and shares the chip bus between the processor and the chips one colour clock at a time, and the Amiga 500 Plus with its battery-backed clock;
-- a first version of the Amiga 1200 with the AGA chips, in the core only: no Kickstart has been tried on it, and the app does not offer it;
+- a first version of the Amiga 1200 with the AGA chips, with no games tried on it yet;
 - reading of ADF, ADZ and ZIP disk files, and the MFM encoding of tracks;
 - identification of Kickstart ROM files by checksum;
 - the web shell: ROM setup, offline use, the ROM guide, the machine with picture, sound and input, a game library that keeps imported disks and what a game writes to them in the browser, save states with a resume point per game, and the export and import of saves in one file.

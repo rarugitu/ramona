@@ -100,6 +100,16 @@ impl Model {
             Model::A1200 => 0x20_0000,
         }
     }
+
+    /// The most slow memory the model has room for: [`SLOW_MEMORY_MAX`], and
+    /// none on the Amiga 1200.
+    #[must_use]
+    pub const fn slow_memory_max(self) -> usize {
+        match self {
+            Model::A500 | Model::A500Plus => SLOW_MEMORY_MAX,
+            Model::A1200 => 0,
+        }
+    }
 }
 
 /// The configuration of a [`Machine`](super::Machine). It does not change
@@ -172,11 +182,9 @@ impl MachineConfig {
         if !chip.is_power_of_two() || chip < 0x4_0000 || chip > self.model.chip_memory_max() {
             return Err(MachineError::ChipMemorySize(chip));
         }
-        let slow_memory_max = match self.model {
-            Model::A500 | Model::A500Plus => SLOW_MEMORY_MAX,
-            Model::A1200 => 0,
-        };
-        if self.slow_memory > slow_memory_max || !self.slow_memory.is_multiple_of(0x4_0000) {
+        if self.slow_memory > self.model.slow_memory_max()
+            || !self.slow_memory.is_multiple_of(0x4_0000)
+        {
             return Err(MachineError::SlowMemorySize(self.slow_memory));
         }
         if !(1..=crate::floppy::DRIVES).contains(&self.drives) {
