@@ -28,8 +28,8 @@
 //!   four bits of each component (Schimanski, page 567).
 //! - Hold-and-modify with eight planes, and two playfields of up to four
 //!   planes.
-//! - Scrolling in steps of 35 ns over 64 low-resolution pixels (BPLCON1,
-//!   Schimanski, page 564).
+//! - Scrolling in steps of 35 ns over up to 64 low-resolution pixels
+//!   (BPLCON1, Schimanski, page 564), as far as the width of a fetch allows.
 //! - Sprites 16, 32 or 64 pixels wide, with pixels of 140, 70 or 35 ns, at
 //!   positions in steps of 35 ns, with palettes of their own (BPLCON4).
 //!
@@ -443,9 +443,20 @@ impl Lisa {
         // H5 to H2 bits 3 to 0, H1 and H0 bits 9 and 8; playfield 2 has the
         // same four bits higher.
         //
-        // UNDOCUMENTED: whether some of the bits do not count in a
-        // resolution or for a width of fetch. Here all eight always do.
-        let scroll = |bits: u16| (bits >> 10 & 3) << 6 | (bits & 0xF) << 2 | (bits >> 8 & 3);
+        // The two highest bits "increase the maximum scroll range from 16
+        // lo-res pixels to 64", and are needed "for smooth hardware scrolling
+        // with either 2x or 4x Fetch Mode" (HowToCode).
+        //
+        // UNDOCUMENTED: what they do with narrower fetches. Here the range is
+        // as wide as a piece of a plane in low resolution, 16, 32 or 64
+        // pixels, and the bits above it do not count.
+        let range = match self.fmode & 3 {
+            0 => 64,
+            3 => 256,
+            _ => 128,
+        };
+        let scroll =
+            |bits: u16| ((bits >> 10 & 3) << 6 | (bits & 0xF) << 2 | (bits >> 8 & 3)) & (range - 1);
         let latency = 4 * timing::BITPLANE_OUTPUT_DELAY;
         // The width can have changed since the last piece arrived.
         let width = 8 * self.piece_cycles();

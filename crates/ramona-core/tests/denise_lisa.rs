@@ -267,6 +267,9 @@ fn each_playfield_scrolls_by_up_to_255_steps_of_35_ns() {
     let mut denise = lisa();
     // Two planes in SuperHires. Pixels of 35 ns in pairs, so that a step of
     // one is seen as a mean.
+    // Four words: the whole range (HowToCode, "with either 2x or 4x Fetch
+    // Mode").
+    denise.write_register(0x1FC, 3);
     denise.write_register(BPLCON0, 0x2000 | SHRES);
     for delay in [0u16, 1, 2, 3, 4, 5, 8, 60, 63, 64, 130, 255] {
         let bits = (delay >> 6) << 10 | (delay >> 2 & 0xF) | (delay & 3) << 8;
@@ -466,6 +469,35 @@ fn the_width_of_a_piece_can_change_after_one_that_came_late() {
                 let start = 4 * 0x9F + 2 * usize::from(BITPLANE_OUTPUT_DELAY);
                 assert_eq!(line[start], colour(1), "{late} {fmode} {resolution:04X}");
             }
+        }
+    }
+}
+
+#[test]
+fn the_scroll_range_is_as_wide_as_a_fetch() {
+    // One plane in low resolution. The delay asked for, and the one that
+    // counts with fetches of one, two and four words: 16, 32 and 64 pixels.
+    for (fmode, range) in [(0u16, 16usize), (1, 32), (2, 32), (3, 64)] {
+        for pixels in [0u16, 5, 15, 16, 21, 31, 32, 47, 63] {
+            let mut denise = lisa();
+            denise.write_register(0x1FC, fmode);
+            denise.write_register(BPLCON0, 0x1000);
+            let bits = (pixels >> 4) << 10 | (pixels & 0xF);
+            denise.write_register(BPLCON1, bits);
+            // At $5F a piece of every width is in time for its place.
+            let line = line(&mut denise, |h, denise| {
+                if h == 0x5F {
+                    load(denise, &[1]);
+                }
+            });
+            let lit: Vec<usize> = (0..line.len()).filter(|&i| line[i] == colour(1)).collect();
+            // A low-resolution pixel is two pixels of the line.
+            let expected = FIRST - 4 + 2 * (usize::from(pixels) % range);
+            assert_eq!(
+                lit,
+                (expected..expected + 2).collect::<Vec<_>>(),
+                "FMODE {fmode}, {pixels}"
+            );
         }
     }
 }
