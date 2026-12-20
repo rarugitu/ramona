@@ -335,3 +335,57 @@ fn pointers_wrap_at_the_end_of_the_address_range() {
     assert_eq!(words[..8], words_from(0x7_FFF0, 8)[..]);
     assert_eq!(words[8..], words_from(0, 12)[..]);
 }
+
+#[test]
+fn fetch_limits_written_after_the_fetch_count_from_the_next_line() {
+    const START: u32 = 0x1_0000;
+    let mut machine = machine(0x1200);
+    machine.write(reg::DDFSTRT, 0x0048);
+    machine.write(reg::DDFSTOP, 0x0088);
+    for plane in 0..2 {
+        machine.write_pointer(reg::BPL1PTH + 4 * plane, START + 0x1000 * u32::from(plane));
+    }
+    machine.dma_on(DMAF_BPLEN);
+    // The fetch of the first line is over at $90. A wider one and a second
+    // plane, written then, leave the pointers alone until the next line.
+    machine.run_to(0x2C, 0xA0);
+    machine.write(reg::DDFSTRT, 0x0038);
+    machine.write(reg::DDFSTOP, 0x00B8);
+    machine.write(reg::BPLCON0, 0x2200);
+    machine.run_to(0x2D, 0);
+    assert_eq!(machine.agnus.bitplane_pointer(1), START + 18);
+    assert_eq!(machine.agnus.bitplane_pointer(2), START + 0x1000);
+    machine.run_to(0x2E, 0);
+    assert_eq!(machine.agnus.bitplane_pointer(1), START + 18 + 34);
+    assert_eq!(machine.agnus.bitplane_pointer(2), START + 0x1000 + 34);
+}
+
+#[test]
+fn fetch_limits_count_when_the_beam_meets_them() {
+    const START: u32 = 0x1_0000;
+    // The words of a line with the fetch from $48 to $88, when one of the
+    // two registers is written at a position of that line.
+    let words = |h: u16, register: u16, value: u16| {
+        let mut machine = machine(0x1200);
+        machine.write(reg::DDFSTRT, 0x0048);
+        machine.write(reg::DDFSTOP, 0x0088);
+        machine.write_pointer(reg::BPL1PTH, START);
+        machine.dma_on(DMAF_BPLEN);
+        machine.run_to(0x2C, h);
+        machine.write(register, value);
+        machine.run_to(0x2D, 0);
+        line_words(&machine, BPL1DAT, 0x2C).len()
+    };
+    // Before the fetch: a start ahead of the beam, and one behind it.
+    assert_eq!(words(0x40, reg::DDFSTRT, 0x0058), 7);
+    assert_eq!(words(0x40, reg::DDFSTRT, 0x0038), 0);
+    // During the fetch: the start has had its effect.
+    assert_eq!(words(0x60, reg::DDFSTRT, 0x0038), 9);
+    assert_eq!(words(0x60, reg::DDFSTRT, 0x0070), 9);
+    // A stop ahead of the beam, and one behind it: then the hardware stop.
+    assert_eq!(words(0x60, reg::DDFSTOP, 0x0070), 6);
+    assert_eq!(words(0x60, reg::DDFSTOP, 0x00A8), 13);
+    assert_eq!(words(0x60, reg::DDFSTOP, 0x0050), 19);
+    // After the fetch.
+    assert_eq!(words(0xA0, reg::DDFSTOP, 0x00C8), 9);
+}

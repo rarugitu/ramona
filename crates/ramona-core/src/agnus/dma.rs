@@ -45,7 +45,9 @@
 //! the sprites" but "leaves the audio and disk DMA untouched" (note in the
 //! figure): sprite 0, at `$15` and `$17`, is the only one left.
 
-use super::bitplanes::{FetchMode, FetchWindow, Resolution};
+use super::bitplanes::{
+    DDF_HARD_START, DDF_HARD_STOP, DDF_MASK, FetchMode, FetchWindow, Resolution,
+};
 
 /// DMACON bit 15: set/clear control. A write sets the bits written as 1 when
 /// this bit is 1 and clears them when it is 0.
@@ -142,6 +144,10 @@ impl Slot {
     }
 }
 
+/// A data-fetch start that the beam does not meet in any line: it is beyond the
+/// hardware stop.
+const NO_FETCH_START: u16 = DDF_MASK;
+
 /// Everything the slot allocation of one line depends on.
 ///
 /// [`slot_kind`] is a pure function of a horizontal position and these
@@ -166,9 +172,9 @@ pub struct LineSettings {
     pub planes: u8,
     /// How the bitplanes are fetched.
     pub fetch: FetchMode,
-    /// DDFSTRT.
+    /// DDFSTRT, as far as it counts in this line.
     pub ddfstrt: u16,
-    /// DDFSTOP.
+    /// DDFSTOP, as far as it counts in this line.
     pub ddfstop: u16,
     /// The line lies inside the vertical display window, where bitplanes are
     /// fetched (Appendix A, DDFSTRT: "The vertical bitplane DMA timing is
@@ -213,6 +219,37 @@ impl LineSettings {
             self.ddfstop & mask,
             self.fetch.unit(self.resolution),
         )
+    }
+
+    /// The data-fetch limits that hold for the rest of the line when the
+    /// beam is at `h` and the registers hold `ddfstrt` and `ddfstop`.
+    ///
+    /// The limits are compared with the beam as it passes (see
+    /// [`FetchWindow::with_unit`]). So a limit that has been passed has had
+    /// its effect, and a register written after that counts from the next
+    /// line on. A new limit that lies behind the beam is not met any more in
+    /// this line: a start there starts nothing, and a stop there leaves the
+    /// end to the hardware stop. No plane moves on when the limits, and then
+    /// the number of planes, are written after the fetch of a line has ended.
+    ///
+    /// UNDOCUMENTED: whether a fetch can start twice in a line. Here it
+    /// cannot.
+    pub(super) fn fetch_limits_after(&self, h: u16, ddfstrt: u16, ddfstop: u16) -> (u16, u16) {
+        let mask = self.fetch.position_mask(self.resolution);
+        let start = |value: u16| (value & mask).max(DDF_HARD_START);
+        let started = start(self.ddfstrt) < h && start(self.ddfstrt) <= DDF_HARD_STOP;
+        if !started {
+            let ahead = start(ddfstrt) >= h;
+            return (if ahead { ddfstrt } else { NO_FETCH_START }, ddfstop);
+        }
+        let ddfstop = if self.ddfstop & mask < h && self.ddfstop & mask >= start(self.ddfstrt) {
+            self.ddfstop
+        } else if ddfstop & mask >= h {
+            ddfstop
+        } else {
+            DDF_HARD_STOP
+        };
+        (self.ddfstrt, ddfstop)
     }
 
     /// The slot allocation of the whole line, indexed by horizontal position.

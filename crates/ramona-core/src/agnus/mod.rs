@@ -516,7 +516,10 @@ impl Agnus {
 
     /// Rebuilds the slot table if a setting it depends on has changed.
     fn update_line(&mut self) {
-        let settings = self.current_line_settings();
+        let mut settings = self.current_line_settings();
+        (settings.ddfstrt, settings.ddfstop) =
+            self.line
+                .fetch_limits_after(self.beam.h, settings.ddfstrt, settings.ddfstop);
         if settings != self.line {
             self.line = settings;
             settings.fill(&mut self.slots);
