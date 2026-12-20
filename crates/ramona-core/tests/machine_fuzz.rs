@@ -108,8 +108,9 @@ fn torture_with(
         // Not more than the limit and the longest wait of one instruction
         // on top: a field for each of its bus cycles.
         let elapsed = machine.clock() - clock;
-        assert!(elapsed <= (2 + 40) * 313 * 228 * 2, "{elapsed}");
-        assert_eq!(machine.colour_clocks(), machine.clock() / 2);
+        let per_cck = u64::from(config.model.clocks_per_colour_clock());
+        assert!(elapsed <= (2 + 40) * 313 * 228 * per_cck, "{elapsed}");
+        assert_eq!(machine.colour_clocks(), machine.clock() / per_cck);
         assert_eq!(machine.frame_buffer().len(), FRAME_WIDTH * FRAME_HEIGHT * 4);
         assert!(
             machine
@@ -131,7 +132,7 @@ fn torture_with(
         // lines of a PAL field are not a limit.
         let (lines, width) = match config.model.chip_set() {
             ramona_core::agnus::ChipSet::Ocs => (512, 256),
-            ramona_core::agnus::ChipSet::Ecs => (2048, 256),
+            ramona_core::agnus::ChipSet::Ecs | ramona_core::agnus::ChipSet::Aga => (2048, 256),
         };
         assert!(
             line < lines && h < width,
@@ -336,7 +337,8 @@ fn storms_on_other_configurations() {
     ntsc.video = ramona_core::agnus::VideoStandard::Ntsc;
     for round in 0..rounds() {
         let mut rng = Rng::new(0xABCD + round);
-        for (seed, config) in [plus, small, ntsc, plus, small, ntsc]
+        let aga = MachineConfig::a1200();
+        for (seed, config) in [plus, small, ntsc, aga, plus, small, ntsc, aga]
             .into_iter()
             .enumerate()
         {

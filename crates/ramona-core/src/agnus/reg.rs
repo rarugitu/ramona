@@ -64,6 +64,9 @@ pub const AUD0LCL: u16 = 0x0A2;
 pub const BPL1PTH: u16 = 0x0E0;
 /// Bitplane 6 pointer, low 15 bits: the last of the bitplane pointers.
 pub const BPL6PTL: u16 = 0x0F6;
+/// AGA: bitplane 8 pointer, low 15 bits. Plane 7 is at `$0F8` (NDK 3.2,
+/// `hardware/custom.h`).
+pub const BPL8PTL: u16 = 0x0FE;
 /// Bitplane control register 0.
 pub const BPLCON0: u16 = 0x100;
 /// Bitplane modulo of the odd planes.
@@ -111,5 +114,7 @@ pub const HSSTRT: u16 = 0x1DE;
 pub const VSSTRT: u16 = 0x1E0;
 /// ECS: horizontal position for vertical sync on interlace.
 pub const HCENTER: u16 = 0x1E2;
+/// AGA: the width of the fetches (NDK 3.2, `hardware/custom.h`).
+pub const FMODE: u16 = 0x1FC;
 /// ECS: display window, upper bits for start and stop.
 pub const DIWHIGH: u16 = 0x1E4;

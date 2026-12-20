@@ -140,6 +140,7 @@ pub fn preset_of(model: Model) -> &'static str {
     match model {
         Model::A500 => "a500",
         Model::A500Plus => "a500plus",
+        Model::A1200 => "a1200",
     }
 }
 

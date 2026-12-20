@@ -16,15 +16,16 @@ An Amiga emulator for your web browser. It runs entirely on your device and play
 Written, each with tests derived from the manufacturers' manuals:
 
 - the 68000 processor, with clock counts from Motorola's tables;
-- the 68EC020 processor for the later Amiga 1200, which no machine uses yet;
+- the 68EC020 processor of the Amiga 1200;
 - the custom chips of the original chip set: Agnus (beam, DMA slots, Copper, blitter), Denise (bitplanes, sprites, collisions) and Paula (interrupts, audio, serial port, disk controller);
 - the two 8520 interface adapters, the keyboard and the floppy drives;
-- the Amiga 500 itself, which wires them together and shares the chip bus between the processor and the chips one colour clock at a time;
+- the Amiga 500 itself, which wires them together and shares the chip bus between the processor and the chips one colour clock at a time, and the Amiga 500 Plus with its battery-backed clock;
+- a first version of the Amiga 1200 with the AGA chips, in the core only: no Kickstart has been tried on it, and the app does not offer it;
 - reading of ADF, ADZ and ZIP disk files, and the MFM encoding of tracks;
 - identification of Kickstart ROM files by checksum;
 - the web shell: ROM setup, offline use, the ROM guide, the machine with picture, sound and input, a game library that keeps imported disks and what a game writes to them in the browser, save states with a resume point per game, and the export and import of saves in one file.
 
-Not done yet: testing with many more games and fixing what they show, and the Amiga 1200. The Amiga 500 Plus can be chosen as well. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
+Not done yet: testing with many more games and fixing what they show, and the rest of the Amiga 1200. The tests use small test programs written for this project, because no ROM and no game may be part of this repository. Details that the manuals leave open are marked `UNDOCUMENTED` in the code and will be settled with test programs.
 
 ## Building and running
 

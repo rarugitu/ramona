@@ -45,7 +45,7 @@
 //! the sprites" but "leaves the audio and disk DMA untouched" (note in the
 //! figure): sprite 0, at `$15` and `$17`, is the only one left.
 
-use super::bitplanes::{FetchWindow, Resolution};
+use super::bitplanes::{FetchMode, FetchWindow, Resolution};
 
 /// DMACON bit 15: set/clear control. A write sets the bits written as 1 when
 /// this bit is 1 and clears them when it is 0.
@@ -128,7 +128,8 @@ pub enum Slot {
     Audio(u8),
     /// A word of a sprite channel (0 to 7) was fetched.
     Sprite(u8),
-    /// A word of a bitplane (1 to 6, as in BPLxDAT) was fetched.
+    /// A word of a bitplane (1 to 6, as in BPLxDAT) was fetched; on the AGA
+    /// chip one or more words of a bitplane up to 8.
     Bitplane(u8),
     /// The Copper used the slot.
     Copper,
@@ -154,7 +155,7 @@ pub struct LineSettings {
     pub dmacon: u16,
     /// Resolution of the bitplane fetch.
     pub resolution: Resolution,
-    /// The bitplane count of BPLCON0, 0 to 7.
+    /// The bitplane count of BPLCON0, 0 to 7, or 8 on the AGA chip.
     ///
     /// UNDOCUMENTED: the manual defines the codes 0 to 6 only (Appendix A,
     /// BPLCON0: "BPU = Bitplane use code 000-110 (NONE through 6
@@ -163,6 +164,8 @@ pub struct LineSettings {
     /// resolution has a slot for it, so code 7 fetches six planes and more
     /// than four planes in high resolution fetch four.
     pub planes: u8,
+    /// How the bitplanes are fetched.
+    pub fetch: FetchMode,
     /// DDFSTRT.
     pub ddfstrt: u16,
     /// DDFSTOP.
@@ -185,6 +188,7 @@ impl LineSettings {
             dmacon: 0,
             resolution: Resolution::Lores,
             planes: 0,
+            fetch: FetchMode::Agnus,
             ddfstrt: 0x38,
             ddfstop: 0xD0,
             bitplane_window: false,
@@ -203,7 +207,7 @@ impl LineSettings {
         if !self.dma_on(DMAF_BPLEN) || !self.bitplane_window || self.planes == 0 {
             return None;
         }
-        FetchWindow::new(self.ddfstrt, self.ddfstop)
+        FetchWindow::with_unit(self.ddfstrt, self.ddfstop, self.fetch.unit(self.resolution))
     }
 
     /// The slot allocation of the whole line, indexed by horizontal position.
@@ -251,7 +255,9 @@ impl LineSettings {
         if let Some(window) = window {
             let mut last = None;
             for h in window.start..window.end {
-                if let Some(plane) = window.plane_at(h, self.resolution, self.planes) {
+                if let Some(plane) =
+                    window.plane_in_mode(h, self.resolution, self.planes, self.fetch)
+                {
                     cells[usize::from(h)] = CELL_BITPLANE | (plane - 1);
                     last = Some(h);
                 }
@@ -303,7 +309,8 @@ pub fn slot_kind(h: u16, settings: &LineSettings) -> Slot {
     }
     let window = settings.fetch_window();
     if let Some(window) = window
-        && let Some(plane) = window.plane_at(h, settings.resolution, settings.planes)
+        && let Some(plane) =
+            window.plane_in_mode(h, settings.resolution, settings.planes, settings.fetch)
     {
         return Slot::Bitplane(plane);
     }

@@ -307,9 +307,15 @@ pub(crate) mod tag {
     pub const BATTERY_CLOCK: Tag = version_1(b"CLCK");
     pub const VIDEO: Tag = version_1(b"VIDE");
     pub const AUDIO_OUT: Tag = version_1(b"AUDO");
+    /// AGA, as the next two: what Alice has more than Agnus.
+    pub const ALICE: Tag = version_1(b"ALIC");
+    /// The display side of Lisa.
+    pub const LISA: Tag = version_1(b"LISA");
+    /// The lower four bits of the colours in the picture.
+    pub const FINE_COLOURS: Tag = version_1(b"FINE");
 
     /// Every section this build knows.
-    pub const ALL: [Tag; 23] = [
+    pub const ALL: [Tag; 26] = [
         CONFIG,
         MEDIA,
         MACHINE,
@@ -333,6 +339,9 @@ pub(crate) mod tag {
         BATTERY_CLOCK,
         VIDEO,
         AUDIO_OUT,
+        ALICE,
+        LISA,
+        FINE_COLOURS,
     ];
 }
 
@@ -670,12 +679,13 @@ pub(crate) fn save_config(config: &MachineConfig, w: &mut Writer) {
     w.u8(match model {
         Model::A500 => 0,
         Model::A500Plus => 1,
+        Model::A1200 => 2,
     });
     w.u8(match video {
         crate::agnus::VideoStandard::Pal => 0,
         crate::agnus::VideoStandard::Ntsc => 1,
     });
-    // A machine has at most 1 MB of Chip memory, 1.5 MB of slow memory and
+    // A machine has at most 2 MB of Chip memory, 1.5 MB of slow memory and
     // four drives.
     w.u32(chip_memory as u32);
     w.u32(slow_memory as u32);
@@ -690,6 +700,7 @@ pub(crate) fn load_config(r: &mut Reader<'_>) -> Result<MachineConfig, StateErro
         model: match r.u8()? {
             0 => Model::A500,
             1 => Model::A500Plus,
+            2 => Model::A1200,
             _ => return Err(StateError::Damaged("there is no such model")),
         },
         video: match r.u8()? {

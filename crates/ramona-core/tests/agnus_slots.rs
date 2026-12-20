@@ -18,8 +18,8 @@ use ramona_core::agnus::dma::{
     DMAF_COPEN, DMAF_DMAEN, DMAF_DSKEN, DMAF_SPREN, REFRESH_SLOTS, sprite_slots,
 };
 use ramona_core::agnus::{
-    ChipSet, FetchWindow, LineSettings, Resolution, Slot, VideoStandard, copper_can_use, reg,
-    slot_kind,
+    ChipSet, FetchMode, FetchWindow, LineSettings, Resolution, Slot, VideoStandard, copper_can_use,
+    reg, slot_kind,
 };
 
 const ALL_AUDIO: u16 = DMAF_AUD0EN | DMAF_AUD1EN | DMAF_AUD2EN | DMAF_AUD3EN;
@@ -54,6 +54,7 @@ fn display_line(resolution: Resolution, planes: u8, ddfstrt: u16, ddfstop: u16) 
         dmacon: ALL_DMA,
         resolution,
         planes,
+        fetch: FetchMode::Agnus,
         ddfstrt,
         ddfstop,
         bitplane_window: true,
@@ -647,7 +648,13 @@ fn slot_map_agrees_with_slot_kind() {
             dmacon: random.below(0x800) as u16 | if random.below(4) != 0 { DMAF_DMAEN } else { 0 },
             resolution: [Resolution::Lores, Resolution::Hires, Resolution::SuperHires]
                 [random.below(3) as usize],
-            planes: random.below(8) as u8,
+            planes: random.below(9) as u8,
+            fetch: [
+                FetchMode::Agnus,
+                FetchMode::Single,
+                FetchMode::Double,
+                FetchMode::Quadruple,
+            ][random.below(4) as usize],
             ddfstrt: random.below(0x100) as u16,
             ddfstop: random.below(0x100) as u16,
             bitplane_window: random.below(4) != 0,

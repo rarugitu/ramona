@@ -64,6 +64,15 @@ pub const BPLCON3: u16 = 0x106;
 pub const BPL1DAT: u16 = 0x110;
 /// BPL6DAT: bitplane 6 data, the last of the six.
 pub const BPL6DAT: u16 = 0x11A;
+/// AGA: BPL8DAT, the data of bitplane 8. BPL7DAT is at $11C (NDK 3.2,
+/// `hardware/custom.h`, as the other registers marked AGA).
+pub const BPL8DAT: u16 = 0x11E;
+/// AGA: BPLCON4, the mask of the colour numbers and the sprite palettes.
+pub const BPLCON4: u16 = 0x10C;
+/// AGA: CLXCON2, collision control for bitplanes 7 and 8.
+pub const CLXCON2: u16 = 0x10E;
+/// AGA: FMODE, the width of the fetches. Shared with Agnus.
+pub const FMODE: u16 = 0x1FC;
 /// SPR0POS: sprite 0 start position. The four registers of sprite x are at
 /// `SPR0POS + 8 * x` (POS), `+ 2` (CTL), `+ 4` (DATA) and `+ 6` (DATB).
 pub const SPR0POS: u16 = 0x140;

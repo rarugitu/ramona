@@ -1192,7 +1192,7 @@ fn a_state_of_another_configuration_is_refused_by_name() {
     // A state whose configuration no machine can have.
     let at = section(&state, b"CONF").contents.start;
     for (offset, bytes) in [
-        (0, vec![2]),                            // no such model
+        (0, vec![3]),                            // no such model
         (1, vec![9]),                            // no such video standard
         (2, 0x4_0001u32.to_le_bytes().to_vec()), // Chip memory
         (2, 0x4000_0000u32.to_le_bytes().to_vec()),

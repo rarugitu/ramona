@@ -5,8 +5,8 @@ use crate::state::codec::{Reader, Writer, ensure};
 
 use super::dma::DMACON_WRITABLE;
 use super::{
-    Agnus, Beam, ChipSet, Copper, CopperState, Events, HORIZONTAL_BITS, LineSettings, Resolution,
-    SpriteChannel, SyncRegisters, VERTICAL_BITS, bitplanes,
+    Agnus, Beam, ChipSet, Copper, CopperState, Events, FetchMode, HORIZONTAL_BITS, LineSettings,
+    Resolution, SpriteChannel, SyncRegisters, VERTICAL_BITS, bitplanes,
 };
 
 /// The highest line number the beam counter can hold: nine bits on the
@@ -17,7 +17,7 @@ const fn highest_line(chip_set: ChipSet) -> u16 {
     // counts one line past its eleven bits before it starts again.
     match chip_set {
         ChipSet::Ocs => 0x01FF,
-        ChipSet::Ecs => 0x0800,
+        ChipSet::Ecs | ChipSet::Aga => 0x0800,
     }
 }
 
@@ -52,6 +52,8 @@ impl LineSettings {
             dmacon,
             resolution,
             planes,
+            // What FMODE says, see `save_alice`.
+            fetch: _,
             ddfstrt,
             ddfstop,
             bitplane_window,
@@ -71,7 +73,7 @@ impl LineSettings {
         w.u8(*sprite_lines);
     }
 
-    fn load_state(r: &mut Reader<'_>) -> Result<Self, StateError> {
+    fn load_state(r: &mut Reader<'_>, most_planes: u8) -> Result<Self, StateError> {
         let settings = Self {
             line_length: r.u16()?,
             dmacon: r.u16()?,
@@ -82,6 +84,7 @@ impl LineSettings {
                 _ => return Err(StateError::Damaged("there is no such resolution")),
             },
             planes: r.u8()?,
+            fetch: FetchMode::Agnus,
             ddfstrt: r.u16()?,
             ddfstop: r.u16()?,
             bitplane_window: r.bool()?,
@@ -96,7 +99,7 @@ impl LineSettings {
             "DMACON has bits it does not have",
         )?;
         ensure(
-            settings.planes <= 7,
+            settings.planes <= most_planes,
             "more bit-planes than BPLCON0 can ask for",
         )?;
         ensure(
@@ -108,6 +111,28 @@ impl LineSettings {
 }
 
 impl Agnus {
+    /// Writes what only the AGA chip has into a section of its own.
+    pub(crate) fn save_alice(&self, w: &mut Writer) {
+        w.u16(self.fmode);
+        w.u32s(&self.bplpt[6..]);
+    }
+
+    /// Reads what [`save_alice`](Self::save_alice) wrote, after the rest.
+    pub(crate) fn load_alice(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        self.fmode = r.u16()?;
+        let mask = self.pointer_mask();
+        for place in &mut self.bplpt[6..] {
+            *place = r.u32()?;
+            ensure(
+                *place & !mask == 0,
+                "a DMA pointer has bits the chip does not have",
+            )?;
+        }
+        self.line.fetch = FetchMode::from_fmode(self.fmode);
+        self.line.fill(&mut self.slots);
+        Ok(())
+    }
+
     /// Writes Agnus into a saved state. (Version 2 of the section.)
     pub(crate) fn save_state(&self, w: &mut Writer) {
         let Self {
@@ -124,6 +149,8 @@ impl Agnus {
             ddfstrt,
             ddfstop,
             bplpt,
+            // In a section of its own, see `save_alice`.
+            fmode: _,
             bplmod,
             sprites,
             sprite_control_lines,
@@ -161,7 +188,7 @@ impl Agnus {
         w.u16(*diw_vstop);
         w.u16(*ddfstrt);
         w.u16(*ddfstop);
-        w.u32s(bplpt);
+        w.u32s(&bplpt[..6]);
         w.u16s(bplmod);
         for sprite in sprites {
             let SpriteChannel {
@@ -241,6 +268,8 @@ impl Agnus {
             ddfstrt,
             ddfstop,
             bplpt,
+            // In a section of its own, see `save_alice`.
+            fmode: _,
             bplmod,
             sprites,
             sprite_control_lines,
@@ -290,7 +319,7 @@ impl Agnus {
             (*ddfstrt | *ddfstop) & !bitplanes::DDF_MASK == 0,
             "a data fetch position has bits it does not have",
         )?;
-        for place in bplpt {
+        for place in &mut bplpt[..6] {
             *place = pointer(r.u32()?)?;
         }
         r.u16s(bplmod)?;
@@ -332,7 +361,12 @@ impl Agnus {
         ensure(*htotal <= 0x00FF, "HTOTAL has bits it does not have")?;
         *vtotal = r.u16()?;
         ensure(*vtotal <= 0x07FF, "VTOTAL has bits it does not have")?;
-        *line = LineSettings::load_state(r)?;
+        let most_planes = if matches!(chip_set, ChipSet::Aga) {
+            8
+        } else {
+            7
+        };
+        *line = LineSettings::load_state(r, most_planes)?;
         line.fill(slots);
         *pending = Events::load_state(r)?;
         *events = Events::load_state(r)?;

@@ -37,6 +37,38 @@
 //! begin until all of the bit-planes for a particular pixel have been
 //! fetched." That is five colour clocks after the end of the unit at `$40`,
 //! and it is Denise's business.
+//!
+//! # AGA: eight planes and wide fetches
+//!
+//! Alice, the Agnus of the AGA chips, reads up to eight planes, and one, two
+//! or four words in a slot, as FMODE says (J. Schimanski, "Amiga Hardware ...
+//! auf einen Schlag", 1996, pages 563 and 570; "How to Code 7", 1993, the
+//! text on AGA). [`FetchMode`] is the choice. "How to Code 7" lists which
+//! width each display needs at least: eight planes in low resolution need
+//! one word, in high resolution two and in SuperHires four. That is one slot
+//! for each plane in eight colour clocks.
+//!
+//! UNDOCUMENTED: everything else about it, above all the order of the slots
+//! and what the data-fetch registers mean. The model here is the smallest
+//! extension of the one above:
+//!
+//! - A fetch unit is as long as a piece of a plane lasts on the screen, and
+//!   never shorter than eight colour clocks: 16 for two words and 32 for
+//!   four words in low resolution, 16 for four words in high resolution.
+//! - As before the last unit is the first one that begins at DDFSTOP or
+//!   after it. This has a witness: Schimanski, page 570, says that the
+//!   modulos have to be corrected "by 0, -4 or -8" for accelerated fetches.
+//!   A normal low-resolution line, `$38` to `$D0`, then has 20 words, 11
+//!   pieces of two words, which is 4 bytes too many, or 6 pieces of four
+//!   words, which is 8 bytes too many.
+//! - The slots are the first eight of a unit. The last unit of such a line
+//!   begins at `$D8`, and only its beginning fits into the line.
+//! - Planes 7 and 8 take the two slots that the low-resolution unit has
+//!   open, and this order holds wherever a unit has one slot for each of
+//!   eight planes. Plane 1 stays the last one, because it starts the output.
+//! - The lowest bits of a pointer do not count in a wide fetch: the piece is
+//!   the one the address lies in. (Both sources demand addresses that are
+//!   multiples of the width.)
 
 use super::{Agnus, ChipMemory, RegisterBus, Slot, dma, reg};
 
@@ -55,6 +87,89 @@ pub enum Resolution {
     /// colour clocks.
     SuperHires,
 }
+
+/// How bitplanes are fetched: by which chip, and how many words in a slot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FetchMode {
+    /// Agnus, original or enhanced: six planes, one word.
+    #[default]
+    Agnus,
+    /// Alice, one word in a slot (FMODE bits 1 and 0 are 00).
+    Single,
+    /// Alice, two words in a slot (01 and 10).
+    Double,
+    /// Alice, four words in a slot (11).
+    Quadruple,
+}
+
+impl FetchMode {
+    /// What bits 1 and 0 of FMODE say.
+    ///
+    /// UNDOCUMENTED: the difference between 01 and 10. Both fetch two words,
+    /// and "How to Code 7" knows only that "different things happen". Here
+    /// they are the same.
+    pub const fn from_fmode(fmode: u16) -> Self {
+        match fmode & 3 {
+            0 => Self::Single,
+            3 => Self::Quadruple,
+            _ => Self::Double,
+        }
+    }
+
+    /// How many words a slot fetches.
+    pub const fn words(self) -> u16 {
+        match self {
+            Self::Agnus | Self::Single => 1,
+            Self::Double => 2,
+            Self::Quadruple => 4,
+        }
+    }
+
+    /// Colour clocks from a piece of a plane to the next one: as long as its
+    /// pixels last.
+    const fn period(self, resolution: Resolution) -> u16 {
+        let word = match resolution {
+            Resolution::Lores => 8,
+            Resolution::Hires => 4,
+            Resolution::SuperHires => 2,
+        };
+        word * self.words()
+    }
+
+    /// Colour clocks in a fetch unit.
+    pub const fn unit(self, resolution: Resolution) -> u16 {
+        let period = self.period(resolution);
+        if period < FETCH_UNIT {
+            FETCH_UNIT
+        } else {
+            period
+        }
+    }
+
+    /// The bitplane read in each of the first eight slots of a fetch unit.
+    pub const fn order(self, resolution: Resolution) -> &'static [u8; 8] {
+        match (self, self.period(resolution)) {
+            (Self::Agnus, _) => fetch_order(resolution),
+            (_, 2) => &SUPERHIRES_FETCH_ORDER,
+            (_, 4) => &HIRES_FETCH_ORDER,
+            _ => &EIGHT_PLANES_FETCH_ORDER,
+        }
+    }
+
+    /// The largest plane number that has a slot.
+    pub const fn planes(self, resolution: Resolution) -> u8 {
+        match (self, self.period(resolution)) {
+            (Self::Agnus, _) => planes_with_slots(resolution),
+            (_, 2) => 2,
+            (_, 4) => 4,
+            _ => 8,
+        }
+    }
+}
+
+/// AGA: the bitplane read in each slot of a fetch unit with one slot for
+/// each of eight planes. See the module text.
+pub const EIGHT_PLANES_FETCH_ORDER: [u8; 8] = [8, 4, 6, 2, 7, 3, 5, 1];
 
 /// The earliest horizontal position at which data fetch can begin.
 ///
@@ -184,6 +299,13 @@ impl FetchWindow {
     /// hardware stop fetches nothing. No unit begins after the hardware stop,
     /// which is there to keep the fetch out of the refresh slots.
     pub fn new(ddfstrt: u16, ddfstop: u16) -> Option<Self> {
+        Self::with_unit(ddfstrt, ddfstop, FETCH_UNIT)
+    }
+
+    /// [`new`](Self::new) for fetch units of `unit` colour clocks, as Alice
+    /// has them. Only the first eight of them have slots, so the window ends
+    /// after those of the last unit.
+    pub fn with_unit(ddfstrt: u16, ddfstop: u16, unit: u16) -> Option<Self> {
         let ddfstrt = ddfstrt & DDF_MASK;
         let ddfstop = ddfstop & DDF_MASK;
         let start = if ddfstrt < DDF_HARD_START {
@@ -199,9 +321,9 @@ impl FetchWindow {
         } else {
             DDF_HARD_STOP
         };
-        let mut last_unit = start + (stop - start).div_ceil(FETCH_UNIT) * FETCH_UNIT;
+        let mut last_unit = start + (stop - start).div_ceil(unit) * unit;
         if last_unit > DDF_HARD_STOP {
-            last_unit -= FETCH_UNIT;
+            last_unit -= unit;
         }
         Some(Self {
             start,
@@ -224,9 +346,38 @@ impl FetchWindow {
         let plane = fetch_order(resolution)[usize::from((h - self.start) % FETCH_UNIT)];
         (plane != 0 && plane <= planes).then_some(plane)
     }
+
+    /// [`plane_at`](Self::plane_at) for every [`FetchMode`]: the bitplane
+    /// may be up to 8.
+    pub fn plane_in_mode(
+        &self,
+        h: u16,
+        resolution: Resolution,
+        planes: u8,
+        mode: FetchMode,
+    ) -> Option<u8> {
+        if !self.contains(h) {
+            return None;
+        }
+        let slot = usize::from((h - self.start) % mode.unit(resolution));
+        let plane = mode.order(resolution).get(slot).copied().unwrap_or(0);
+        (plane != 0 && plane <= planes).then_some(plane)
+    }
 }
 
 impl Agnus {
+    /// AGA: reads the `count` words that the pointer lies in and returns
+    /// them, the first one in front. See the module text.
+    pub(super) fn read_piece(memory: &mut impl ChipMemory, pointer: u32, count: u16) -> [u16; 4] {
+        let bytes = 2 * u32::from(count);
+        let start = pointer & !(bytes - 1);
+        let mut words = [0; 4];
+        for (n, word) in words[..usize::from(count)].iter_mut().enumerate() {
+            *word = memory.read_word(start + 2 * n as u32);
+        }
+        words
+    }
+
     /// Performs a bitplane slot: reads the word the pointer of the plane
     /// points to, advances the pointer by one word and hands the word to
     /// BPLxDAT. In the last bitplane slot of the line the modulos are added.
@@ -250,9 +401,16 @@ impl Agnus {
         let plane = usize::from(cell & dma::CELL_INDEX);
         let mask = self.pointer_mask();
         let pointer = self.bplpt[plane];
-        let word = memory.read_word(pointer);
-        self.bplpt[plane] = pointer.wrapping_add(2) & mask;
-        bus.write_register(reg::BPL1DAT + 2 * plane as u16, word);
+        let offset = reg::BPL1DAT + 2 * plane as u16;
+        let count = self.line.fetch.words();
+        if count == 1 {
+            let word = memory.read_word(pointer);
+            bus.write_register(offset, word);
+        } else {
+            let words = Self::read_piece(memory, pointer, count);
+            bus.write_wide(offset, &words[..usize::from(count)]);
+        }
+        self.bplpt[plane] = pointer.wrapping_add(2 * u32::from(count)) & mask;
         if cell & dma::CELL_LAST != 0 {
             self.add_modulos();
         }
@@ -270,7 +428,7 @@ impl Agnus {
         let planes = self
             .line
             .planes
-            .min(planes_with_slots(self.line.resolution));
+            .min(self.line.fetch.planes(self.line.resolution));
         for plane in 0..usize::from(planes) {
             let modulo = (self.bplmod[plane & 1] & 0xFFFE) as i16;
             self.bplpt[plane] = self.bplpt[plane].wrapping_add(modulo as u32) & mask;

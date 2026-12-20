@@ -3,7 +3,7 @@
 //! The timing model is described in the documentation of the
 //! [parent module](super), "Time".
 
-use crate::bus::{Bus, BusError, FunctionCode, InterruptAck};
+use crate::bus::{Bus, BusError, FunctionCode, InterruptAck, Port};
 
 use super::access::AccessKind;
 use super::board::{Board, ChipAccess};
@@ -12,6 +12,25 @@ use super::memory::{Area, UNMAPPED_READ};
 /// Clock periods of a bus cycle that nothing holds up (UM 5.1.1, "Read
 /// Cycle": states S0 to S7, two to a clock period).
 pub const BUS_CYCLE_CLOCKS: u64 = 4;
+
+/// Clock periods of a bus cycle of the MC68EC020 that nothing holds up: "the
+/// fastest bus cycle is three clocks" for a port that answers with DSACK
+/// (UM20 5.3.1, states S0 to S5).
+///
+/// The ROM of the A1200 takes no wait states when it is 32 bits wide, as it
+/// is here (A1200 schematics, sheet 2: the wait state of XJ9 is an option).
+pub const BUS_CYCLE_CLOCKS_EC020: u64 = 3;
+
+/// [`CHIP_BUS_LEAD_CLOCKS`] for the MC68EC020: the address and the strobe are
+/// out after the first clock period of a cycle (UM20 5.3.1, states S0 and
+/// S1).
+///
+/// UNDOCUMENTED: how the gate arrays of the A1200 arbitrate. Here as on the
+/// other models: the transfer is in the first colour clock from then on that
+/// is granted, the processor has the even-numbered ones, and the cycle ends
+/// when that colour clock ends. So Chip memory gives the processor at most
+/// one long word every two colour clocks.
+pub const CHIP_BUS_LEAD_CLOCKS_EC020: u64 = 1;
 
 /// How many clock periods of a bus cycle pass before the processor's
 /// request for the chip bus can be served.
@@ -69,15 +88,25 @@ impl Board {
     /// Does the colour clocks that have ended by the processor's time.
     #[inline]
     fn catch_up(&mut self) {
-        while 2 * (self.ccks + 1) <= self.clock {
+        while self.cck_clocks * (self.ccks + 1) <= self.clock {
             self.cck(None);
         }
+    }
+
+    /// The processor is the MC68EC020 of the A1200.
+    #[inline]
+    fn is_ec020(&self) -> bool {
+        self.cck_clocks == 4
     }
 
     /// A bus cycle that nothing holds up.
     #[inline]
     fn plain_cycle(&mut self) {
-        self.clock += BUS_CYCLE_CLOCKS;
+        self.clock += if self.is_ec020() {
+            BUS_CYCLE_CLOCKS_EC020
+        } else {
+            BUS_CYCLE_CLOCKS
+        };
         self.catch_up();
     }
 
@@ -86,39 +115,82 @@ impl Board {
     fn chip_cycle(&mut self, area: Area, address: u32, write: bool, byte: bool, data: u16) -> u16 {
         let mut access = ChipAccess {
             area,
+            lanes: 0,
+            long: 0,
             address,
             write,
             byte,
             data,
             missed: 0,
         };
-        let first = (self.clock + CHIP_BUS_LEAD_CLOCKS).div_ceil(2);
+        self.chip_bus(&mut access);
+        access.data
+    }
+
+    /// Waits for a slot of the chip bus and makes the transfer in it.
+    #[inline]
+    fn chip_bus(&mut self, access: &mut ChipAccess) {
+        let lead = if self.is_ec020() {
+            CHIP_BUS_LEAD_CLOCKS_EC020
+        } else {
+            CHIP_BUS_LEAD_CLOCKS
+        };
+        let first = (self.clock + lead).div_ceil(self.cck_clocks);
         while self.ccks < first {
             self.cck(None);
         }
-        while !self.cck(Some(&mut access)) {
+        while !self.cck(Some(&mut *access)) {
             if access.missed >= CHIP_BUS_WAIT_LIMIT_CCKS {
-                self.chip_bus_transfer(&mut access);
+                self.chip_bus_transfer(access);
                 break;
             }
         }
-        self.clock = 2 * self.ccks;
-        access.data
+        self.clock = self.cck_clocks * self.ccks;
+    }
+
+    /// A cycle of the MC68EC020 to Chip memory, which is 32 bits wide: "four
+    /// byte strobes" select the bytes that a write changes (A1200
+    /// schematics, sheet 3). Returns the 32 data lines.
+    fn long_chip_cycle(
+        &mut self,
+        offset: usize,
+        address: u32,
+        lanes: u32,
+        data: Option<u32>,
+    ) -> u32 {
+        let mut access = ChipAccess {
+            area: Area::Chip(offset),
+            lanes,
+            long: data.unwrap_or(0),
+            address,
+            write: data.is_some(),
+            byte: false,
+            data: 0,
+            missed: 0,
+        };
+        self.chip_bus(&mut access);
+        access.long
     }
 
     /// Waits for the E clock as a cycle to an M6800 peripheral does. On
     /// return the processor's time is the end of the cycle, and the 8520s
     /// have not counted the E cycle that ends there yet.
     fn e_synchronised_cycle(&mut self) {
-        let earliest = self.clock + E_CYCLE_MIN_CLOCKS;
+        // UNDOCUMENTED: how the A1200 does it, whose processor knows nothing
+        // of the E clock: its gate array makes E and ends the cycle
+        // (schematics, sheet 2). Here the cycle takes as long as with an
+        // MC68000, in colour clocks: half as many as that has clock periods.
+        let per_cck = self.cck_clocks;
+        let earliest = self.clock + E_CYCLE_MIN_CLOCKS / 2 * per_cck;
+        let period = E_CYCLE_CLOCKS / 2 * per_cck;
         // The 8520s are clocked at the start of colour clock `next_e_cck`,
-        // which is a falling edge of E, and every ten clock periods from
+        // which is a falling edge of E, and every five colour clocks from
         // there.
-        let edge = 2 * self.next_e_cck;
+        let edge = per_cck * self.next_e_cck;
         let end = if edge >= earliest {
-            edge - (edge - earliest) / E_CYCLE_CLOCKS * E_CYCLE_CLOCKS
+            edge - (edge - earliest) / period * period
         } else {
-            edge + (earliest - edge).div_ceil(E_CYCLE_CLOCKS) * E_CYCLE_CLOCKS
+            edge + (earliest - edge).div_ceil(period) * period
         };
         self.clock = end;
         self.catch_up();
@@ -240,12 +312,96 @@ impl Bus for Board {
     /// in an interrupt acknowledge cycle, "the MC68000 will assert VMA and
     /// complete a normal M6800 read cycle" (MC68000 data sheet, 6.2
     /// "Interrupt Interface Operation").
+    ///
+    /// The MC68EC020 has AVEC for this, which ends the cycle without the E
+    /// clock (UM20 5.4.1.2, "Autovector Interrupt Acknowledge Cycle").
     fn acknowledge_interrupt(&mut self, _level: u8) -> InterruptAck {
-        self.e_synchronised_cycle();
+        if self.is_ec020() {
+            self.plain_cycle();
+        } else {
+            self.e_synchronised_cycle();
+        }
         InterruptAck::Autovector
     }
 
     fn reset_devices(&mut self) {
         self.reset_chips();
+    }
+
+    /// The MC68EC020 of the A1200. Chip memory and the ROM are 32 bits wide
+    /// (schematics, sheets 3 and 10). The 8520s are on D31-D16 (sheet 7),
+    /// as are Alice and Paula (sheets 2 and 5).
+    ///
+    /// UNDOCUMENTED: Lisa has all 32 data lines (sheet 4), and no source
+    /// says whether the processor can write two registers in one cycle.
+    /// Here all custom registers are a port of 16 bits. An address with
+    /// nothing behind it is one too, and nothing there ends with a bus
+    /// error, though the gate array has the line for it (sheet 2).
+    fn read_sized(
+        &mut self,
+        address: u32,
+        bytes: u32,
+        fc: FunctionCode,
+    ) -> Result<(Port, u32), BusError> {
+        if fc == FunctionCode::CpuSpace {
+            // No coprocessor is fitted.
+            return Err(BusError);
+        }
+        if self.is_ec020() {
+            match self.mem.decode(address) {
+                Area::Chip(offset) => {
+                    let long = self.long_chip_cycle(offset, address, u32::MAX, None);
+                    return Ok((Port::Long, long));
+                }
+                Area::Rom(offset) => {
+                    self.plain_cycle();
+                    let at = offset & !3;
+                    let rom = &self.mem.rom[at..at + 4];
+                    let long = u32::from_be_bytes([rom[0], rom[1], rom[2], rom[3]]);
+                    return Ok((Port::Long, long));
+                }
+                _ => {}
+            }
+        }
+        let byte = bytes == 1 || address & 1 != 0;
+        let data = u32::from(self.bus_cycle(address, false, byte, 0));
+        // A byte at an even address is on D31-D24, at an odd one on D23-D16.
+        let shift = if byte && address & 1 == 0 { 24 } else { 16 };
+        Ok((Port::Word, data << shift))
+    }
+
+    fn write_sized(
+        &mut self,
+        address: u32,
+        bytes: u32,
+        fc: FunctionCode,
+        data: u32,
+    ) -> Result<Port, BusError> {
+        if fc == FunctionCode::CpuSpace {
+            return Err(BusError);
+        }
+        if self.is_ec020() {
+            match self.mem.decode(address) {
+                Area::Chip(offset) => {
+                    let lanes = Port::Long.lanes(address, bytes);
+                    self.long_chip_cycle(offset, address, lanes, Some(data));
+                    return Ok(Port::Long);
+                }
+                Area::Rom(_) => {
+                    // As a byte: the address may be the last one there is.
+                    self.bus_cycle(address, true, true, 0);
+                    return Ok(Port::Long);
+                }
+                _ => {}
+            }
+        }
+        let byte = bytes == 1 || address & 1 != 0;
+        let word = match (byte, address & 1) {
+            (false, _) | (true, 1) => (data >> 16) as u16,
+            (true, _) => (data >> 24) as u16,
+        };
+        let word = if byte { word & 0x00FF } else { word };
+        self.bus_cycle(address, true, byte, word);
+        Ok(Port::Word)
     }
 }

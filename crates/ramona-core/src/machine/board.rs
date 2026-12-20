@@ -161,6 +161,11 @@ pub struct ChipBusEvent {
 pub struct ChipAccess {
     /// What the address reaches: Chip memory, slow memory or the registers.
     pub area: Area,
+    /// For a cycle of the MC68EC020 to 32-bit Chip memory: the data lines
+    /// with the bytes that a write changes. 0 for a cycle of 16 bits.
+    pub lanes: u32,
+    /// The 32 data lines of such a cycle.
+    pub long: u32,
     /// The address on the processor's address bus.
     pub address: u32,
     /// A write cycle.
@@ -209,6 +214,11 @@ impl RegisterBus for ChipWrites<'_> {
             self.touched |= TOUCHED_DMACON;
         }
     }
+
+    #[inline]
+    fn write_wide(&mut self, offset: u16, words: &[u16]) {
+        self.denise.write_wide(offset, words);
+    }
 }
 
 /// The parts of the board that take register writes, borrowed next to
@@ -248,8 +258,10 @@ pub struct Board {
 
     /// The processor's time: clock periods since power-on.
     pub clock: u64,
+    /// Clock periods of the processor in a colour clock.
+    pub cck_clocks: u64,
     /// Colour clocks the chips have done since power-on. Between two calls
-    /// of the processor, `2 * ccks <= clock < 2 * ccks + 2`.
+    /// of the processor, `ccks == clock / cck_clocks`.
     pub ccks: u64,
     /// The colour clock at whose start the 8520s are clocked next.
     pub next_e_cck: u64,
@@ -347,6 +359,7 @@ impl Board {
                 revision: match config.model {
                     Model::A500 => denise::Revision::Original,
                     Model::A500Plus => denise::Revision::Enhanced,
+                    Model::A1200 => denise::Revision::Aga,
                 },
                 extra_half_brite: true,
             }),
@@ -364,6 +377,7 @@ impl Board {
             video: Video::new(standard),
             audio: AudioOut::new(config.audio_rate, cck_hz),
             clock: 0,
+            cck_clocks: u64::from(config.model.clocks_per_colour_clock()),
             ccks: 0,
             next_e_cck: E_CLOCK_FIRST_CCK,
             audio_requests: [None; 4],
@@ -394,13 +408,15 @@ impl Board {
     /// (HRM Appendix F, "RES - reset input"), Agnus with the blitter, and
     /// Paula with the disk controller (Appendix J: both have "RES* System
     /// reset"). Denise has no such pin in Appendix J and keeps its
-    /// registers. Memory keeps its contents. The reset of CIA-A makes its
+    /// registers (what the AGA chip does is at `Lisa::reset_line`). Memory
+    /// keeps its contents. The reset of CIA-A makes its
     /// port an input, the pull-up takes the OVL line high and the ROM
     /// appears at address 0 (chapter 7: "the ROM image appears at location
     /// $00000000"). "All drive motors turn off after system reset" (chapter
     /// 8, Table 8-5). The keyboard has its own processor and is not reset.
     pub fn reset_chips(&mut self) {
         self.agnus.reset();
+        self.denise.reset_line();
         self.blitter = new_blitter(&self.config);
         self.paula.reset();
         self.audio_pointers.reset();
@@ -708,6 +724,21 @@ impl Board {
     /// Carries out a bus cycle of the processor on the chip bus.
     pub fn chip_bus_transfer(&mut self, access: &mut ChipAccess) {
         match access.area {
+            Area::Chip(offset) if access.lanes != 0 => {
+                let at = offset & !3;
+                let ram = &mut self.chip.bytes_mut()[at..at + 4];
+                let long = u32::from_be_bytes([ram[0], ram[1], ram[2], ram[3]]);
+                if access.write {
+                    let long = (long & !access.lanes) | (access.long & access.lanes);
+                    ram.copy_from_slice(&long.to_be_bytes());
+                    self.note_chip_write(ChipWriter::Processor, offset as u32);
+                } else {
+                    access.long = long;
+                }
+                // The 16-bit chips are on the upper half of the data bus
+                // (A1200 schematics, sheets 2 and 5).
+                self.chip.latch = self.chip.peek_word(at as u32);
+            }
             Area::Chip(offset) => {
                 let ram = self.chip.bytes_mut();
                 access.data = transfer(ram, offset, access);
@@ -1170,7 +1201,7 @@ impl Board {
     pub fn save_state(&self, w: &mut Writer) {
         let Self {
             // Written first of all, by the machine.
-            config: _,
+            config,
             chip,
             mem,
             agnus,
@@ -1186,6 +1217,8 @@ impl Board {
             video,
             audio,
             clock,
+            // Follows from the configuration.
+            cck_clocks: _,
             ccks,
             next_e_cck,
             audio_requests,
@@ -1267,6 +1300,11 @@ impl Board {
             w.section(tag::BATTERY_CLOCK, |w| battery_clock.save_state(w));
         }
         w.section(tag::VIDEO, |w| video.save_state(w));
+        if config.model == Model::A1200 {
+            w.section(tag::ALICE, |w| agnus.save_alice(w));
+            w.section(tag::LISA, |w| denise.save_lisa(w));
+            w.section(tag::FINE_COLOURS, |w| video.save_fine(w));
+        }
         w.section(tag::AUDIO_OUT, |w| audio.save_state(w));
     }
 
@@ -1333,6 +1371,7 @@ impl Board {
             video,
             audio,
             clock,
+            cck_clocks,
             ccks,
             next_e_cck,
             audio_requests,
@@ -1368,6 +1407,11 @@ impl Board {
         sections.read(tag::DISK_CONTROLLER, |r| disk.load_state(r, disks))?;
         sections.read(tag::KEYBOARD, |r| keyboard.load_state(r))?;
         sections.read(tag::VIDEO, |r| video.load_state(r))?;
+        if config.model == Model::A1200 {
+            sections.read(tag::ALICE, |r| agnus.load_alice(r))?;
+            sections.read(tag::LISA, |r| denise.load_lisa(r))?;
+            sections.read(tag::FINE_COLOURS, |r| video.load_fine(r))?;
+        }
         sections.read(tag::AUDIO_OUT, |r| {
             audio.load_state(r, info.config.audio_rate)
         })?;
@@ -1380,7 +1424,7 @@ impl Board {
             // processor's time, and no other: `catch_up` would otherwise
             // have that many to do.
             ensure(
-                *clock / 2 == *ccks,
+                *clock / *cck_clocks == *ccks,
                 "the processor and the chips are at different times",
             )?;
             // The 8520s count every fifth colour clock, and the next time
@@ -1496,7 +1540,8 @@ fn loading_hold(config: &MachineConfig) -> u64 {
 fn new_blitter(config: &MachineConfig) -> Blitter {
     let chip_set = match config.model {
         Model::A500 => blitter::ChipSet::Ocs,
-        Model::A500Plus => blitter::ChipSet::Ecs,
+        // No source describes a blitter of the AGA chips that differs.
+        Model::A500Plus | Model::A1200 => blitter::ChipSet::Ecs,
     };
     // "Starting with the Fat Agnus the blitter busy bit has been 'fixed' to
     // be set as soon as you write to BLTSIZE" (HRM chapter 6): both models

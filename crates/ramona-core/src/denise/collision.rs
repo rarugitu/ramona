@@ -45,6 +45,10 @@ pub(super) struct Collisions {
     /// the even-numbered sprites, and those of the odd-numbered sprites
     /// whose ENSP bit is set.
     sprite_mask: u16,
+    /// Bit p set: plane p+1 is compared (ENBP).
+    enable: u8,
+    /// Bit p: the value that plane p+1 has to have (MVBP).
+    matching: u8,
 }
 
 impl Default for Collisions {
@@ -53,6 +57,8 @@ impl Default for Collisions {
             clxcon: 0,
             clxdat: 0,
             sprite_mask: 0,
+            enable: 0,
+            matching: 0,
         };
         collisions.write_control(0);
         collisions
@@ -62,10 +68,10 @@ impl Default for Collisions {
 /// CLXDAT bit 0: the odd-numbered planes against the even-numbered planes.
 const PLANES_TO_PLANES: u16 = 0x0001;
 
-/// The plane bits of playfield 1: planes 1, 3 and 5.
-const ODD_PLANES: u8 = 0b01_0101;
-/// The plane bits of playfield 2: planes 2, 4 and 6.
-const EVEN_PLANES: u8 = 0b10_1010;
+/// The plane bits of playfield 1: planes 1, 3 and 5, and 7 on the AGA chip.
+const ODD_PLANES: u8 = 0b0101_0101;
+/// The plane bits of playfield 2: planes 2, 4 and 6, and 8 on the AGA chip.
+const EVEN_PLANES: u8 = 0b1010_1010;
 
 /// CLXDAT bits 14-9 for each combination of sprite groups present at a
 /// pixel (index bit g set: group g is present).
@@ -101,6 +107,19 @@ impl Collisions {
             }
         }
         self.sprite_mask = mask;
+        self.enable = self.enable & 0xC0 | (value >> 6) as u8 & 0x3F;
+        self.matching = self.matching & 0xC0 | value as u8 & 0x3F;
+    }
+
+    /// AGA, CLXCON2: bits 7 and 6 enable planes 8 and 7, bits 1 and 0 are
+    /// the values to match (Schimanski, "Amiga Hardware ... auf einen
+    /// Schlag", 1996, page 569).
+    ///
+    /// UNDOCUMENTED: whether a write to CLXCON changes this register too.
+    /// Here it does not.
+    pub(super) fn write_control_2(&mut self, value: u16) {
+        self.enable = self.enable & 0x3F | value as u8 & 0xC0;
+        self.matching = self.matching & 0x3F | (value as u8 & 3) << 6;
     }
 
     /// Reads CLXDAT, which clears it: "its contents are automatically
@@ -120,8 +139,7 @@ impl Collisions {
     /// p+1, `sprites` the eight 2-bit sprite pixels.
     #[inline]
     pub(super) fn detect(&mut self, planes: u8, sprites: u16) {
-        let enable = (self.clxcon >> 6) as u8 & 0x3F;
-        let mismatch = (planes ^ self.clxcon as u8) & enable;
+        let mismatch = (planes ^ self.matching) & self.enable;
         let odd = mismatch & ODD_PLANES == 0;
         let even = mismatch & EVEN_PLANES == 0;
         if odd && even {
@@ -156,8 +174,11 @@ impl Collisions {
         let Self {
             clxcon,
             clxdat,
-            // What `write_control` makes of CLXCON.
+            // What `write_control` makes of CLXCON, and `write_control_2` of
+            // CLXCON2, which Lisa keeps.
             sprite_mask: _,
+            enable: _,
+            matching: _,
         } = self;
         w.u16(*clxcon);
         w.u16(*clxdat);
@@ -171,6 +192,8 @@ impl Collisions {
             clxcon: _,
             clxdat,
             sprite_mask: _,
+            enable: _,
+            matching: _,
         } = self;
         *clxdat = r.u16()?;
         Ok(())

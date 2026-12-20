@@ -28,6 +28,7 @@
 //! VSTOP comes before the one with VSTART.
 
 use super::beam::VideoStandard;
+use super::bitplanes::FetchMode;
 use super::{Agnus, ChipMemory, RegisterBus, Slot, dma, reg};
 
 /// The line on which every sprite channel reads its first pair of control
@@ -138,8 +139,20 @@ impl Agnus {
         let control = self.sprite_control_lines & (1 << index) != 0;
         let mask = self.pointer_mask();
         let sprite = &mut self.sprites[index];
-        let word = memory.read_word(sprite.pointer);
-        sprite.pointer = sprite.pointer.wrapping_add(2) & mask;
+        // AGA: bits 3 and 2 of FMODE make the pieces of a sprite two or four
+        // words wide ("How to Code 7": the control words are then "2
+        // longwords" or "2 double long words").
+        //
+        // UNDOCUMENTED: where the control word is in a piece. Here it is the
+        // first word, for Lisa as for Alice.
+        let count = FetchMode::from_fmode(self.fmode >> 2).words();
+        let words = if count == 1 {
+            [memory.read_word(sprite.pointer), 0, 0, 0]
+        } else {
+            Self::read_piece(memory, sprite.pointer, count)
+        };
+        let word = words[0];
+        sprite.pointer = sprite.pointer.wrapping_add(2 * u32::from(count)) & mask;
         let base = reg::SPR0POS + 8 * index as u16;
         let offset = match (control, second) {
             (true, false) => {
@@ -153,7 +166,11 @@ impl Agnus {
             (false, false) => base + 4,
             (false, true) => base + 6,
         };
-        bus.write_register(offset, word);
+        if count == 1 {
+            bus.write_register(offset, word);
+        } else {
+            bus.write_wide(offset, &words[..usize::from(count)]);
+        }
         Slot::Sprite(index as u8)
     }
 }

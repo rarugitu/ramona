@@ -1,4 +1,4 @@
-//! Runs an Amiga 500 on a ROM image for a number of fields and reports
+//! Runs an Amiga on a ROM image for a number of fields and reports
 //! what state it is in. A tool for working on the core, not a front end:
 //! no window, no sound output, standard library only.
 //!
@@ -16,9 +16,12 @@
 //!
 //! - `--rom <file>`: the ROM image, 262,144 or 524,288 bytes.
 //! - `--df0 <adf>`: an ADF image of 901,120 bytes for the internal drive.
-//! - `--chip <KB>`: Chip memory, 256 or 512 (default 512).
+//! - `--machine <name>`: `a500` (the default), `a500plus` or `a1200`.
+//! - `--chip <KB>`: Chip memory, 256 or 512, up to 1024 on an A500 Plus and
+//!   2048 on an A1200. Without it, what the machine was sold with: 512, 1024
+//!   and 2048.
 //! - `--slow <KB>`: slow memory at `$C00000`, 0 to 1536 in steps of 256
-//!   (default 512).
+//!   (default 512 on an A500 and 0 on the others; an A1200 has none).
 //! - `--ntsc`: an NTSC machine instead of a PAL one.
 //!
 //! # Saved states
@@ -32,8 +35,8 @@
 //!   contain it. The same holds for `--df0` if the state has a disk in the
 //!   internal drive that was made from an image. (If the drive is empty in
 //!   the state, `--df0` puts a disk in, as it does without a state.) The
-//!   machine is the one of the state: `--chip`, `--slow` and `--ntsc` are
-//!   not used. A file that is not a state, is damaged, comes from a
+//!   machine is the one of the state: `--machine`, `--chip`, `--slow` and
+//!   `--ntsc` are not used. A file that is not a state, is damaged, comes from a
 //!   version this build does not read or needs another ROM or disk is
 //!   refused, and the message says which of these it is.
 //!
@@ -131,8 +134,9 @@ use ramona_core::state::{self, StateDisk, StateError};
 struct Options {
     rom: String,
     df0: Option<String>,
-    chip_kb: usize,
-    slow_kb: usize,
+    machine: MachineConfig,
+    chip_kb: Option<usize>,
+    slow_kb: Option<usize>,
     ntsc: bool,
     load_state: Option<String>,
     save_state: Option<String>,
@@ -153,7 +157,8 @@ struct Options {
     trace: u64,
 }
 
-const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--chip KB] [--slow KB] [--ntsc]
+const USAGE: &str = "usage: run --rom <file> [--df0 <adf>] [--machine a500|a500plus|a1200]
+           [--chip KB] [--slow KB] [--ntsc]
            [--load-state <file>] [--save-state <file>]
            [--frames N] [--stop] [--loop-frames N]
            [--report] [--exceptions] [--accesses] [--colours]
@@ -166,8 +171,9 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut options = Options {
         rom: String::new(),
         df0: None,
-        chip_kb: 512,
-        slow_kb: 512,
+        machine: MachineConfig::a500(),
+        chip_kb: None,
+        slow_kb: None,
         ntsc: false,
         load_state: None,
         save_state: None,
@@ -213,8 +219,16 @@ fn parse(args: &[String]) -> Result<Options, String> {
         match args[index].as_str() {
             "--rom" => options.rom = value(&mut index, "--rom")?,
             "--df0" => options.df0 = Some(value(&mut index, "--df0")?),
-            "--chip" => options.chip_kb = number(&mut index, "--chip")? as usize,
-            "--slow" => options.slow_kb = number(&mut index, "--slow")? as usize,
+            "--machine" => {
+                options.machine = match value(&mut index, "--machine")?.as_str() {
+                    "a500" => MachineConfig::a500(),
+                    "a500plus" => MachineConfig::a500_plus(),
+                    "a1200" => MachineConfig::a1200(),
+                    _ => return Err("--machine is a500, a500plus or a1200".to_string()),
+                };
+            }
+            "--chip" => options.chip_kb = Some(number(&mut index, "--chip")? as usize),
+            "--slow" => options.slow_kb = Some(number(&mut index, "--slow")? as usize),
             "--ntsc" => options.ntsc = true,
             "--load-state" => options.load_state = Some(value(&mut index, "--load-state")?),
             "--save-state" => options.save_state = Some(value(&mut index, "--save-state")?),
@@ -597,9 +611,13 @@ fn run(options: &Options) -> Result<(), String> {
     let (mut machine, insert) = match &options.load_state {
         Some(path) => machine_from_state(path, rom, image.as_deref())?,
         None => {
-            let mut config = MachineConfig::a500();
-            config.chip_memory = options.chip_kb * 1024;
-            config.slow_memory = options.slow_kb * 1024;
+            let mut config = options.machine;
+            if let Some(size) = options.chip_kb {
+                config.chip_memory = size * 1024;
+            }
+            if let Some(size) = options.slow_kb {
+                config.slow_memory = size * 1024;
+            }
             if options.ntsc {
                 config.video = VideoStandard::Ntsc;
             }

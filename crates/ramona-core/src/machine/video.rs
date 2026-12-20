@@ -49,7 +49,8 @@
 //! Four bytes per pixel in the order red, green, blue, alpha, the layout of
 //! an HTML canvas `ImageData`. Each component of Denise's 12-bit colour is
 //! widened from 4 to 8 bits by multiplying with 17 (see
-//! [`crate::denise::rgb12_to_rgb888`]); alpha is always 255. Pixels in
+//! [`crate::denise::rgb12_to_rgb888`]), and the AGA chip has all 8 bits
+//! ([`Pixel::fine`](crate::denise::Pixel)); alpha is always 255. Pixels in
 //! vertical blanking are black.
 //!
 //! # SuperHires and programmed scan rates
@@ -310,16 +311,19 @@ impl Video {
         w.bool(*front_long);
         w.bool(*front_interlace);
         w.u64(*frames);
-        write_runs(w, front);
-        let row = FRAME_WIDTH * BYTES_PER_PIXEL;
-        for (back, front) in back.chunks_exact(row).zip(front.chunks_exact(row)) {
-            if back == front {
-                w.u8(0);
-            } else {
-                w.u8(1);
-                write_runs(w, back);
-            }
-        }
+        write_fields(w, front, back, Half::Upper);
+    }
+
+    /// AGA: writes the lower four bits of each component of the two frame
+    /// buffers, in the form that [`save_state`](Self::save_state) has for
+    /// the upper four.
+    pub(crate) fn save_fine(&self, w: &mut Writer) {
+        write_fields(w, &self.front, &self.back, Half::Lower);
+    }
+
+    /// Reads what [`save_fine`](Self::save_fine) wrote, after the rest.
+    pub(crate) fn load_fine(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        read_fields(r, &mut self.front, &mut self.back, Half::Lower)
     }
 
     /// Reads the two frame buffers from a saved state.
@@ -347,33 +351,95 @@ impl Video {
         *front_interlace = r.bool()?;
         *frames = r.u64()?;
         ensure(*frames < FRAMES_LIMIT, "more fields than there is time for")?;
-        read_runs(r, front)?;
-        let row = FRAME_WIDTH * BYTES_PER_PIXEL;
-        for (back, front) in back.chunks_exact_mut(row).zip(front.chunks_exact(row)) {
-            match r.u8()? {
-                0 => back.copy_from_slice(front),
-                1 => read_runs(r, back)?,
-                _ => {
-                    return Err(StateError::Damaged(
-                        "a row of the picture has no known form",
-                    ));
-                }
-            }
-        }
-        Ok(())
+        read_fields(r, front, back, Half::Upper)
     }
 }
 
+/// Which four bits of each component a sequence of runs holds.
+#[derive(Clone, Copy)]
+enum Half {
+    /// The upper ones. For every chip but the AGA one the lower ones are the
+    /// same, and they are set with them.
+    Upper,
+    /// The lower ones.
+    Lower,
+}
+
+impl Half {
+    /// The twelve bits of a pixel.
+    fn of(self, pixel: &[u8; BYTES_PER_PIXEL]) -> u16 {
+        let part = |component: u8| match self {
+            Self::Upper => u16::from(component >> 4),
+            Self::Lower => u16::from(component & 0xF),
+        };
+        part(pixel[0]) << 8 | part(pixel[1]) << 4 | part(pixel[2])
+    }
+
+    /// Puts twelve bits into pixels.
+    fn put(self, pixels: &mut [[u8; BYTES_PER_PIXEL]], colour: u16) {
+        let parts = [8, 4, 0].map(|at| (colour >> at & 0xF) as u8);
+        match self {
+            Self::Upper => {
+                let [red, green, blue] = parts.map(|part| part * 17);
+                pixels.fill([red, green, blue, 255]);
+            }
+            Self::Lower => {
+                for pixel in pixels {
+                    for (component, part) in pixel.iter_mut().zip(parts) {
+                        *component = *component & 0xF0 | part;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Writes one half of both fields. See [`Video::save_state`].
+fn write_fields(w: &mut Writer, front: &[u8], back: &[u8], half: Half) {
+    write_runs(w, front, half);
+    let row = FRAME_WIDTH * BYTES_PER_PIXEL;
+    for (back, front) in back.chunks_exact(row).zip(front.chunks_exact(row)) {
+        if back == front {
+            w.u8(0);
+        } else {
+            w.u8(1);
+            write_runs(w, back, half);
+        }
+    }
+}
+
+/// Reads one half of both fields.
+fn read_fields(
+    r: &mut Reader<'_>,
+    front: &mut [u8],
+    back: &mut [u8],
+    half: Half,
+) -> Result<(), StateError> {
+    read_runs(r, front, half)?;
+    let row = FRAME_WIDTH * BYTES_PER_PIXEL;
+    for (back, front) in back.chunks_exact_mut(row).zip(front.chunks_exact(row)) {
+        match r.u8()? {
+            0 => back.copy_from_slice(front),
+            1 => read_runs(r, back, half)?,
+            _ => {
+                return Err(StateError::Damaged(
+                    "a row of the picture has no known form",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Writes pixels as runs of one colour. See [`Video::save_state`].
-fn write_runs(w: &mut Writer, bytes: &[u8]) {
+fn write_runs(w: &mut Writer, bytes: &[u8], half: Half) {
     let (mut pixels, _) = bytes.as_chunks::<BYTES_PER_PIXEL>();
     while let Some(first) = pixels.first() {
-        let run = pixels.iter().take_while(|pixel| *pixel == first).count();
-        // Every pixel in a buffer came from `rgba` or is black: its
-        // components are multiples of 17.
-        let colour = u16::from(first[0] / 17) << 8
-            | u16::from(first[1] / 17) << 4
-            | u16::from(first[2] / 17);
+        let colour = half.of(first);
+        let run = pixels
+            .iter()
+            .take_while(|pixel| half.of(pixel) == colour)
+            .count();
         match u16::try_from(run - 1) {
             Ok(count) if count < LONG_RUN => w.u16(colour | count << 12),
             _ => {
@@ -386,7 +452,7 @@ fn write_runs(w: &mut Writer, bytes: &[u8]) {
 }
 
 /// Reads runs of pixels until `bytes` is full. See [`Video::save_state`].
-fn read_runs(r: &mut Reader<'_>, bytes: &mut [u8]) -> Result<(), StateError> {
+fn read_runs(r: &mut Reader<'_>, bytes: &mut [u8], half: Half) -> Result<(), StateError> {
     let (mut pixels, _) = bytes.as_chunks_mut::<BYTES_PER_PIXEL>();
     while !pixels.is_empty() {
         let word = r.u16()?;
@@ -404,12 +470,7 @@ fn read_runs(r: &mut Reader<'_>, bytes: &mut [u8]) -> Result<(), StateError> {
         let (now, later) = pixels.split_at_mut_checked(run).ok_or(StateError::Damaged(
             "a run of pixels is longer than the picture",
         ))?;
-        now.fill([
-            ((word >> 8) & 0xF) as u8 * 17,
-            ((word >> 4) & 0xF) as u8 * 17,
-            (word & 0xF) as u8 * 17,
-            255,
-        ]);
+        half.put(now, word & 0x0FFF);
         pixels = later;
     }
     Ok(())
@@ -426,12 +487,9 @@ fn rgba(pixel: Pixel) -> [u8; 4] {
     if pixel.blank {
         BLACK
     } else {
-        let rgb = pixel.rgb;
-        [
-            ((rgb >> 8) & 0xF) as u8 * 17,
-            ((rgb >> 4) & 0xF) as u8 * 17,
-            (rgb & 0xF) as u8 * 17,
-            255,
-        ]
+        // Without the AGA chip `fine` is the same twelve bits, and each
+        // component is its four bits times 17.
+        let component = |at: u16| ((pixel.rgb >> at & 0xF) << 4 | pixel.fine >> at & 0xF) as u8;
+        [component(8), component(4), component(0), 255]
     }
 }

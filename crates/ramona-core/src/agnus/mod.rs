@@ -135,7 +135,7 @@ pub use beam::{
     Beam, CCK_PER_LONG_LINE, CCK_PER_SHORT_LINE, ChipSet, VideoStandard, cck_per_frame,
     cck_per_line, lines_per_frame, vertical_blank_stop,
 };
-pub use bitplanes::{FetchWindow, Resolution};
+pub use bitplanes::{FetchMode, FetchWindow, Resolution};
 pub use copper::{Copper, CopperState, copper_can_use};
 pub use dma::{LineSettings, Slot, slot_kind};
 pub use sprites::{SpriteChannel, sprite_first_line};
@@ -154,6 +154,15 @@ pub trait RegisterBus {
     /// A write to the custom-chip register at `offset` (`$000` to `$1FE`,
     /// even).
     fn write_register(&mut self, offset: u16, value: u16);
+
+    /// AGA: the two or four words of a wide fetch, on their way to a data
+    /// register of a bitplane or a sprite. A bus without wide registers
+    /// takes the first word.
+    fn write_wide(&mut self, offset: u16, words: &[u16]) {
+        if let Some(&word) = words.first() {
+            self.write_register(offset, word);
+        }
+    }
 }
 
 /// What happened in the slot of the last [`Agnus::step`].
@@ -178,6 +187,8 @@ const BPLCON0_LACE: u16 = 0x0004;
 
 /// BEAMCON0 bit 14: "Disable hardwired vertical/horizontal blank".
 const BEAMCON0_HARDDIS: u16 = 0x4000;
+/// AGA: BPLCON0 bit 4, BPU3: eight bitplanes.
+const BPLCON0_BPU3: u16 = 0x0010;
 /// BEAMCON0 bit 12: "Use VBSTRT/STOP disable hard window stop".
 const BEAMCON0_VARVBEN: u16 = 0x1000;
 /// BEAMCON0 bit 11: disable the long line/short line toggle.
@@ -241,8 +252,10 @@ pub struct Agnus {
     diw_vstop: u16,
     ddfstrt: u16,
     ddfstop: u16,
-    /// BPL1PT to BPL6PT.
-    bplpt: [u32; 6],
+    /// BPL1PT to BPL6PT, and on the AGA chip BPL7PT and BPL8PT.
+    bplpt: [u32; 8],
+    /// AGA: FMODE. 0 on the other chips.
+    fmode: u16,
     /// BPL1MOD and BPL2MOD.
     bplmod: [u16; 2],
     sprites: [SpriteChannel; 8],
@@ -311,7 +324,8 @@ impl Agnus {
             diw_vstop: 0x100,
             ddfstrt: 0,
             ddfstop: 0,
-            bplpt: [0; 6],
+            bplpt: [0; 8],
+            fmode: 0,
             bplmod: [0; 2],
             sprites: [SpriteChannel::default(); 8],
             sprite_control_lines: 0,
@@ -320,7 +334,7 @@ impl Agnus {
             dskpt: 0,
             audlc: [0; 4],
             beamcon0: match (chip_set, standard) {
-                (ChipSet::Ecs, VideoStandard::Pal) => BEAMCON0_PAL,
+                (ChipSet::Ecs | ChipSet::Aga, VideoStandard::Pal) => BEAMCON0_PAL,
                 _ => 0,
             },
             htotal: 0,
@@ -487,7 +501,12 @@ impl Agnus {
                 0
             },
             resolution: self.resolution(),
-            planes: ((self.bplcon0 >> 12) & 0x07) as u8,
+            planes: self.plane_count(),
+            fetch: if self.is_aga() {
+                FetchMode::from_fmode(self.fmode)
+            } else {
+                FetchMode::Agnus
+            },
             ddfstrt: self.ddfstrt,
             ddfstop: self.ddfstop,
             bitplane_window: self.vertical_window_open(),
@@ -524,6 +543,8 @@ impl Agnus {
             reg::COP1LCH..=reg::DMACON => true,
             0x0A0..=0x0DE => matches!(offset & 0x000E, 0 | 2),
             reg::BPL1PTH..=reg::BPL6PTL => true,
+            reg::FMODE => self.is_aga(),
+            0x0F8..=reg::BPL8PTL => self.is_aga(),
             reg::BPLCON0 | reg::BPL1MOD | reg::BPL2MOD => true,
             reg::SPR0PTH..=reg::SPR7PTL => true,
             reg::SPR0POS..=reg::SPR7DATB => matches!(offset & 0x0006, 0 | 2),
@@ -611,7 +632,8 @@ impl Agnus {
                     _ => {}
                 }
             }
-            reg::BPL1PTH..=reg::BPL6PTL => {
+            0x0F8..=reg::BPL8PTL if !self.is_aga() => {}
+            reg::BPL1PTH..=reg::BPL8PTL => {
                 let plane = usize::from((offset - reg::BPL1PTH) >> 2);
                 self.bplpt[plane] = if offset & 0x0002 == 0 {
                     self.with_high(self.bplpt[plane], value)
@@ -641,6 +663,10 @@ impl Agnus {
                     2 => self.sprites[sprite].write_ctl(value),
                     _ => {}
                 }
+            }
+            reg::FMODE if self.is_aga() => {
+                self.fmode = value;
+                self.update_line();
             }
             _ if self.is_ecs() => self.write_ecs_register(offset, value),
             _ => {}
@@ -916,7 +942,7 @@ impl Agnus {
         &self.line
     }
 
-    /// The pointer of bitplane `plane` (1 to 6).
+    /// The pointer of bitplane `plane` (1 to 6, or 8 on the AGA chip).
     pub fn bitplane_pointer(&self, plane: usize) -> u32 {
         self.bplpt[plane - 1]
     }
@@ -964,14 +990,28 @@ impl Agnus {
     pub fn pointer_mask(&self) -> u32 {
         match self.chip_set {
             ChipSet::Ocs => 0x0007_FFFE,
-            ChipSet::Ecs => 0x001F_FFFE,
+            ChipSet::Ecs | ChipSet::Aga => 0x001F_FFFE,
         }
     }
 
     // ----- Helpers -----
 
     fn is_ecs(&self) -> bool {
-        matches!(self.chip_set, ChipSet::Ecs)
+        self.chip_set.is_enhanced()
+    }
+
+    fn is_aga(&self) -> bool {
+        matches!(self.chip_set, ChipSet::Aga)
+    }
+
+    /// The number of bitplanes that BPLCON0 asks for. AGA: bit 4 is BPU3,
+    /// and with it there are eight (Schimanski, page 563).
+    fn plane_count(&self) -> u8 {
+        if self.is_aga() && self.bplcon0 & BPLCON0_BPU3 != 0 {
+            8
+        } else {
+            (self.bplcon0 >> 12 & 7) as u8
+        }
     }
 
     /// ECS: the beam counters end where HTOTAL and VTOTAL say (Appendix C,
@@ -986,7 +1026,7 @@ impl Agnus {
     fn effective_standard(&self) -> VideoStandard {
         match self.chip_set {
             ChipSet::Ocs => self.standard,
-            ChipSet::Ecs => {
+            ChipSet::Ecs | ChipSet::Aga => {
                 if self.beamcon0 & BEAMCON0_PAL != 0 {
                     VideoStandard::Pal
                 } else {

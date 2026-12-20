@@ -148,7 +148,7 @@ impl Machine {
         // Everything as at power-on, without the processor's reset
         // sequence: the state has what came of that.
         let mut machine = Self {
-            cpu: Cpu::new(),
+            cpu: Cpu::with_model(config.model.processor()),
             board: Board::with_shared_rom(config, rom),
             instructions: 0,
             held_in_reset: false,
@@ -169,6 +169,10 @@ impl Machine {
             Ok(())
         })?;
         sections.read(tag::CPU, |r| cpu.load_state(r))?;
+        ensure(
+            cpu.model() == config.model.processor(),
+            "the processor is not the one of the model",
+        )?;
         board.load_state(sections, info, disks)?;
         Ok(machine)
     }

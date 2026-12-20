@@ -37,7 +37,7 @@ pub enum RegisterUse {
 /// `chips`. An odd offset is the low byte of the register below it.
 #[must_use]
 pub const fn register_use(offset: u16, chips: ChipSet) -> RegisterUse {
-    let ecs = matches!(chips, ChipSet::Ecs);
+    let ecs = chips.is_enhanced();
     let enhanced = if ecs {
         RegisterUse::Write
     } else {

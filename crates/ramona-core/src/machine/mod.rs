@@ -1,4 +1,4 @@
-//! The machine: an Amiga 500 put together from the chips of this crate.
+//! The machine: an Amiga put together from the chips of this crate.
 //!
 //! [`Machine`] owns the processor, the custom chips, the two 8520s, the
 //! disk drives, the keyboard and the memory, and connects them as the
@@ -204,10 +204,43 @@
 //! The setting is part of a saved state, and it stays as it is when the
 //! machine is reset or turned off and on.
 //!
+//! # The Amiga 1200
+//!
+//! What is said above is the Amiga 500 and 500 Plus. The board of the
+//! Amiga 1200 ([`Model::A1200`]) differs in this (A1200 schematics; the
+//! sheets are named at each place):
+//!
+//! - The processor is an MC68EC020 with four clock periods in a colour
+//!   clock instead of two ([`Model::clocks_per_colour_clock`]).
+//! - A bus cycle that nothing holds up takes three clock periods
+//!   ([`BUS_CYCLE_CLOCKS_EC020`]).
+//! - Chip memory and the ROM are 32 bits wide. A cycle to Chip memory waits
+//!   for a slot by the rules above and can move a long word in it.
+//! - The custom registers and the 8520s are a port of 16 bits.
+//!
+//! - The chips are the AGA ones: Alice with eight bit-planes and fetches of
+//!   up to four words ([`crate::agnus::FetchMode`]), and Lisa with 256
+//!   colours of 24 bits ([`crate::denise::Revision::Aga`]). Scan doubling is
+//!   not there.
+//!
+//! UNDOCUMENTED: what VPOSR and DENISEID say on these chips. Here both
+//! identify the Enhanced Chip Set, so a program that asks them does not find
+//! AGA: see [`crate::agnus::beam::identification`] and
+//! [`crate::denise::timing::LISAID`].
+//!
+//! UNDOCUMENTED: how the ROM gets out of the way of Chip memory after a
+//! reset. The pin of CIA-A that does it on the other models is not connected
+//! (schematics, sheet 7), and the gate array must do it in some other way.
+//! Here the bit of CIA-A works as on the other models, which is what the
+//! manual tells programs to use.
+//!
+//! The registers of the gate array, the IDE port and the card slot are not
+//! modelled: their addresses are empty.
+//!
 //! # What is not there
 //!
-//! The battery-backed clock of the A501 memory expansion, expansion boards (autoconfig), devices on the serial and
-//! parallel ports, the light pen, proportional controllers (the pot inputs
+//! The battery-backed clocks of the A501 memory expansion and the A1200,
+//! expansion boards (autoconfig), devices on the serial and parallel ports, the light pen, proportional controllers (the pot inputs
 //! carry only the buttons), the audio filters, and bus errors.
 //!
 //! A program that reaches for one of these gets what an empty machine
@@ -247,8 +280,8 @@ pub use config::{
     MachineConfig, MachineError, Model, ROM_SIZE_256K, ROM_SIZE_512K, SLOW_MEMORY_MAX,
 };
 pub use cpu_bus::{
-    BUS_CYCLE_CLOCKS, CHIP_BUS_LEAD_CLOCKS, CHIP_BUS_WAIT_LIMIT_CCKS, E_CYCLE_CLOCKS,
-    E_CYCLE_MIN_CLOCKS,
+    BUS_CYCLE_CLOCKS, BUS_CYCLE_CLOCKS_EC020, CHIP_BUS_LEAD_CLOCKS, CHIP_BUS_LEAD_CLOCKS_EC020,
+    CHIP_BUS_WAIT_LIMIT_CCKS, E_CYCLE_CLOCKS, E_CYCLE_MIN_CLOCKS,
 };
 pub use video::{BYTES_PER_PIXEL, FRAME_HEIGHT, FRAME_WIDTH};
 
@@ -261,6 +294,9 @@ pub const NTSC_CLOCK_HZ: u32 = 2 * crate::agnus::beam::NTSC_CCK_PER_SECOND;
 
 /// The longest [`Machine::run_frame`] runs without a field ending, in clock
 /// periods: the time of two long PAL fields.
+///
+/// For the A1200, whose processor has twice as many clock periods in that
+/// time, it is doubled.
 pub const RUN_FRAME_LIMIT_CLOCKS: u64 = 2 * 313 * 227 * 2;
 
 /// How long the processor is taken to do nothing per step while the reset
@@ -300,7 +336,7 @@ pub struct Joystick {
     pub right: bool,
 }
 
-/// An Amiga 500. See the [module documentation](self).
+/// An Amiga. See the [module documentation](self).
 ///
 /// # Copies
 ///
@@ -339,7 +375,7 @@ impl Machine {
             return Err(MachineError::RomSize(rom.len()));
         }
         let mut machine = Self {
-            cpu: Cpu::new(),
+            cpu: Cpu::with_model(config.model.processor()),
             board: Board::new(config, rom),
             instructions: 0,
             held_in_reset: false,
@@ -379,7 +415,7 @@ impl Machine {
             board.battery_clock = Some(clock);
         }
         self.board = board;
-        self.cpu = Cpu::new();
+        self.cpu = Cpu::with_model(self.board.config.model.processor());
         self.instructions = 0;
         self.held_in_reset = false;
         self.start_processor();
@@ -397,7 +433,8 @@ impl Machine {
     /// The processor's reset sequence, [`PROCESSOR_START_CLOCKS`] after the
     /// chips have started.
     fn start_processor(&mut self) {
-        self.board.idle(PROCESSOR_START_CLOCKS);
+        let per_cck = self.board.config.model.clocks_per_colour_clock();
+        self.board.idle(PROCESSOR_START_CLOCKS / 2 * per_cck);
         self.cpu.reset(&mut self.board);
     }
 
@@ -449,7 +486,7 @@ impl Machine {
     /// hanging the host.
     pub fn run_frame(&mut self) -> bool {
         let frames = self.board.video.frames();
-        let limit = self.board.clock + RUN_FRAME_LIMIT_CLOCKS;
+        let limit = self.board.clock + RUN_FRAME_LIMIT_CLOCKS / 2 * self.board.cck_clocks;
         while self.board.video.frames() == frames {
             if self.board.clock >= limit {
                 return false;
@@ -476,13 +513,16 @@ impl Machine {
         self.board.clock
     }
 
-    /// Clock periods per second: [`PAL_CLOCK_HZ`] or [`NTSC_CLOCK_HZ`].
+    /// Clock periods per second: [`PAL_CLOCK_HZ`] or [`NTSC_CLOCK_HZ`], and
+    /// twice that for the A1200.
     #[must_use]
     pub fn clock_hz(&self) -> u32 {
-        match self.board.config.video {
+        let config = &self.board.config;
+        let hz = match config.video {
             crate::agnus::VideoStandard::Pal => PAL_CLOCK_HZ,
             crate::agnus::VideoStandard::Ntsc => NTSC_CLOCK_HZ,
-        }
+        };
+        hz / 2 * config.model.clocks_per_colour_clock()
     }
 
     /// Colour clocks the chips have completed since power-on.

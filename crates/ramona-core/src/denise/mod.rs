@@ -135,6 +135,7 @@
 mod bitplanes;
 mod collision;
 mod joy;
+mod lisa;
 mod priority;
 pub mod registers;
 mod sprites;
@@ -144,6 +145,7 @@ pub mod timing;
 
 use bitplanes::{Bitplanes, PlayfieldMode, playfield_mode};
 use collision::Collisions;
+use lisa::Lisa;
 use priority::{DualLayer, Priorities, dual_playfield_layer, front_sprite, sprite_in_front_of};
 use sprites::Sprites;
 
@@ -162,6 +164,16 @@ pub enum Revision {
     /// The enhanced Denise, 8373 (AHRM appendix C). See "Enhanced chip
     /// set" in the [module text](self).
     Enhanced,
+    /// The AGA chip Lisa. See the text of the module `lisa`.
+    Aga,
+}
+
+impl Revision {
+    /// Whether the chip has what the enhanced Denise added.
+    #[must_use]
+    pub const fn is_enhanced(self) -> bool {
+        matches!(self, Revision::Enhanced | Revision::Aga)
+    }
 }
 
 /// What kind of Denise this is. It does not change while the chip runs.
@@ -225,6 +237,11 @@ pub struct Pixel {
     /// The colour: red in bits 11-8, green in bits 7-4, blue in bits 3-0
     /// (AHRM chapter 3, Table 3-3). Bits 15-12 are 0.
     pub rgb: u16,
+    /// AGA: the lower four bits of the three components, laid out like
+    /// `rgb`, which has the upper four. The other chips have no such bits:
+    /// here they are then the same as `rgb`, so that a component goes from
+    /// `$00` to `$FF` (see [`rgb12_to_rgb888`]).
+    pub fine: u16,
     /// The pixel is in vertical blanking and must be shown black. `rgb` is
     /// then still what the chip would have selected.
     pub blank: bool,
@@ -304,6 +321,10 @@ pub struct Denise {
     collisions: Collisions,
     counters: joy::Counters,
 
+    /// AGA: the display side of the chip. If it is there, everything above
+    /// but the counters rests.
+    lisa: Option<Box<Lisa>>,
+
     /// Delayed register writes, oldest first.
     pending: [PendingWrite; PENDING_WRITES],
     /// How many entries of `pending` are in use.
@@ -350,6 +371,7 @@ impl Denise {
             sprites: Sprites::default(),
             collisions: Collisions::default(),
             counters: joy::Counters::default(),
+            lisa: (config.revision == Revision::Aga).then(|| Box::new(Lisa::new())),
             pending: [PendingWrite::default(); PENDING_WRITES],
             pending_len: 0,
         };
@@ -383,10 +405,37 @@ impl Denise {
     /// [`timing::register_write_delay`] names, which is the first pixel of
     /// the next [`Denise::tick`].
     pub fn write_register(&mut self, offset: u16, value: u16) {
+        if let Some(lisa) = &mut self.lisa {
+            if offset == registers::JOYTEST {
+                self.counters.write_test(value);
+            } else {
+                lisa.write_register(offset, value);
+            }
+            return;
+        }
         if !owns_register(offset) {
             return;
         }
         self.write_register_delayed(offset, value, timing::register_write_delay(offset));
+    }
+
+    /// Delivers the words that a DMA channel fetched in one slot to a data
+    /// register: one, or two or four on the AGA chip. The other chips take
+    /// the first.
+    pub fn write_wide(&mut self, offset: u16, words: &[u16]) {
+        if let Some(lisa) = &mut self.lisa {
+            lisa.write_wide(offset, words);
+        } else if let Some(&word) = words.first() {
+            self.write_register(offset, word);
+        }
+    }
+
+    /// The reset line of the board: what it does to the registers that only
+    /// the AGA chip has.
+    pub fn reset_line(&mut self) {
+        if let Some(lisa) = &mut self.lisa {
+            lisa.reset_line();
+        }
     }
 
     /// Applies a write after `delay` more high-resolution pixels.
@@ -554,7 +603,10 @@ impl Denise {
         match offset {
             registers::JOY0DAT => Some(self.counters.read(0)),
             registers::JOY1DAT => Some(self.counters.read(1)),
-            registers::CLXDAT => Some(self.collisions.read_data()),
+            registers::CLXDAT => Some(match &mut self.lisa {
+                Some(lisa) => lisa.read_collisions(),
+                None => self.collisions.read_data(),
+            }),
             // ECS: "The original Denise (8362) does not have this register,
             // so whatever value is left over on the bus from the last cycle
             // will be there. The enhanced HighRes Denise (8373) will return
@@ -562,6 +614,7 @@ impl Denise {
             registers::DENISEID => match self.config.revision {
                 Revision::Original => None,
                 Revision::Enhanced => Some(timing::DENISEID_UPPER_BITS | 0x00FC),
+                Revision::Aga => Some(timing::LISAID),
             },
             _ => None,
         }
@@ -571,6 +624,9 @@ impl Denise {
     /// tests.
     #[must_use]
     pub fn peek_clxdat(&self) -> u16 {
+        if let Some(lisa) = &self.lisa {
+            return lisa.collisions();
+        }
         self.collisions.data()
     }
 
@@ -579,13 +635,20 @@ impl Denise {
     /// and tests.
     #[must_use]
     pub fn bplcon0(&self) -> u16 {
+        if let Some(lisa) = &self.lisa {
+            return lisa.bplcon0();
+        }
         self.bplcon0
     }
 
     /// The twelve bits of colour register `index` (0 is COLOR00), or 0 for
-    /// an index above 31. For debuggers and tests.
+    /// an index above 31 (255 on the AGA chip, whose upper four bits of each
+    /// component these are). For debuggers and tests.
     #[must_use]
     pub fn colour(&self, index: usize) -> u16 {
+        if let Some(lisa) = &self.lisa {
+            return lisa::pack(lisa.colour(index) >> 4);
+        }
         self.colours.get(index).copied().unwrap_or(0)
     }
 
@@ -593,6 +656,9 @@ impl Denise {
     /// last write to SPRxCTL. For debuggers and tests.
     #[must_use]
     pub fn armed_sprites(&self) -> u8 {
+        if let Some(lisa) = &self.lisa {
+            return lisa.armed_sprites();
+        }
         self.sprites.armed()
     }
 
@@ -651,11 +717,15 @@ impl Denise {
     /// delivered before the call. Another value of `h` is taken modulo the
     /// length of the line.
     pub fn tick(&mut self, h: u16, vertical: VerticalState) -> [Pixel; 4] {
+        if let Some(lisa) = &mut self.lisa {
+            return lisa.tick(h, vertical);
+        }
         if self.bitplanes.superhires() {
             return self.tick_superhires(h, vertical);
         }
         let mut out = [Pixel {
             rgb: 0,
+            fine: 0,
             blank: vertical.blanking,
         }; 4];
         let mut planes = 0;
@@ -684,6 +754,7 @@ impl Denise {
                 rgb = self.pixel(planes, sprites, inside);
             }
             pixel.rgb = rgb;
+            pixel.fine = rgb;
         }
         out
     }
@@ -697,6 +768,7 @@ impl Denise {
     fn tick_superhires(&mut self, h: u16, vertical: VerticalState) -> [Pixel; 4] {
         let mut out = [Pixel {
             rgb: 0,
+            fine: 0,
             blank: vertical.blanking,
         }; 4];
         let mut sprites = [0; 2];
@@ -714,6 +786,7 @@ impl Denise {
             let left = self.bitplanes.step();
             let right = self.bitplanes.step();
             pixel.rgb = self.superhires_pair(left, right, sprites[half], inside);
+            pixel.fine = pixel.rgb;
         }
         out
     }
@@ -933,6 +1006,21 @@ const fn half_brite(rgb: u16) -> u16 {
 // ----- A saved state -----
 
 impl Denise {
+    /// Writes what only the AGA chip has into a section of its own.
+    pub(crate) fn save_lisa(&self, w: &mut Writer) {
+        if let Some(lisa) = &self.lisa {
+            lisa.save_state(w);
+        }
+    }
+
+    /// Reads what [`save_lisa`](Self::save_lisa) wrote.
+    pub(crate) fn load_lisa(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        match &mut self.lisa {
+            Some(lisa) => lisa.load_state(r),
+            None => Ok(()),
+        }
+    }
+
     /// Writes Denise into a saved state. (Version 2 of the section.)
     pub(crate) fn save_state(&self, w: &mut Writer) {
         let Self {
@@ -955,6 +1043,8 @@ impl Denise {
             sprites,
             collisions,
             counters,
+            // In a section of its own, see `save_lisa`.
+            lisa: _,
             pending,
             pending_len,
         } = self;
@@ -1003,6 +1093,8 @@ impl Denise {
             sprites,
             collisions,
             counters,
+            // In a section of its own, see `save_lisa`.
+            lisa: _,
             pending,
             pending_len,
         } = self;

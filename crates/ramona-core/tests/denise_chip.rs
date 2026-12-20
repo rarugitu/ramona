@@ -256,6 +256,7 @@ fn the_reset_state_is_a_black_line_with_nothing_on_it() {
     assert!(line.iter().all(|pixel| *pixel
         == Pixel {
             rgb: 0,
+            fine: 0,
             blank: false
         }));
     // With every register zero the display window is open from position 0

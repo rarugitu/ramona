@@ -25,6 +25,17 @@ pub enum ChipSet {
     Ocs,
     /// The Enhanced Chip Set (HRM Appendix C).
     Ecs,
+    /// The AGA chips of the Amiga 1200, with the Agnus called Alice. It does
+    /// everything the Enhanced Chip Set does.
+    Aga,
+}
+
+impl ChipSet {
+    /// Whether the chips have what the Enhanced Chip Set added.
+    #[must_use]
+    pub const fn is_enhanced(self) -> bool {
+        matches!(self, ChipSet::Ecs | ChipSet::Aga)
+    }
 }
 
 /// Colour clocks in a short line: horizontal positions `$00` to `$E2`
@@ -121,12 +132,14 @@ pub const fn vertical_blank_stop(standard: VideoStandard) -> u16 {
 /// Source: HRM Appendix C, "Determining Chip Revisions": `$10` for the NTSC
 /// Agnus, `$00` for the PAL Agnus, `$20` for the high-resolution (ECS) Agnus
 /// in PAL and `$30` in NTSC.
+///
+/// UNDOCUMENTED: what Alice shows. Here it is what the ECS Agnus shows.
 pub const fn identification(standard: VideoStandard, chip_set: ChipSet) -> u16 {
     match (chip_set, standard) {
         (ChipSet::Ocs, VideoStandard::Pal) => 0x00,
         (ChipSet::Ocs, VideoStandard::Ntsc) => 0x10,
-        (ChipSet::Ecs, VideoStandard::Pal) => 0x20,
-        (ChipSet::Ecs, VideoStandard::Ntsc) => 0x30,
+        (ChipSet::Ecs | ChipSet::Aga, VideoStandard::Pal) => 0x20,
+        (ChipSet::Ecs | ChipSet::Aga, VideoStandard::Ntsc) => 0x30,
     }
 }
 
