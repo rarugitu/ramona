@@ -13,7 +13,7 @@ import { diskBytes, DISK_SIZE, dmsLikeBytes, namedDisk, TRACK_SIZE } from '../di
 import { testRomColour, testTrackData } from '../test-rom.ts';
 import { storedZip } from '../zip.ts';
 import { expect, test } from './fixtures.ts';
-import { expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors, watchRequests } from './helpers.ts';
+import { downloadName, expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors, watchRequests } from './helpers.ts';
 import { expectPicture, openMachineWithTestRom } from './machine-helpers.ts';
 
 interface TestFile {
@@ -371,7 +371,7 @@ test('disks are reordered, split off into a game of their own and merged back, b
   await expect.poll(names).toEqual(['Disk 1: data.adf', 'Disk 2: program.adf', 'Disk 3: scores.adf', 'Disk 4: Save disk.adf']);
   await expect(card.locator('li.game-disk').nth(3).locator('.game-disk-facts')).toHaveText('A blank disk, not formatted.');
   const [download] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Download Save disk.adf as ADF' }).click()]);
-  expect(download.suggestedFilename()).toBe('Save disk.adf');
+  expect(download.suggestedFilename()).toMatch(downloadName('Save disk.adf'));
   const blank = await bytesOf(download);
   expect(blank.length).toBe(DISK_SIZE);
   expect(blank.every((byte) => byte === 0)).toBe(true);

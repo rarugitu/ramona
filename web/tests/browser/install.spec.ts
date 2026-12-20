@@ -46,10 +46,12 @@ test('the page names a manifest whose addresses stay in the folder of the app, a
 
 test('Chromium can install the app, and its start address works with no network after the browser was closed', async ({ ownSite, browserName, launchOptions }) => {
   test.skip(browserName !== 'chromium', 'only Chromium tells a test whether a page can be installed');
+  // Without a window Playwright starts a reduced Chromium of its own, which opens no app windows. The channel names the whole browser.
+  const whole = launchOptions.executablePath === undefined ? { ...launchOptions, channel: 'chromium' } : launchOptions;
   const profile = mkdtempSync(path.join(os.tmpdir(), 'ramona-profile-'));
   try {
     // A browser with a profile of its own: private windows cannot install anything.
-    const first = await chromium.launchPersistentContext(profile, launchOptions);
+    const first = await chromium.launchPersistentContext(profile, whole);
     const page = await first.newPage();
     await page.goto(ownSite.appUrl);
     await expect(page.locator('#offline-status')).toHaveText('Ready for offline use.', { timeout: 20_000 });
@@ -62,7 +64,7 @@ test('Chromium can install the app, and its start address works with no network 
 
     // The network is gone, and the browser starts anew with the address an installed app opens, in a window without bars.
     await ownSite.server.close();
-    const second = await chromium.launchPersistentContext(profile, { ...launchOptions, args: [...(launchOptions.args ?? []), `--app=${ownSite.appUrl}`] });
+    const second = await chromium.launchPersistentContext(profile, { ...whole, args: [...(whole.args ?? []), `--app=${ownSite.appUrl}`] });
     const app = second.pages().find((candidate) => candidate.url().startsWith(ownSite.appUrl)) ?? (await second.waitForEvent('page'));
     await expect(app.locator('html[data-app="started"]')).toBeAttached({ timeout: 15_000 });
     await expect(app.locator('#offline-status')).toHaveText('Ready for offline use.');

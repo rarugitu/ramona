@@ -110,6 +110,15 @@ export async function expectBasicAccessibility(page: Page): Promise<void> {
   expect(problems, problems.join('\n')).toEqual([]);
 }
 
+/**
+ * The name a download may have when the app called it `name`: WebKit as
+ * Playwright runs it on some systems puts an underscore for a space.
+ */
+export function downloadName(name: string): RegExp {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped.replaceAll(' ', '[ _]')}$`);
+}
+
 /** Whether the page fits its window without scrolling sideways. */
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

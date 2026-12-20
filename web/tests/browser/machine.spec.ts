@@ -8,7 +8,7 @@ import { deflateRawSync, gzipSync } from 'node:zlib';
 import { testRomColour } from '../test-rom.ts';
 import { storedZip } from '../zip.ts';
 import { expect, test } from './fixtures.ts';
-import { expectBasicAccessibility, expectNoSidewaysScroll, madeUpBytes, openApp, watchErrors, watchRequests } from './helpers.ts';
+import { downloadName, expectBasicAccessibility, expectNoSidewaysScroll, madeUpBytes, openApp, watchErrors, watchRequests } from './helpers.ts';
 import { expectPicture, MOD, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
 
 const DISK_SIZE = 901_120;
@@ -296,7 +296,7 @@ test('disks go into the drive from ADF, ADZ and ZIP files, and come out again', 
     page.waitForEvent('download'),
     df0.getByRole('button', { name: 'Download the disk in DF0 as ADF' }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe('Made up.adf');
+  expect(download.suggestedFilename()).toMatch(downloadName('Made up.adf'));
   const saved = await download.createReadStream().then(async (stream) => {
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(chunk as Buffer);
@@ -403,7 +403,7 @@ test('what the machine writes to a disk is stored in the browser, and nothing ha
     page.waitForEvent('download'),
     df0.getByRole('button', { name: 'Download the disk in DF0 as ADF' }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe('Save disk.adf');
+  expect(download.suggestedFilename()).toMatch(downloadName('Save disk.adf'));
   await expect(df0).toContainText(
     'Save disk.adf was handed to the browser as a download. 1 track that the machine wrote cannot be stored in an ADF file',
   );

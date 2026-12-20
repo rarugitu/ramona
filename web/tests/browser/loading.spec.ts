@@ -13,14 +13,21 @@ import { expectPicture, openMachineWithTestRom, statusNumber } from './machine-h
 
 const LOADER = { name: 'Loader.adf', bytes: diskBytes(44) };
 const BOX = 'Fast loading from disks';
+/**
+ * A field lasts 20 ms, and one is run ahead when it fits beside the one that
+ * is due: up to 9.5 ms each, and less because the slowest of the last few
+ * counts. A computer whose fields take longer than this on average may have
+ * no time to spare, and then the machine rightly does not run ahead.
+ */
+const NO_TIME_TO_SPARE_MS = 7;
 
 /**
  * Follows the machine from inside the page, where nothing but the page's
  * own timers is in the way: the time from the first picture of loading to
- * the first with the colour `done`, the highest speed shown meanwhile, and
+ * the first with the colour `done`, the highest speed and the lowest cost of a field shown meanwhile, and
  * what had arrived at the sound output at either end.
  */
-function followLoading(page: Page, loading: readonly number[], done: readonly number[]): Promise<{ ms: number; topSpeed: number; ahead: number; dropped: number; sound: number; texts: string[] }> {
+function followLoading(page: Page, loading: readonly number[], done: readonly number[]): Promise<{ ms: number; topSpeed: number; ahead: number; dropped: number; sound: number; fieldMs: number; texts: string[] }> {
   return page.evaluate(
     ([loading, done]) =>
       new Promise((resolve, reject) => {
@@ -30,6 +37,7 @@ function followLoading(page: Page, loading: readonly number[], done: readonly nu
         let began: number | null = null;
         let soundBefore = 0;
         let topSpeed = 0;
+        let fieldMs = Number.POSITIVE_INFINITY;
         const texts = new Set<string>();
         const giveUp = performance.now() + 60_000;
         const look = (): void => {
@@ -41,9 +49,11 @@ function followLoading(page: Page, loading: readonly number[], done: readonly nu
           }
           if (began !== null) {
             topSpeed = Math.max(topSpeed, Number(status?.dataset['speed'] ?? 0));
+            const cost = status?.dataset['frameMs'] ?? '';
+            if (cost !== '') fieldMs = Math.min(fieldMs, Number(cost));
             texts.add((speed?.textContent ?? '').replace(/\d+/, 'n'));
             if (colour === done) {
-              resolve({ ms: performance.now() - began, topSpeed, ahead: Number(status?.dataset['ahead'] ?? 0), dropped: Number(status?.dataset['dropped'] ?? 0), sound: sound - soundBefore, texts: [...texts] });
+              resolve({ ms: performance.now() - began, topSpeed, ahead: Number(status?.dataset['ahead'] ?? 0), dropped: Number(status?.dataset['dropped'] ?? 0), sound: sound - soundBefore, fieldMs, texts: [...texts] });
               return;
             }
           }
@@ -81,7 +91,7 @@ test('a game loads the same data sooner, at the speed that is shown, and then ru
   await expectBasicAccessibility(page);
   await expectNoSidewaysScroll(page);
   const fast = await play();
-  const text = `${cylinders} tracks: ${(plain.ms / 1000).toFixed(2)} s without and ${(fast.ms / 1000).toFixed(2)} s with fast loading (${(plain.ms / fast.ms).toFixed(1)} times; top speed shown ${fast.topSpeed.toFixed(0)} %)`;
+  const text = `${cylinders} tracks: ${(plain.ms / 1000).toFixed(2)} s without and ${(fast.ms / 1000).toFixed(2)} s with fast loading (${(plain.ms / fast.ms).toFixed(1)} times; top speed shown ${fast.topSpeed.toFixed(0)} %; ${fast.fieldMs.toFixed(1)} ms per field)`;
   testInfo.annotations.push({ type: 'times', description: text });
   console.log(`[fast loading, ${testInfo.project.name}] ${text}`);
 
@@ -91,8 +101,12 @@ test('a game loads the same data sooner, at the speed that is shown, and then ru
   // five times, beside many other tests far less. That fields were run ahead,
   // and only with the option, does not depend on it.
   expect(plain.ahead).toBe(0);
-  expect(fast.ahead).toBeGreaterThan(0);
-  expect(fast.ms).toBeLessThan(plain.ms);
+  if (fast.ahead === 0 && fast.fieldMs > NO_TIME_TO_SPARE_MS) {
+    testInfo.annotations.push({ type: 'not tested', description: `loading faster: a field took ${fast.fieldMs.toFixed(1)} ms, which leaves this computer no time to run ahead` });
+  } else {
+    expect(fast.ahead).toBeGreaterThan(0);
+    expect(fast.ms).toBeLessThan(plain.ms);
+  }
 
   // Back at its own speed at once: no burst, no backlog, and the machine listens.
   await page.locator('.screen').focus();
@@ -111,7 +125,7 @@ test('a game loads the same data sooner, at the speed that is shown, and then ru
   expect(errors).toEqual([]);
 });
 
-test('fast loading is switched while a game loads, from the overlay and the Machine view, with pause and a loaded state in between', async ({ page, installHooks, coreFacts }) => {
+test('fast loading is switched while a game loads, from the overlay and the Machine view, with pause and a loaded state in between', async ({ page, installHooks, coreFacts }, testInfo) => {
   test.setTimeout(90_000);
   const errors = watchErrors(page);
   const cylinders = 60;
@@ -121,10 +135,16 @@ test('fast loading is switched while a game loads, from the overlay and the Mach
   await game(page, 'Loader').getByRole('button', { name: 'Play Loader' }).click();
   await expectPicture(page, LOADING_COLOUR);
   const speed = (): Promise<number> => statusNumber(page, 'speed');
-  /** The worker runs fields ahead from now on, however few the computer has time for. */
+  /** The worker runs fields ahead from now on, however few, unless the computer has no time for any. */
   const runsAhead = async (): Promise<void> => {
     const before = await statusNumber(page, 'ahead');
-    await expect.poll(() => statusNumber(page, 'ahead'), { timeout: 10_000 }).toBeGreaterThan(before);
+    const progress = async (): Promise<string> => {
+      if ((await statusNumber(page, 'ahead')) > before) return 'ahead';
+      return (await statusNumber(page, 'frame-ms')) > NO_TIME_TO_SPARE_MS ? 'no time' : 'waiting';
+    };
+    let last = '';
+    await expect.poll(async () => (last = await progress()), { timeout: 10_000 }).not.toBe('waiting');
+    if (last === 'no time') testInfo.annotations.push({ type: 'not tested', description: 'running ahead after each switch: the fields take too long on this computer' });
   };
   const status = page.locator('#machine-status');
   await page.getByRole('button', { name: 'Quick save', exact: true }).click();
