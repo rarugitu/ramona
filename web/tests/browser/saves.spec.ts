@@ -228,8 +228,18 @@ test('quick save and quick load bring an earlier moment back, three states each 
   await expectPicture(page, AFTER.a, 'the quick save is back');
   await expect(status(page)).toHaveText(`Quick save is loaded. "Undo load" (${MOD}+U) brings back the machine and the disks as they were before.`);
   await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
-  const frames = await statusNumber(page, 'frames');
-  await expect.poll(() => statusNumber(page, 'frames')).toBeGreaterThan(frames);
+  // The count of fields grows. Right after the load the status can still
+  // show the count of the machine before it, which is higher; so two
+  // readings in a row are compared.
+  let frames = await statusNumber(page, 'frames');
+  await expect
+    .poll(async () => {
+      const now = await statusNumber(page, 'frames');
+      const grew = now > frames;
+      frames = now;
+      return grew;
+    })
+    .toBe(true);
 
   // Undo load (requirement SAVE-7): the machine as it was just before the load.
   await undo.click();
