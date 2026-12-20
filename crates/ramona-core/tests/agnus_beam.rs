@@ -244,6 +244,9 @@ fn vposr_identifies_the_chip() {
     assert_eq!(id(VideoStandard::Ntsc, ChipSet::Ocs), 0x1000);
     assert_eq!(id(VideoStandard::Pal, ChipSet::Ecs), 0x2000);
     assert_eq!(id(VideoStandard::Ntsc, ChipSet::Ecs), 0x3000);
+    // Alice: at least $20, with one of the two lowest bits set.
+    assert_eq!(id(VideoStandard::Pal, ChipSet::Aga), 0x2200);
+    assert_eq!(id(VideoStandard::Ntsc, ChipSet::Aga), 0x3200);
 }
 
 #[test]

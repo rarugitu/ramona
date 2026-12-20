@@ -215,7 +215,8 @@
 //! - A bus cycle that nothing holds up takes three clock periods
 //!   ([`BUS_CYCLE_CLOCKS_EC020`]).
 //! - Chip memory and the ROM are 32 bits wide. A cycle to Chip memory waits
-//!   for a slot by the rules above and can move a long word in it.
+//!   for a slot by the rules above, except that the processor can have the
+//!   odd positions too ([`cpu_can_use`]), and can move a long word in it.
 //! - The custom registers and the 8520s are a port of 16 bits.
 //!
 //! - The chips are the AGA ones: Alice with eight bit-planes and fetches of
@@ -223,9 +224,8 @@
 //!   colours of 24 bits ([`crate::denise::Revision::Aga`]). Scan doubling is
 //!   not there.
 //!
-//! UNDOCUMENTED: what VPOSR and DENISEID say on these chips. Here both
-//! identify the Enhanced Chip Set, so a program that asks them does not find
-//! AGA: see [`crate::agnus::beam::identification`] and
+//! UNDOCUMENTED: what VPOSR and DENISEID say on these chips. For the values
+//! that were chosen see [`crate::agnus::beam::identification`] and
 //! [`crate::denise::timing::LISAID`].
 //!
 //! UNDOCUMENTED: how the ROM gets out of the way of Chip memory after a

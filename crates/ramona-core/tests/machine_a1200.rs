@@ -94,7 +94,49 @@ fn a_long_word_goes_to_chip_memory_in_one_cycle_and_to_registers_in_two() {
         writes,
         [0x1000, 0x1006, 0x1008, CUSTOM + 0x080, CUSTOM + 0x082]
     );
-    assert!(machine.chip_bus_log().iter().all(|event| event.h & 1 == 0));
+    // Two cycles of the processor are never in neighbouring colour clocks.
+    let log = machine.chip_bus_log();
+    assert!(log.windows(2).all(|pair| pair[1].cck - pair[0].cck >= 2));
+}
+
+#[test]
+fn the_processor_keeps_running_while_the_copper_loads_colours() {
+    const LIST: usize = 0x3000;
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.put(move_(Sz::L, Ea::Imm(LIST as u32), Ea::AbsL(CUSTOM + 0x080)));
+    asm.put(move_(Sz::W, Ea::Imm(0x8280), Ea::AbsL(CUSTOM + 0x096)));
+    let end = asm.here();
+    // MOVE.W D0,$2000.L and BRA.S back to it.
+    asm.put(vec![0x33C0, 0x0000, 0x2000, 0x60F8]);
+    let mut machine = Machine::new(MachineConfig::a1200(), rom_of(&asm)).unwrap();
+    // 560 times MOVE to COLOR00, about as many as it takes to load all 256
+    // colours in 24 bits with their banks, and the end of the list.
+    let list = &mut machine.chip_memory_mut()[LIST..];
+    for entry in list.as_chunks_mut::<4>().0.iter_mut().take(560) {
+        entry.copy_from_slice(&[0x01, 0x80, 0x00, 0x0F]);
+    }
+    list[560 * 4..561 * 4].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFE]);
+    run_to(&mut machine, end, 1000);
+    machine.run_frame();
+    // From before the list starts, at the top of the field, to its end.
+    machine.record_chip_bus(true);
+    machine.run_frame();
+    machine.run_frame();
+    let log = machine.chip_bus_log();
+    let writes = log.iter().filter(|event| event.address == 0x2000);
+    let longest = writes.map(|event| event.waited).max();
+    assert!(longest < Some(16), "waited {longest:?} colour clocks");
+}
+
+#[test]
+fn a_program_that_asks_the_chips_finds_aga() {
+    let machine = a1200(|asm| {
+        asm.put(move_(Sz::W, Ea::AbsL(CUSTOM + 0x004), Ea::D(1)));
+        asm.put(move_(Sz::W, Ea::AbsL(CUSTOM + 0x07C), Ea::D(2)));
+    });
+    assert_eq!(machine.cpu().d(1) & 0x7F00, 0x2200);
+    assert_eq!(machine.cpu().d(2) & 0x00FF, 0x00F8);
 }
 
 #[test]

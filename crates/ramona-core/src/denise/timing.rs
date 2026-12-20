@@ -201,7 +201,8 @@ pub const DENISEID_UPPER_BITS: u16 = 0x0000;
 
 /// DENISEID of the AGA chip.
 ///
-/// UNDOCUMENTED: no source this project may use gives the value. A program
-/// that looks here for the AGA chips does not find them with the one chosen,
-/// which is the enhanced chip's.
-pub const LISAID: u16 = DENISEID_UPPER_BITS | 0x00FC;
+/// UNDOCUMENTED: no manual gives the value, and it has not been confirmed on a
+/// real machine.
+///
+/// What was chosen: `$F8` in the lower eight bits.
+pub const LISAID: u16 = DENISEID_UPPER_BITS | 0x00F8;

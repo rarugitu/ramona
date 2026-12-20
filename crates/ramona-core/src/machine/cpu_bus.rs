@@ -27,7 +27,7 @@ pub const BUS_CYCLE_CLOCKS_EC020: u64 = 3;
 ///
 /// UNDOCUMENTED: how the gate arrays of the A1200 arbitrate. Here as on the
 /// other models: the transfer is in the first colour clock from then on that
-/// is granted, the processor has the even-numbered ones, and the cycle ends
+/// is granted (see [`cpu_can_use`](super::cpu_can_use)), and the cycle ends
 /// when that colour clock ends. So Chip memory gives the processor at most
 /// one long word every two colour clocks.
 pub const CHIP_BUS_LEAD_CLOCKS_EC020: u64 = 1;
@@ -95,7 +95,7 @@ impl Board {
 
     /// The processor is the MC68EC020 of the A1200.
     #[inline]
-    fn is_ec020(&self) -> bool {
+    pub(super) fn is_ec020(&self) -> bool {
         self.cck_clocks == 4
     }
 

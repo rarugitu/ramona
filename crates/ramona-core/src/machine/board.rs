@@ -86,9 +86,18 @@ pub const READ_LOADS_WRITE_ONLY_REGISTER: bool = true;
 /// chapter 6, with Figure 6-10). The numbering is that of Figure 6-9, in
 /// which the fixed DMA channels have the odd positions, and it is the one
 /// the `agnus` module uses.
+///
+/// The sentence is about the 68000, whose bus cycle is as long as two colour
+/// clocks. The MC68EC020 of the A1200 has no such rhythm, and no source this
+/// project may use says which colour clocks the gate arrays give it.
+///
+/// UNDOCUMENTED: here it can have every one that is free. With the rule of
+/// the 68000 it would stand still while the Copper, which uses the same
+/// colour clocks, carries out MOVE after MOVE: for more than six lines while
+/// it loads 192 colours.
 #[inline]
-pub const fn cpu_can_use(h: u16) -> bool {
-    h & 1 == 0
+pub const fn cpu_can_use(h: u16, ec020: bool) -> bool {
+    ec020 || h & 1 == 0
 }
 
 /// The horizontal count at which a picture line ends and the next begins,
@@ -486,7 +495,7 @@ impl Board {
         // 5. The processor.
         let mut served = false;
         if let Some(access) = cpu {
-            if free && cpu_can_use(h) {
+            if free && cpu_can_use(h, self.is_ec020()) {
                 self.chip_bus_transfer(access);
                 served = true;
                 if let Some(log) = &mut self.log {
@@ -666,7 +675,7 @@ impl Board {
             // HRM chapter 6: with "blitter nasty" clear the blitter gives
             // the processor one cycle after three that it missed.
             if let Some(access) = cpu
-                && cpu_can_use(h)
+                && cpu_can_use(h, self.is_ec020())
                 && !self.agnus.blitter_nasty()
                 && access.missed >= BLITTER_YIELDS_AFTER_MISSED_CYCLES
             {
