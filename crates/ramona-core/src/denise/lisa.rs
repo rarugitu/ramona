@@ -44,6 +44,19 @@
 //!
 //! The other delays are those of [`timing`], as for the other two chips.
 //!
+//! # Where a wide piece appears
+//!
+//! A piece of two or four words is shown from the next multiple of its own
+//! width on, counted from where the picture of a normal data-fetch start,
+//! `$38`, begins. One that arrives before that waits, and the scroll delay
+//! moves the place, as a comparison with a counter of as many bits would.
+//!
+//! UNDOCUMENTED: no source describes this. It fits the scroll delay, which
+//! reaches over 64 low-resolution pixels, the width of the widest piece. For
+//! example, three pieces of four words that are fetched from `$48` to `$88`
+//! have their 192 pixels in the middle of a window from `$B1` to `$191`: the
+//! first one arrives half its width after a multiple and waits for the next.
+//!
 //! # What is missing
 //!
 //! Scan doubling (FMODE bits 14 and 15), the colour key and bit-plane key of
@@ -173,6 +186,11 @@ pub(super) struct Lisa {
     plane_mask: u8,
     /// How many units ago the planes of each playfield left.
     delay: [u16; 2],
+    /// BPL1DAT was written, and the next colour clock shows when.
+    loaded: bool,
+    /// Units by which the last piece of the planes arrived after a multiple
+    /// of its width. See the module text, "Where a wide piece appears".
+    late: u16,
     /// Bit p: the sprites of pair p are attached.
     attached: u8,
     border_blank: bool,
@@ -244,6 +262,8 @@ impl Lisa {
             sprite_units: 4,
             plane_mask: 0,
             delay: [0; 2],
+            loaded: false,
+            late: 0,
             attached: 0,
             border_blank: false,
             border_sprites: false,
@@ -320,6 +340,7 @@ impl Lisa {
                 self.data[plane] = left_aligned(words);
                 if plane == 0 {
                     self.shift = self.data;
+                    self.loaded = true;
                 }
             }
             SPR0POS..=SPR7DATB => {
@@ -426,7 +447,16 @@ impl Lisa {
         // resolution or for a width of fetch. Here all eight always do.
         let scroll = |bits: u16| (bits >> 10 & 3) << 6 | (bits & 0xF) << 2 | (bits >> 8 & 3);
         let latency = 4 * timing::BITPLANE_OUTPUT_DELAY;
-        self.delay = [latency + scroll(con1), latency + scroll(con1 >> 4)];
+        // The width can have changed since the last piece arrived.
+        let width = 8 * self.piece_cycles();
+        let late = if width > 64 { self.late % width } else { 0 };
+        let delay = |bits: u16| {
+            let scroll = scroll(bits);
+            // A piece that is too late for its place takes the next one.
+            let wait = if scroll >= late { 0 } else { width };
+            latency + scroll + wait - late
+        };
+        self.delay = [delay(con1), delay(con1 >> 4)];
 
         // Schimanski, page 568, HowToCode, and `SPRITERESN_*` in NDK
         // graphics/view.h: 1 is 140 ns, 2 is 70 ns, 3 is 35 ns.
@@ -444,6 +474,36 @@ impl Lisa {
         let border = con0 & BPLCON0_ENBPLCN3 != 0;
         self.border_blank = border && con3 & BPLCON3_BRDRBLNK != 0;
         self.border_sprites = border && con3 & BPLCON3_BRDSPRT != 0;
+    }
+
+    /// The colour clocks for which a piece of a plane lasts on the screen.
+    fn piece_cycles(&self) -> u16 {
+        let words = match self.fmode & 3 {
+            0 => 1,
+            3 => 4,
+            _ => 2,
+        };
+        2 * u16::from(self.pixel_units) * words
+    }
+
+    /// Takes over when the piece of the planes arrived that was written in
+    /// front of colour clock `h`. Plane 1, the last one, of a fetch from
+    /// `$38` comes at `$3F`.
+    ///
+    /// A piece that lasts for a fetch unit of eight colour clocks or less is
+    /// shown at once, as on the other chips.
+    fn piece_arrived(&mut self, h: u16) {
+        self.loaded = false;
+        let cycles = self.piece_cycles();
+        let late = if cycles > 8 {
+            8 * ((h + 1) % cycles)
+        } else {
+            0
+        };
+        if late != self.late {
+            self.late = late;
+            self.update();
+        }
     }
 
     /// Reads CLXDAT, which clears it.
@@ -473,6 +533,9 @@ impl Lisa {
     /// One colour clock: see [`Denise::tick`](super::Denise::tick).
     #[inline(never)]
     pub(super) fn tick(&mut self, h: u16, vertical: VerticalState) -> [Pixel; 4] {
+        if self.loaded {
+            self.piece_arrived(h);
+        }
         let mut out = [Pixel::default(); 4];
         for half in 0..2u16 {
             let x = timing::position(h, half);
@@ -736,6 +799,8 @@ impl Lisa {
             sprite_units: _,
             plane_mask: _,
             delay: _,
+            loaded,
+            late,
             attached: _,
             border_blank: _,
             border_sprites: _,
@@ -766,6 +831,9 @@ impl Lisa {
         w.u8(*armed);
         w.u8(*shifting);
         collisions.save_state(w);
+        // Since version 2.
+        w.bool(*loaded);
+        w.u16(*late);
     }
 
     pub(super) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -809,6 +877,16 @@ impl Lisa {
         self.shifting = r.u8()?;
         self.collisions.load_state(r)?;
         self.collisions.write_control_2(self.clxcon2);
+        // Version 1 showed every piece at once. The next piece sets both.
+        (self.loaded, self.late) = if r.version() >= 2 {
+            (r.bool()?, r.u16()?)
+        } else {
+            (false, 0)
+        };
+        ensure(
+            self.late < 256,
+            "a piece of a plane came later than the next one",
+        )?;
         self.update_attached();
         self.update();
         Ok(())

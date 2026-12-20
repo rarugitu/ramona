@@ -185,6 +185,7 @@
 //! | `BORD` | 2 | the right mouse button and the second fire button of each port, the setting of fast loading, the time until which the machine counts as loading | the right button as Paula's pin 9 shows it, the second button released, fast loading off, not loading until the next word from a disk |
 //! | `AGNS` | 2 | the registers of the programmable blanking and sync signals of the Enhanced Chip Set | 0 in them, the value before a program writes them |
 //! | `DENI` | 2 | for each sprite, the pixel that a sprite half a pixel late still has to show | none left over: version 1 had no such sprites |
+//! | `LISA` | 2 | when the last piece of the bit-planes arrived, which says where it is shown | one that came in time: version 1 showed every piece at once |
 //!
 //! Every state carries the version of the format and a version for each
 //! section (requirements C5 and SAVE-5, decision D56). A state is refused
@@ -310,7 +311,7 @@ pub(crate) mod tag {
     /// AGA, as the next two: what Alice has more than Agnus.
     pub const ALICE: Tag = version_1(b"ALIC");
     /// The display side of Lisa.
-    pub const LISA: Tag = version_1(b"LISA");
+    pub const LISA: Tag = version_2(b"LISA");
     /// The lower four bits of the colours in the picture.
     pub const FINE_COLOURS: Tag = version_1(b"FINE");
 

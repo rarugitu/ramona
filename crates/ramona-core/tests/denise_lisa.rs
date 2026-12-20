@@ -441,3 +441,31 @@ fn the_reset_line_puts_the_new_registers_back() {
     assert_eq!(line[FIRST], 0xAA_BBCC);
     assert_eq!(denise.read_register(DENISEID), Some(LISAID));
 }
+
+#[test]
+fn the_width_of_a_piece_can_change_after_one_that_came_late() {
+    const FMODE: u16 = 0x1FC;
+    const HIRES: u16 = 0x8000;
+    for late in 0..32 {
+        for fmode in 0..4 {
+            for resolution in [0, HIRES, SHRES] {
+                let mut denise = lisa();
+                denise.write_register(BPLCON0, 0x1000);
+                denise.write_register(FMODE, 3);
+                // A piece of four words, then another width, then a new piece.
+                let line = line(&mut denise, |h, denise| match h {
+                    _ if h == 0x3F + late => load(denise, &[1; 64]),
+                    _ if h == 0x44 + late => {
+                        denise.write_register(FMODE, fmode);
+                        denise.write_register(BPLCON0, 0x1000 | resolution);
+                    }
+                    0x9F => load(denise, &[1; 64]),
+                    _ => {}
+                });
+                // $9F is in time for a place of every width.
+                let start = 4 * 0x9F + 2 * usize::from(BITPLANE_OUTPUT_DELAY);
+                assert_eq!(line[start], colour(1), "{late} {fmode} {resolution:04X}");
+            }
+        }
+    }
+}

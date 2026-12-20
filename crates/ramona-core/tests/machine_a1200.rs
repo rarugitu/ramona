@@ -290,6 +290,17 @@ fn showing(fmode: u16) -> (Machine, Vec<u8>) {
 /// The same with a choice of BPLCON0, the data-fetch registers and the
 /// modulos.
 fn showing_as(fmode: u16, bplcon0: u16, fetch: (u16, u16), modulo: u16) -> (Machine, Vec<u8>) {
+    scrolled(fmode, bplcon0, fetch, modulo, 0)
+}
+
+/// The same with a choice of BPLCON1.
+fn scrolled(
+    fmode: u16,
+    bplcon0: u16,
+    fetch: (u16, u16),
+    modulo: u16,
+    bplcon1: u16,
+) -> (Machine, Vec<u8>) {
     let picture = picture();
     let mut asm = Asm::new();
     asm.boot();
@@ -311,7 +322,7 @@ fn showing_as(fmode: u16, bplcon0: u16, fetch: (u16, u16), modulo: u16) -> (Mach
         (reg::DDFSTRT, fetch.0),
         (reg::DDFSTOP, fetch.1),
         (reg::BPLCON0, bplcon0),
-        (reg::BPLCON1, 0x0000),
+        (reg::BPLCON1, bplcon1),
         (reg::BPLCON2, 0x0000),
         (reg::BPL1MOD, modulo),
         (reg::BPL2MOD, modulo),
@@ -408,6 +419,37 @@ fn a_superhires_picture_is_the_same_with_fetches_of_two_and_four_words() {
 }
 
 #[test]
+fn a_wide_piece_that_comes_between_two_places_waits_for_the_next() {
+    // FMODE, the data-fetch registers, BPLCON1, the bytes of a line, and the
+    // low-resolution pixel of the normal window at which the line begins.
+    for (fmode, fetch, scroll, bytes, left) in [
+        // Four words: places 64 pixels apart.
+        (3, (0x38, 0x78), 0x0000, 24, 0),
+        (3, (0x48, 0x88), 0x0000, 24, 64),
+        (3, (0x58, 0x98), 0x0000, 24, 64),
+        // A delay of 8 pixels and one of 40, which the piece is in time for.
+        (3, (0x48, 0x88), 0x0088, 24, 72),
+        (3, (0x48, 0x88), 0x8888, 24, 40),
+        // Two words: 32 pixels apart.
+        (1, (0x38, 0x68), 0x0000, 16, 0),
+        (1, (0x40, 0x70), 0x0000, 16, 32),
+        // One word: any fetch unit.
+        (0, (0x40, 0x68), 0x0000, 12, 16),
+    ] {
+        let (machine, picture) = scrolled(fmode, 0x0210, fetch, ROW as u16 - bytes, scroll);
+        let frame = machine.frame_buffer();
+        let what = format!("FMODE {fmode}, {fetch:x?}, BPLCON1 {scroll:04X}");
+        for y in 0..ROWS {
+            for x in 0..usize::from(8 * bytes) {
+                let at = ((15 + y) * 736 + 48 + 2 * (left + x)) * 4;
+                let expected = colour_of(pixel_of(&picture, x, y));
+                assert_eq!(frame[at..at + 3], expected, "{what}: ({x}, {y})");
+            }
+        }
+    }
+}
+
+#[test]
 fn every_bit_of_a_sprite_position_comes_back_with_a_state() {
     let machine = a1200(|asm| {
         for sprite in 0..8 {
@@ -451,8 +493,8 @@ fn the_watch_of_chip_memory_sees_both_halves_of_a_long_word() {
 
 #[test]
 fn a_state_in_the_middle_of_a_picture_of_256_colours_goes_on_the_same() {
-    for fmode in [0, 3] {
-        let (mut machine, _) = showing(fmode);
+    for (fmode, fetch) in [(0, (0x38, 0xD0)), (3, (0x38, 0xD0)), (3, (0x48, 0x88))] {
+        let (mut machine, _) = showing_as(fmode, 0x0210, fetch, 0);
         // Into the picture, in the middle of a line.
         machine.run_clocks(4 * (227 * 70 + 100));
         let saved = machine.save_state();
