@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<!-- This page loads nothing from anywhere else, and runs no script. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Ramona: emulator Amigi w przeglądarce internetowej. Stan: wczesna faza rozwoju.">
+<title>Ramona</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<main>
+<h1>Ramona</h1>
+<p class="lead">Emulator Amigi w przeglądarce internetowej. Działa w całości na twoim urządzeniu i uruchamia klasyczne gry na Amigę: najpierw na Macu, później na iPadzie.</p>
+<p class="language"><a href="../" hreflang="en" lang="en">English</a></p>
+
+<section aria-labelledby="status-title">
+<h2 id="status-title">Stan</h2>
+<p><strong>Wczesna faza rozwoju.</strong> Emulator działa, a wypróbowano na nim dopiero kilka gier. Tę stronę zastąpi aplikacja wraz z pierwszą publiczną wersją zapoznawczą, wersją 0.1.</p>
+</section>
+
+<section aria-labelledby="what-title">
+<h2 id="what-title">Czym jest</h2>
+<ul>
+<li><strong>W przeglądarce, na twoim urządzeniu.</strong> Statyczna aplikacja internetowa pod tym adresem. Po pierwszej wizycie działa bez sieci. Bez konta, bez serwera, bez śledzenia.</li>
+<li><strong>Twoje własne pliki.</strong> Ramona nie zawiera ROM-u Kickstartu ani gier. Przynosisz własne, na przykład z Amiga Forever, a one zostają na twoim urządzeniu.</li>
+<li><strong>Najpierw Amiga 500, potem Amiga 1200.</strong> Gry z obrazów dyskietek, z zapisami stanu i bezproblemową wymianą dyskietek.</li>
+<li><strong>Własny rdzeń emulacji.</strong> Napisany od zera w Ruście, skompilowany do WebAssembly, na licencji MIT.</li>
+</ul>
+</section>
+
+<section aria-labelledby="read-title">
+<h2 id="read-title">Więcej informacji</h2>
+<ul class="links">
+<li><a href="https://github.com/rarugitu/ramona">Repozytorium na GitHubie</a>: kod źródłowy, zgłoszenia i zasady clean room, według których powstaje projekt.</li>
+<li><a href="../rom-guide/pl/">Przewodnik po ROM-ach</a>: który ROM Kickstartu pasuje do której maszyny i gdzie znaleźć pliki w Amiga Forever.</li>
+<li><a href="https://github.com/rarugitu/ramona/blob/main/docs/PRD.md">Wymagania produktu</a>: czym jest Ramona, plan wydań i wszystkie dotychczasowe decyzje.</li>
+</ul>
+</section>
+
+<section aria-labelledby="test-title">
+<h2 id="test-title">Strony testowe</h2>
+<p>Są przeznaczone dla osób, które budują Ramonę. Nikomu innemu na razie do niczego się nie przydadzą.</p>
+<ul class="links">
+<li><a href="../app/">Aplikacja w obecnym stanie</a>: wczesna wersja zapoznawcza. Spodziewaj się gier, które nie działają.</li>
+<li><a href="../storage-test/">Test pamięci w Safari</a>: strona, która mierzy, co przeglądarka robi z przechowywanymi danymi.</li>
+</ul>
+</section>
+</main>
+<footer>
+<p>Wersja {{version}}. Ramona jest udostępniana na licencji MIT.</p>
+<p>Ramona jest niezależnym projektem. Nie jest powiązana z właścicielami znaków towarowych Amiga, firmą Cloanto ani Hyperion Entertainment i nie jest przez nich wspierana. Nazwa „Amiga” służy tu wyłącznie do opisania tego, co emuluje oprogramowanie, a wszystkie znaki towarowe należą do ich właścicieli. ROM-y Kickstartu i gry są chronione prawem autorskim: używaj tylko plików, do których używania masz prawo. Ramona nie ocenia, czy dane użycie ROM-u mieści się w jego licencji; to ty to sprawdzasz.</p>
+</footer>
+</body>
+</html>

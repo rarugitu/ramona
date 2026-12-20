@@ -163,6 +163,63 @@ main:focus,
   font-weight: 600;
 }
 
+/* Key combinations in text, as keycaps (see keycaps.ts). */
+kbd.keys {
+  font: inherit;
+  white-space: nowrap;
+}
+
+/* Inline, not inline-block: browsers would put spaces between the keys in
+   the name that screen readers read. */
+kbd.key {
+  display: inline;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 0.3em;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 0.85em/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  text-align: center;
+}
+
+/* A Mac modifier: its symbol is shown, its name is there for screen readers.
+   The name and the "+" are hidden by size, not taken out of the line, so
+   that browsers put no spaces between the keys in what screen readers read. */
+kbd.key .key-name,
+kbd.keys .plus.unseen {
+  font-size: 0;
+}
+
+kbd.key[data-symbol]::before {
+  content: attr(data-symbol);
+  content: attr(data-symbol) / "";
+}
+
+kbd.keys .plus {
+  color: var(--muted);
+  font-size: 0.85em;
+  margin: 0 0.15em;
+}
+
+/* The other language of the interface, at the end of the header. */
+.language-switch {
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  padding: 0 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.language-switch:hover {
+  border-color: var(--accent);
+}
+
 .app-nav a[aria-current="page"] {
   color: var(--accent);
   border-bottom-color: var(--accent);

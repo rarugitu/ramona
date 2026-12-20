@@ -41,7 +41,8 @@ function drawing(keys: readonly KeyInfo[], mac: boolean): HTMLElement {
     element.dataset['raw'] = String(place.raw);
     return [element];
   });
-  const board = h('div', { class: 'map-board' }, ...caps);
+  // The drawing shows the Amiga's own keys: no keycaps of this computer in it.
+  const board = h('div', { class: 'map-board', 'data-no-keycaps': '' }, ...caps);
   board.style.gridTemplateColumns = `repeat(${DRAWING_WIDTH}, minmax(0, 1fr))`;
   board.style.gridTemplateRows = `repeat(${DRAWING_ROWS}, auto)`;
   // The table says the same in words, for those who cannot see the drawing.

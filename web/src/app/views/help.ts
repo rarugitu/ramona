@@ -13,18 +13,24 @@
 // file of saves is `web/docs/saves-file.md`, brought in the same way
 // (requirement DATA-8).
 
-import { changelog, help, notices } from 'virtual:help-pages';
-import { html as guideHtml, sections as guideSections, title as guideTitle } from 'virtual:rom-guide';
-import { html as savesFormatHtml, title as savesFormatTitle } from 'virtual:saves-format';
+import * as helpPages from 'virtual:help-pages';
+import * as guides from 'virtual:rom-guide';
+import * as savesFormats from 'virtual:saves-format';
 
 import { APP_VERSION, buildId, REPOSITORY_URL } from '../build-info.ts';
 import { diagnosticsText } from '../diagnostics.ts';
 import { button, h, uniqueId } from '../dom.ts';
 import { log } from '../log.ts';
+import { language } from '../language.ts';
 import { coreState } from '../state.ts';
 import { texts } from '../texts.ts';
 import { section, viewFrame, viewLink, type View } from './common.ts';
 import { keyboardMap, shortcutTable } from './keyboard-map.ts';
+
+// The documents in the language of the page.
+const { help, changelog, notices, amiga } = helpPages[language];
+const { html: guideHtml, sections: guideSections, title: guideTitle } = guides[language];
+const { html: savesFormatHtml, title: savesFormatTitle } = savesFormats[language];
 
 function aboutPanel(): HTMLElement {
   const t = texts.help;
@@ -79,6 +85,7 @@ function contentsPanel(): HTMLElement {
   const entries: [string, string][] = [
     ...help.sections.map((section): [string, string] => [section.title, section.anchor]),
     [texts.keyboardMap.heading, 'keyboard'],
+    [amiga.title, 'amiga'],
     [t.savesHeading, 'saves'],
     [t.aboutHeading, 'about'],
     [changelog.title, 'whats-new'],
@@ -192,6 +199,7 @@ export function helpView(): View {
     contentsPanel(),
     start,
     keyboardPanel(),
+    anchored('amiga', amiga.title, page(amiga.html)),
     withAnchor(savesHelpPanel(), 'saves'),
     withAnchor(aboutPanel(), 'about'),
     anchored('whats-new', changelog.title, page(changelog.html)),

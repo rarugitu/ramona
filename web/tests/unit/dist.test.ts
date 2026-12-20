@@ -47,7 +47,8 @@ test('pages load files only by relative addresses', () => {
   for (const page of pages) {
     const html = read(page);
     assert.ok(!html.includes('{{'), `${page} has an unfilled placeholder`);
-    assert.match(html, /<html lang="en">/, page);
+    // The Polish pages are in folders called `pl` (decision D68).
+    assert.match(html, page.split('/').includes('pl') ? /<html lang="pl">/ : /<html lang="en">/, page);
     // Everything the page loads by itself: scripts, styles, icons, manifests.
     const loaded = [...html.matchAll(/<(?:script|link|img|source|iframe)\b[^>]*?\b(?:src|href)="([^"]*)"/g)].map(
       (match) => match[1] as string,
@@ -60,7 +61,7 @@ test('pages load files only by relative addresses', () => {
     }
     // Links to other sites are for people to follow, and open without access to this page.
     for (const link of html.match(/<a\b[^>]*href="https?:[^>]*>/g) ?? []) {
-      if (page === 'index.html') continue;
+      if (page === 'index.html' || page === 'pl/index.html') continue;
       assert.match(link, /rel="noopener noreferrer"/, `${page}: ${link}`);
     }
   }
@@ -157,7 +158,8 @@ test('the first load stays far below the limit', () => {
   const appBytes = files
     .filter((file) => file.startsWith('app/'))
     .reduce((sum, file) => sum + statSync(path.join(distDir, file)).size, 0);
-  assert.ok(appBytes < 1024 * 1024, `the app is ${appBytes} bytes`);
+  // Far below: a guard of our own, which allows for every document in two languages.
+  assert.ok(appBytes < 1.5 * 1024 * 1024, `the app is ${appBytes} bytes`);
 });
 
 test('the web app manifest and its icons are complete, relative, and part of the offline copy', () => {

@@ -5,6 +5,7 @@
 // deleted where they are listed, on the ROMs view, in the library and on
 // the Machine view. The file of saves is exported and imported here.
 
+import { dateLocale } from '../language.ts';
 import { changeExportMemory, exportMemory, noteExport, unexported } from '../data-watch.ts';
 import { button, h, setChildren } from '../dom.ts';
 import { applyUpdate, offlineState, updateState, type OfflineState } from '../offline.ts';
@@ -365,7 +366,7 @@ function savesPanel(): HTMLElement {
   const remind = checkbox(texts.dataCare.remindSwitch, (checked) => changeExportMemory({ remind: checked, later: 0 }));
   const showNewer = (): void => {
     const memory = exportMemory.get();
-    newer.textContent = texts.dataCare.newer(unexported.get(), memory.exportedAt === null ? null : new Date(memory.exportedAt).toLocaleDateString(undefined, { dateStyle: 'medium' }));
+    newer.textContent = texts.dataCare.newer(unexported.get(), memory.exportedAt === null ? null : new Date(memory.exportedAt).toLocaleDateString(dateLocale, { dateStyle: 'medium' }));
     remind.input.checked = memory.remind;
   };
   exportMemory.watch(showNewer);

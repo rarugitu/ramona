@@ -64,7 +64,7 @@ export function keyStripView(onSize: () => void): HTMLElement {
 
   const strip = h(
     'div',
-    { class: 'key-strip', role: 'group', 'aria-label': t.label },
+    { class: 'key-strip', role: 'group', 'aria-label': t.label, 'data-no-keycaps': '' },
     h(
       'div',
       { class: 'strip-keys' },

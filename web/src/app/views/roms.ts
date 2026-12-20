@@ -2,6 +2,7 @@
 // (requirement ROM-1), importing (ROM-2, ROM-3), the status of every machine
 // (ROM-5), and the list of stored ROMs with deletion (ROM-8).
 
+import { dateLocale } from '../language.ts';
 import type { RomFault } from '../../core/rom-json.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { collectPickedFiles } from '../file-drop.ts';
@@ -340,7 +341,7 @@ function storedPanel(): HTMLElement {
     const date = new Date(rom.stored.addedAt);
     const facts = [
       t.storedSize(rom.stored.size),
-      Number.isNaN(date.getTime()) ? null : t.storedAdded(date.toLocaleDateString()),
+      Number.isNaN(date.getTime()) ? null : t.storedAdded(date.toLocaleDateString(dateLocale)),
       rom.inTable ? null : t.storedNotInTable,
       rom.inTable ? null : t.storedSha1(rom.sha1),
     ].filter((fact) => fact !== null);

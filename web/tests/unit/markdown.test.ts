@@ -173,3 +173,17 @@ test('the ROM guide converts completely', () => {
     assert.match(link, /target="_blank" rel="noopener noreferrer"/, link);
   }
 });
+
+test('a translation can keep the heading ids of the original', () => {
+  const original = renderMarkdown('# Guide\n\n## Encoded ROMs\n\nSee [below](#encoded-roms).\n');
+  const ids = original.headings.map((heading) => heading.slug);
+  assert.deepEqual(ids, ['guide', 'encoded-roms']);
+  const translation = renderMarkdown('# Przewodnik\n\n## Zakodowane ROM-y\n\nZobacz [niżej](#encoded-roms).\n', { slugs: ids });
+  assert.deepEqual(
+    translation.headings.map((heading) => heading.slug),
+    ids,
+  );
+  assert.ok(translation.html.includes('<h2 id="encoded-roms" tabindex="-1">Zakodowane ROM-y</h2>'));
+  assert.deepEqual(brokenInternalLinks(translation), []);
+  assert.throws(() => renderMarkdown('# A\n\n## B\n\n## C\n', { slugs: ['a', 'b'] }), MarkdownError);
+});

@@ -8,6 +8,7 @@
 // picture (`overlay.ts`) has the quick controls and the states again, and
 // asks the questions while the picture fills the display.
 
+import { dateLocale } from '../language.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { driveSlots, machineState } from '../emulator.ts';
 import { isChosenState, useAutomaticPicture, useScreenPicture, useStatePicture } from '../game-picture.ts';
@@ -49,7 +50,7 @@ const n = t.notice;
 /** A moment as the user's own system writes it. */
 export function moment(iso: string): string {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString(dateLocale, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 function isOn(): boolean {

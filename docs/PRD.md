@@ -176,7 +176,7 @@ The owner's instruction is that everything beyond playing classic games goes int
 
 The others, in no particular order:
 
-- **Polish interface.** The interface in Polish, with a setting to switch language. The owner wants it after 1.0 (decision D32). It is small and does not depend on the other milestones.
+- **Polish interface.** Brought forward: the owner asked for it before 1.0 (decision D68), so it is no longer an optional milestone.
 - **iPad.** Touch controls (on-screen joystick and keyboard), Home Screen installation flow, iPadOS Safari as a release-gating platform.
 - **Local two-player.** Second joystick or gamepad, second mouse.
 - **CRT look and sound.** Scanline and CRT shader, audio filter and stereo-separation controls, drive sounds.
@@ -367,6 +367,9 @@ The owner chose "protect and export saves": ask for persistent storage, show a c
 | DOC-2 | The repository publishes the clean-room rule in `README.md`, `CONTRIBUTING.md` and `AGENTS.md`, and the [ROM guide](rom-guide.md). | Must | M0 |
 | DOC-3 | Help inside the app, readable offline: getting started, ROM guide, importing games, controls and keyboard map, saving, troubleshooting, legal notes. | Must | 0.x |
 | DOC-4 | The saves export format is described in the repository. | Should | 0.x |
+| DOC-5 | Help explains the Amiga to people who never used one: the machines Ramona has, their lights, switches and ports, ROMs, Kickstart, Workbench and disk images, the keyboards, peripherals, the chipsets, a short history, and further reading from public sources. | Should | 0.x |
+| DOC-6 | Key combinations in the page's text are shown as keycaps, with the symbols of the Mac's modifier keys on a Mac. The emulated Amiga's keys are not changed. | Should | 0.x |
+| DOC-7 | The interface, Help, the ROM guide and the project page are in English and Polish (decision D68). | Should | 0.x |
 
 ## 7. Non-functional requirements
 
@@ -427,7 +430,7 @@ These numbers are guides that steer the work. At M2 they are measured, and corre
 - The shell can be operated by keyboard alone, shows where the focus is, labels its controls for screen readers, keeps adequate contrast and honours the system's reduced-motion setting. The emulated screen is a picture and is not accessible to assistive technology.
 - Every control assignment can be changed (IN-7), which also serves players who cannot use the defaults.
 - Help notes that old games can contain flashing images.
-- The interface is in English for 1.0. A Polish interface is wanted after 1.0 (decision D32, section 5.3). Interface texts are kept apart from code from the start, so that a language can be added by translating them.
+- The interface is in English and Polish (decision D68). The language follows the browser's languages, and a switch at the foot of every page changes it at once and is remembered. Interface texts are kept apart from code, and every document the app shows exists in both languages, with the same sections, so that addresses into Help lead to the same place in each.
 
 ### 7.6 Diagnostics
 
@@ -679,7 +682,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, and 
 | D29 | Reference devices | No particular Mac is named as the reference device: the app runs in the browser. Closes Q2. |
 | D30 | The owner's Amiga Forever installation | It is not needed, and the edition does not matter. Users go by file name and checksum, which the ROM guide gives. Encoded ROMs are not supported in any case (D26). Closes Q4. |
 | D31 | RP9 | Everything about RP9 comes after 1.0. `.rp9` files are not accepted before then, not even as plain archives. Closes Q5. |
-| D32 | Polish interface | Wanted after 1.0. The interface is in English until then. Closes Q6. |
+| D32 | Polish interface | Wanted after 1.0. The interface is in English until then. Closes Q6. Changed by D68. |
 | D33 | Storage in Safari | Measure first. Nothing is decided before a test: a small test page is built in M0 and stays on the owner's Mac for two weeks. How Ramona handles Safari is chosen from what really happens. Q3 stays open until then. |
 | D34 | Self-test image | Tests only. It stays a development tool for the automated tests and is not offered to visitors. Requirement ROM-13 is dropped. Closes Q9. |
 | D35 | Players and fire buttons | The plan stays: one player at a time through 1.0, local two-player as an optional milestone after 1.0, and a second fire button in 0.x. Closes Q10. |
@@ -715,6 +718,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, and 
 | D65 | Internal documents | Commodore's internal documents, such as unpublished chip specifications, are not used. The Amiga 1200 is built from published sources only. |
 | D66 | Publishing and M0 | M0 ends without publishing. The repository is private for now, and deployment is started by hand. Making the repository public, deploying to the public address and the Safari storage test (decision D33) come before 0.1 instead. The test runs at the public address, because a browser keeps the data of each address apart. |
 | D67 | AROS ROM | Recognising it is not worked on for now. Requirement ROM-14 stays planned for 1.0, and the documents say that this version does not recognise it. |
+| D68 | Polish interface now | The owner asked for the interface, Help and the project page in Polish now, with the language taken from the browser and a switch, together with keycaps for key combinations and Help pages about the Amiga itself (requirements DOC-5 to DOC-7). Replaces the timing of D32. |
 
 ## 16. Glossary
 

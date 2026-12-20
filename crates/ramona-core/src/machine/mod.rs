@@ -751,8 +751,8 @@ impl Machine {
     /// CIA that controls the brightness of the red 'power' LED" (HRM
     /// chapter 5).
     ///
-    /// UNDOCUMENTED: which level of the bit bypasses the filter. Here the
-    /// filter is in the path while the light is bright.
+    /// The filter is in the path while the light is bright: the Amiga 1200
+    /// schematics note at that output "LED off, filters bypassed".
     #[must_use]
     pub fn audio_filter(&self) -> bool {
         self.board.power_led()

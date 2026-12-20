@@ -12,6 +12,7 @@
 // chose (requirement LIB-12). Until there is one the game shows a neutral
 // placeholder, drawn by the style sheet.
 
+import { dateLocale } from '../language.ts';
 import { noteExport } from '../data-watch.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { driveSlots } from '../emulator.ts';
@@ -281,7 +282,7 @@ function say(note: string): void {
 
 function date(iso: string): string {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? iso : time.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return Number.isNaN(time.getTime()) ? iso : time.toLocaleDateString(dateLocale, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surroundings): HTMLElement {

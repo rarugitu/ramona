@@ -7,6 +7,9 @@ import { append, h } from './dom.ts';
 import { startEmulatorWatch } from './emulator.ts';
 import { collectDroppedFiles } from './file-drop.ts';
 import { importFromLibrary, importRomsFromMachine } from './intake.ts';
+import { watchKeycaps } from './keycaps.ts';
+import { language } from './language.ts';
+import { continueAfterLanguageSwitch, languageSwitch } from './language-switch.ts';
 import { startLibrary } from './library.ts';
 import { log } from './log.ts';
 import { offlineState, startOffline, watchForUpdates } from './offline.ts';
@@ -74,6 +77,7 @@ function buildFrame(root: HTMLElement): { main: HTMLElement; links: Map<ViewName
       offline,
       h('p', {}, texts.app.footerFiles),
       h('p', {}, texts.app.footer),
+      h('p', {}, languageSwitch()),
     ),
   );
   return { main, links };
@@ -180,6 +184,7 @@ function start(): void {
     log('error', `Unhandled: ${reason instanceof Error ? reason.message : String(reason)}`);
   });
 
+  document.documentElement.lang = language;
   log('info', `Ramona ${APP_VERSION} started.`);
   const { main, links } = buildFrame(root);
   const views = new Map<ViewName, View>();
@@ -189,6 +194,7 @@ function start(): void {
     main.append(view.element);
   }
   startRouter(views, links);
+  watchKeycaps(document.body);
   startDropTarget();
   startEmulatorWatch();
   watchForUpdates();
@@ -199,6 +205,7 @@ function start(): void {
   void startStore()
     // The saved states after the library: they are kept with its games.
     .then((database) => (database === null ? undefined : startLibrary(database).then(() => startSaves(database))))
+    .then(continueAfterLanguageSwitch)
     .then(startDataWatch)
     .then(refreshStorageState);
   void startOffline();

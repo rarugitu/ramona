@@ -1,6 +1,7 @@
 // Every text of the interface, in one place and apart from the code
-// (PRD section 7.5). The interface is in English for now; a translation is a
-// second object of the same shape.
+// (PRD section 7.5). These are the English ones; `texts-pl.ts` has the Polish
+// ones, an object of the same shape, and `texts` is the set of the language
+// that this page uses (see `language.ts`).
 //
 // Wording rules that these texts follow:
 // - "Amiga" appears only in plain descriptions of what is emulated.
@@ -12,11 +13,14 @@
 
 import { formatBytes, formatCount } from '../shared/format.ts';
 import { isMac, shortcutModifiers } from './keyboard-layout.ts';
+import { language } from './language.ts';
+import { pl } from './texts-pl.ts';
 
 /** The two keys of Ramona's shortcuts, as they are called on the keyboard of this computer. */
 const MOD = shortcutModifiers(isMac());
 
-export const texts = {
+/** The English texts. */
+export const en = {
   app: {
     name: 'Ramona',
     description: 'An Amiga emulator for your web browser.',
@@ -1202,4 +1206,18 @@ export const texts = {
   },
 } as const;
 
-export type Texts = typeof texts;
+/**
+ * The shape that every language's texts have: that of the English ones, with
+ * any text in place of each English one. Lists keep their length.
+ */
+type Widen<T> = T extends string
+  ? string
+  : T extends (...args: infer A) => infer R
+    ? (...args: A) => Widen<R>
+    : T extends object
+      ? { readonly [K in keyof T]: Widen<T[K]> }
+      : T;
+export type Texts = Widen<typeof en>;
+
+/** The texts of the language that this page uses. */
+export const texts: Texts = language === 'pl' ? pl : en;

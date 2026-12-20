@@ -2,6 +2,7 @@
 // DATA-10), on every view, and the reminder to export saves (DATA-9), in the
 // library, where no game is being played.
 
+import { dateLocale } from '../language.ts';
 import { REMIND_AFTER, shouldRemind, type Gone } from '../data-care.ts';
 import { changeExportMemory, exportMemory, goneData, noteExport, unexported } from '../data-watch.ts';
 import { button, h, setChildren } from '../dom.ts';
@@ -43,7 +44,7 @@ export function goneNotice(): HTMLElement {
         ? []
         : [
             h('p', {}, h('strong', {}, t.goneHeading)),
-            h('p', {}, t.goneIntro(new Date(gone.at).toLocaleDateString(undefined, { dateStyle: 'medium' }))),
+            h('p', {}, t.goneIntro(new Date(gone.at).toLocaleDateString(dateLocale, { dateStyle: 'medium' }))),
             h('ul', {}, ...goneLines(gone)),
             h('p', { class: 'hint' }, t.gonePrevent),
           ]),

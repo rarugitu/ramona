@@ -32,7 +32,7 @@ import { parseArgs } from 'node:util';
 import * as esbuild from 'esbuild';
 
 import { formatBytes } from '../src/shared/format.ts';
-import { brokenInternalLinks, renderMarkdown, type LinkTarget } from '../src/shared/markdown.ts';
+import { brokenInternalLinks, renderMarkdown, type Heading, type LinkTarget, type MarkdownResult } from '../src/shared/markdown.ts';
 import { iconPng } from './lib/app-icon.ts';
 import { composeWorker, makeAppVersion, sha256 } from './lib/app-version.ts';
 
@@ -118,6 +118,46 @@ async function buildCore(): Promise<Uint8Array> {
 }
 
 // ---------------------------------------------------------------------------
+// Languages of the documents
+
+/** The languages of the interface; each document is written in every one. */
+type DocLanguage = 'en' | 'pl';
+const DOC_LANGUAGES: readonly DocLanguage[] = ['en', 'pl'];
+
+/** A value for each language. */
+type ByLanguage<T> = Record<DocLanguage, T>;
+
+/** The file of a document in a language: the English original, or the translation beside it, `name.pl.md`. */
+function translated(file: string, language: DocLanguage): string {
+  return language === 'en' ? file : file.replace(/\.md$/, `.${language}.md`);
+}
+
+/**
+ * The ids for the headings of a translation: those of the original, in the
+ * same order, so that every address into the document leads to the same
+ * section in each language. The translation must have the same headings at
+ * the same levels.
+ */
+function originalIds(file: string, original: readonly Heading[] | null, translation: MarkdownResult): void {
+  if (original === null) return;
+  const levels = (headings: readonly Heading[]): string => headings.map((heading) => heading.level).join(',');
+  if (levels(original) !== levels(translation.headings)) fail(`${file} does not have the headings of the original at the same levels.`);
+}
+
+/** Runs `convert` for English, then for every translation with the headings of the English document. */
+async function inEveryLanguage<T extends { headings: Heading[] }>(convert: (language: DocLanguage, original: Heading[] | null) => Promise<T>): Promise<ByLanguage<T>> {
+  const en = await convert('en', null);
+  const result = { en } as ByLanguage<T>;
+  for (const language of DOC_LANGUAGES) if (language !== 'en') result[language] = await convert(language, en.headings);
+  return result;
+}
+
+/** The option that gives a translation the original's heading ids; `skip` leaves out the title. */
+function idsOf(original: readonly Heading[] | null, skip = 0): { slugs?: readonly string[] } {
+  return original === null ? {} : { slugs: original.slice(skip).map((heading) => heading.slug) };
+}
+
+// ---------------------------------------------------------------------------
 // The ROM guide
 
 interface Guide {
@@ -127,6 +167,8 @@ interface Guide {
   /** For the app: the document without its title, one heading level down, with app routes as links. */
   appHtml: string;
   sections: { title: string; anchor: string }[];
+  /** Every heading of the whole document. */
+  headings: Heading[];
 }
 
 /** A link to another file of the repository leads to that file on GitHub. */
@@ -135,33 +177,37 @@ function repositoryLink(href: string): LinkTarget {
   return { href: new URL(href, GUIDE_SOURCE_URL).href, external: true };
 }
 
-async function buildGuide(): Promise<Guide> {
-  step('Converting docs/rom-guide.md');
-  const source = (await fs.readFile(path.join(repoDir, 'docs', 'rom-guide.md'), 'utf8')).replace(/\r\n?/g, '\n');
+async function buildGuide(language: DocLanguage, original: Heading[] | null): Promise<Guide> {
+  const file = `docs/${translated('rom-guide.md', language)}`;
+  step(`Converting ${file}`);
+  const source = (await fs.readFile(path.join(repoDir, file), 'utf8')).replace(/\r\n?/g, '\n');
   const titleLine = /^# (.+)\n/.exec(source);
-  if (titleLine === null) fail('docs/rom-guide.md does not start with a title.');
+  if (titleLine === null) fail(`${file} does not start with a title.`);
   const title = titleLine[1] as string;
 
   const page = renderMarkdown(source, {
     resolveLink: (href) => (href.startsWith('#') ? { href, external: false } : repositoryLink(href)),
+    ...idsOf(original),
   });
+  originalIds(file, original, page);
   // A link inside the guide that leads nowhere would be a silent fault in
   // both renderings, so it stops the build.
   const broken = brokenInternalLinks(page);
-  if (broken.length > 0) fail(`docs/rom-guide.md links to sections that do not exist: ${broken.join(', ')}`);
+  if (broken.length > 0) fail(`${file} links to sections that do not exist: ${broken.join(', ')}`);
 
   const app = renderMarkdown(source.slice(titleLine[0].length), {
     headingOffset: 1,
     idPrefix: 'guide-',
     resolveLink: (href) =>
       href.startsWith('#') ? { href: `#/help/${href.slice(1)}`, external: false } : repositoryLink(href),
+    ...idsOf(original, 1),
   });
 
   const sections = page.headings
     .filter((heading) => heading.level === 2)
     .map((heading) => ({ title: heading.text, anchor: heading.slug }));
   console.log(`"${title}": ${page.headings.length} headings, ${page.internalLinks.length} links inside the guide.`);
-  return { title, pageHtml: page.html, appHtml: app.html, sections };
+  return { title, pageHtml: page.html, appHtml: app.html, sections, headings: page.headings };
 }
 
 /** A document of the repository as the app's Help shows it. */
@@ -169,6 +215,8 @@ interface HelpPage {
   title: string;
   /** The document without its title, one heading level down, with app routes as links. */
   html: string;
+  /** Every heading of the whole document; not given to the app. */
+  headings: Heading[];
 }
 
 /** The address of `web/docs/saves-file.md` on the web. */
@@ -180,24 +228,26 @@ const SAVES_FORMAT_SOURCE_URL = 'https://github.com/rarugitu/ramona/blob/main/we
  * start with `guide-saves-`, so the route `#/help/saves-<section>` leads
  * to them and none can collide with a section of the ROM guide.
  */
-async function buildSavesFormat(): Promise<HelpPage> {
-  step('Converting web/docs/saves-file.md');
-  const source = (await fs.readFile(path.join(webDir, 'docs', 'saves-file.md'), 'utf8')).replace(/\r\n?/g, '\n');
+async function buildSavesFormat(language: DocLanguage, original: Heading[] | null): Promise<HelpPage> {
+  const file = `web/docs/${translated('saves-file.md', language)}`;
+  step(`Converting ${file}`);
+  const source = (await fs.readFile(path.join(repoDir, file), 'utf8')).replace(/\r\n?/g, '\n');
   const titleLine = /^# (.+)\n/.exec(source);
-  if (titleLine === null) fail('web/docs/saves-file.md does not start with a title.');
+  if (titleLine === null) fail(`${file} does not start with a title.`);
   const link = (href: string): LinkTarget => {
     if (href.startsWith('#')) return { href: `#/help/saves-${href.slice(1)}`, external: false };
     if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return { href, external: true };
     return { href: new URL(href, SAVES_FORMAT_SOURCE_URL).href, external: true };
   };
-  const whole = renderMarkdown(source, { resolveLink: (href) => (href.startsWith('#') ? { href, external: false } : link(href)) });
+  const whole = renderMarkdown(source, { resolveLink: (href) => (href.startsWith('#') ? { href, external: false } : link(href)), ...idsOf(original) });
+  originalIds(file, original, whole);
   const broken = brokenInternalLinks(whole);
-  if (broken.length > 0) fail(`web/docs/saves-file.md links to sections that do not exist: ${broken.join(', ')}`);
+  if (broken.length > 0) fail(`${file} links to sections that do not exist: ${broken.join(', ')}`);
   // The heading of the panel in Help has the id `guide-saves-format`.
-  if (whole.headings.some((heading) => heading.slug === 'format')) fail('web/docs/saves-file.md has a section called "Format", whose address the app uses for the whole page.');
-  const app = renderMarkdown(source.slice(titleLine[0].length), { headingOffset: 1, idPrefix: 'guide-saves-', resolveLink: link });
+  if (whole.headings.some((heading) => heading.slug === 'format')) fail(`${file} has a section called "Format", whose address the app uses for the whole page.`);
+  const app = renderMarkdown(source.slice(titleLine[0].length), { headingOffset: 1, idPrefix: 'guide-saves-', resolveLink: link, ...idsOf(original, 1) });
   console.log(`"${titleLine[1] as string}": ${whole.headings.length} headings.`);
-  return { title: titleLine[1] as string, html: app.html };
+  return { title: titleLine[1] as string, html: app.html, headings: whole.headings };
 }
 
 /** A section of a help page, for the list of contents: its title and the anchor of its route. */
@@ -211,22 +261,32 @@ interface HelpPages {
   changelog: HelpPage;
   /** `notices.md`, and the texts of the licences it names (requirement DOC-1). */
   notices: HelpPage & { licences: { name: string; text: string }[] };
+  /** `amiga.md`: what the machines are, their lights, ports and history, and further reading. */
+  amiga: HelpPage & { sections: HelpSections };
 }
 
 /** Ids of Help that the app itself gives out, as `guide-<id>`: no document may have a section of that name. */
-const HELP_ANCHORS = ['rom-guide', 'saves-format', 'keyboard', 'whats-new', 'about', 'notices'];
+const HELP_ANCHORS = ['rom-guide', 'saves-format', 'keyboard', 'whats-new', 'about', 'notices', 'amiga'];
 
 /**
  * Converts one of the documents. `#x` leads to the route `#/help/x`, which
  * must exist in `known`, and `view:x` to the view x.
  */
-async function buildHelpPage(file: string, prefix: string, known: readonly string[]): Promise<HelpPage & { sections: HelpSections }> {
+async function buildHelpPage(
+  original: string,
+  prefix: string,
+  known: readonly string[],
+  language: DocLanguage,
+  originalHeadings: Heading[] | null,
+): Promise<HelpPage & { sections: HelpSections }> {
+  const file = translated(original, language);
   const source = (await fs.readFile(path.join(webDir, 'docs', file), 'utf8')).replace(/\r\n?/g, '\n');
   const titleLine = /^# (.+)\n/.exec(source);
   if (titleLine === null) fail(`web/docs/${file} does not start with a title.`);
   const page = renderMarkdown(source.slice(titleLine[0].length), {
     headingOffset: 1,
     idPrefix: `guide-${prefix}`,
+    ...idsOf(originalHeadings),
     resolveLink: (href) => {
       const view = /^view:(library|machine|roms|storage|help)$/.exec(href)?.[1];
       if (view !== undefined) return { href: `#/${view}`, external: false };
@@ -237,20 +297,34 @@ async function buildHelpPage(file: string, prefix: string, known: readonly strin
       return { href, external: true };
     },
   });
+  originalIds(`web/docs/${file}`, originalHeadings, page);
   const sections = page.headings.filter((heading) => heading.level === 2).map((heading) => ({ title: heading.text, anchor: `${prefix}${heading.slug}` }));
-  return { title: titleLine[1] as string, html: page.html, sections };
+  return { title: titleLine[1] as string, html: page.html, sections, headings: page.headings };
 }
 
-async function buildHelpPages(version: string, guide: Guide): Promise<HelpPages> {
+/** The title of the section of the changelog that describes a version. */
+const VERSION_TITLE: ByLanguage<(version: string) => string> = { en: (version) => `Version ${version}`, pl: (version) => `Wersja ${version}` };
+
+async function buildHelpPages(version: string, guide: Guide): Promise<ByLanguage<HelpPages>> {
   step('Converting the help pages of web/docs');
+  // The ids are the same in every language (see `originalIds`).
   const known = [...HELP_ANCHORS, ...guide.sections.map((section) => section.anchor)];
-  const [help, changelog, notices] = await Promise.all([
-    buildHelpPage('help.md', 'start-', known),
-    buildHelpPage('changelog.md', 'new-', known),
-    buildHelpPage('notices.md', 'notice-', known),
-  ]);
+  const pages: [keyof HelpPages, string, string][] = [
+    ['help', 'help.md', 'start-'],
+    ['changelog', 'changelog.md', 'new-'],
+    ['notices', 'notices.md', 'notice-'],
+    ['amiga', 'amiga.md', 'amiga-'],
+  ];
+  const converted = await Promise.all(
+    pages.map(([, file, prefix]) => inEveryLanguage((language, original) => buildHelpPage(file, prefix, known, language, original))),
+  );
+  const page = (name: keyof HelpPages, language: DocLanguage): HelpPage & { sections: HelpSections } =>
+    (converted[pages.findIndex(([key]) => key === name)] as ByLanguage<HelpPage & { sections: HelpSections }>)[language];
   // Requirement UPD-3: the version that is built must be described.
-  if (!changelog.sections.some((section) => section.title === `Version ${version}`)) fail(`web/docs/changelog.md has no section "Version ${version}".`);
+  for (const language of DOC_LANGUAGES) {
+    const title = VERSION_TITLE[language](version);
+    if (!page('changelog', language).sections.some((section) => section.title === title)) fail(`web/docs/${translated('changelog.md', language)} has no section "${title}".`);
+  }
   const licence = async (name: string, file: string): Promise<{ name: string; text: string }> => ({ name, text: (await fs.readFile(file, 'utf8')).trimEnd() });
   const licences = await Promise.all([
     licence('MIT License: Ramona', path.join(repoDir, 'LICENSE')),
@@ -259,32 +333,37 @@ async function buildHelpPages(version: string, guide: Guide): Promise<HelpPages>
     licence('LLVM exception to the Apache License', path.join(webDir, 'docs', 'licences', 'llvm-exception.txt')),
     licence('Unicode License V3', path.join(webDir, 'docs', 'licences', 'unicode-3.0.txt')),
   ]);
-  return { help, changelog, notices: { ...notices, licences } };
+  const inLanguage = (language: DocLanguage): HelpPages => ({
+    help: page('help', language),
+    changelog: page('changelog', language),
+    notices: { ...page('notices', language), licences },
+    amiga: page('amiga', language),
+  });
+  return { en: inLanguage('en'), pl: inLanguage('pl') };
 }
 
 /** Hands the converted documents to the app's bundle as the modules `virtual:rom-guide`, `virtual:saves-format` and `virtual:help-pages`. */
-function guidePlugin(guide: Guide, savesFormat: HelpPage, pages: HelpPages): esbuild.Plugin {
+function guidePlugin(guide: ByLanguage<Guide>, savesFormat: ByLanguage<HelpPage>, pages: ByLanguage<HelpPages>): esbuild.Plugin {
+  // Each module has one export for each language, without the headings, which only the build needs.
+  const forApp = <T extends object>(value: ByLanguage<T>, pick: (item: T) => unknown): string =>
+    DOC_LANGUAGES.map((language) => `export const ${language} = ${JSON.stringify(pick(value[language]))};`).join('\n');
   return {
     name: 'ramona-help-pages',
     setup(build) {
       build.onResolve({ filter: /^virtual:(rom-guide|saves-format|help-pages)$/ }, (args) => ({ path: args.path.slice('virtual:'.length), namespace: 'ramona-virtual' }));
       build.onLoad({ filter: /^rom-guide$/, namespace: 'ramona-virtual' }, () => ({
         loader: 'js',
-        contents: [
-          `export const title = ${JSON.stringify(guide.title)};`,
-          `export const html = ${JSON.stringify(guide.appHtml)};`,
-          `export const sections = ${JSON.stringify(guide.sections)};`,
-        ].join('\n'),
+        contents: forApp(guide, (item) => ({ title: item.title, html: item.appHtml, sections: item.sections })),
       }));
       build.onLoad({ filter: /^saves-format$/, namespace: 'ramona-virtual' }, () => ({
         loader: 'js',
-        contents: [`export const title = ${JSON.stringify(savesFormat.title)};`, `export const html = ${JSON.stringify(savesFormat.html)};`].join('\n'),
+        contents: forApp(savesFormat, (item) => ({ title: item.title, html: item.html })),
       }));
       build.onLoad({ filter: /^help-pages$/, namespace: 'ramona-virtual' }, () => ({
         loader: 'js',
-        contents: Object.entries(pages)
-          .map(([name, page]) => `export const ${name} = ${JSON.stringify(page)};`)
-          .join('\n'),
+        contents: forApp(pages, (item) =>
+          Object.fromEntries(Object.entries(item).map(([name, page]) => [name, { ...page, headings: undefined }])),
+        ),
       }));
     },
   };
@@ -345,7 +424,7 @@ function hashedName(stem: string, extension: string, content: Uint8Array): strin
 
 type Files = Map<string, Uint8Array>;
 
-async function buildApp(version: string, core: Uint8Array, guide: Guide, savesFormat: HelpPage, pages: HelpPages, icon: Uint8Array): Promise<Files> {
+async function buildApp(version: string, core: Uint8Array, guide: ByLanguage<Guide>, savesFormat: ByLanguage<HelpPage>, pages: ByLanguage<HelpPages>, icon: Uint8Array): Promise<Files> {
   step('Building the app');
   // Files are named after their content. `index.html` names the script and
   // the style sheet, and the script names the core, the emulation worker
@@ -442,15 +521,22 @@ async function buildStorageTest(icon: Uint8Array): Promise<Files> {
   return files;
 }
 
-async function buildSite(version: string, guide: Guide, icon: Uint8Array): Promise<Files> {
+async function buildSite(version: string, guide: ByLanguage<Guide>, icon: Uint8Array): Promise<Files> {
   step('Building the project page');
-  const index = await fs.readFile(path.join(srcDir, 'site', 'index.html'), 'utf8');
-  const guidePage = await fs.readFile(path.join(srcDir, 'site', 'rom-guide.html'), 'utf8');
+  // The pages run no script, so they cannot pick a language: the Polish ones
+  // are at `pl/`, and each page links to the other language.
+  const page = async (name: string, language: DocLanguage): Promise<string> =>
+    fs.readFile(path.join(srcDir, 'site', language === 'en' ? `${name}.html` : `${name}.${language}.html`), 'utf8');
+  const folder = (language: DocLanguage): string => (language === 'en' ? '' : `${language}/`);
+  const pages: [string, Uint8Array][] = [];
+  for (const language of DOC_LANGUAGES) {
+    pages.push([`${folder(language)}index.html`, text(fillTemplate(await page('index', language), { version }))]);
+    pages.push([`rom-guide/${folder(language)}index.html`, text(fillTemplate(await page('rom-guide', language), { title: guide[language].title, content: guide[language].pageHtml }))]);
+  }
   return new Map([
-    ['index.html', text(fillTemplate(index, { version }))],
+    ...pages,
     ['site.css', await minifyCss('site/site.css')],
     ['icon.svg', icon],
-    ['rom-guide/index.html', text(fillTemplate(guidePage, { title: guide.title, content: guide.pageHtml }))],
     // Tells GitHub Pages to publish the folder as it is.
     ['.nojekyll', new Uint8Array()],
   ]);
@@ -483,9 +569,9 @@ function printSizes(title: string, folder: string, files: Files): void {
 const started = Date.now();
 const version = await readVersion();
 const core = await buildCore();
-const guide = await buildGuide();
-const savesFormat = await buildSavesFormat();
-const helpPages = await buildHelpPages(version, guide);
+const guide = await inEveryLanguage(buildGuide);
+const savesFormat = await inEveryLanguage(buildSavesFormat);
+const helpPages = await buildHelpPages(version, guide.en);
 const icon = await fs.readFile(path.join(srcDir, 'site', 'icon.svg'));
 
 const app = await buildApp(version, core, guide, savesFormat, helpPages, icon);

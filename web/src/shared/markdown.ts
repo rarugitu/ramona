@@ -21,6 +21,12 @@ export interface MarkdownOptions {
   idPrefix?: string;
   /** Decides where a link goes. Default: {@link defaultLinkTarget}. */
   resolveLink?: (href: string) => LinkTarget;
+  /**
+   * The ids of the headings, in their order, in place of those derived from
+   * their text: a translation then keeps the addresses of the original. A
+   * {@link MarkdownError} if the document has more headings.
+   */
+  slugs?: readonly string[];
 }
 
 export interface Heading {
@@ -272,6 +278,7 @@ interface Context {
   headings: Heading[];
   internalLinks: string[];
   usedSlugs: Map<string, number>;
+  slugs: readonly string[] | null;
 }
 
 function renderInline(nodes: Inline[], context: Context): string {
@@ -402,6 +409,11 @@ function renderBlocks(lines: string[], firstLine: number, context: Context): str
       const seen = context.usedSlugs.get(slug) ?? 0;
       context.usedSlugs.set(slug, seen + 1);
       if (seen > 0) slug = `${slug}-${seen}`;
+      if (context.slugs !== null) {
+        const given = context.slugs[context.headings.length];
+        if (given === undefined) throw new MarkdownError(`the heading "${text}" has no id in the list of ids`);
+        slug = given;
+      }
       context.headings.push({ level, text, slug });
       const shown = Math.min(6, level + context.headingOffset);
       out.push(
@@ -500,6 +512,7 @@ export function renderMarkdown(source: string, options: MarkdownOptions = {}): M
     headings: [],
     internalLinks: [],
     usedSlugs: new Map(),
+    slugs: options.slugs ?? null,
   };
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   const html = renderBlocks(lines, 1, context);
