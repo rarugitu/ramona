@@ -138,6 +138,21 @@ fn registers_and_the_8520s_are_reached_with_words_and_bytes() {
 }
 
 #[test]
+fn the_8520s_are_at_their_own_addresses_and_nowhere_else() {
+    let machine = a1200(|asm| {
+        asm.put(move_(Sz::B, Ea::Imm(0x3C), Ea::AbsL(0xBF_D400)));
+        asm.put(move_(Sz::B, Ea::Imm(0x5A), Ea::AbsL(0xBF_D500)));
+        // The same registers where an A500 has them as well.
+        asm.put(move_(Sz::B, Ea::Imm(0x77), Ea::AbsL(0xA0_1500)));
+        asm.put(move_(Sz::B, Ea::Imm(0x77), Ea::AbsL(0xBE_D500)));
+        asm.put(move_(Sz::B, Ea::AbsL(0xBF_D500), Ea::D(1)));
+        asm.put(move_(Sz::B, Ea::AbsL(0xA0_1500), Ea::D(2)));
+    });
+    assert_eq!(machine.cpu().d(1) & 0xFF, 0x5A);
+    assert_eq!(machine.cpu().d(2) & 0xFF, 0);
+}
+
+#[test]
 fn a_state_brings_the_machine_back_and_belongs_to_its_model() {
     let mut asm = Asm::new();
     asm.boot();

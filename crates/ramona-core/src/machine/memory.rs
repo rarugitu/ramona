@@ -1,4 +1,4 @@
-//! The memory map of the A500: which address reaches what.
+//! The memory map of the A500 and its successors: which address reaches what.
 //!
 //! Sources: HRM Appendix D, "A1000, A500 and A2000 Memory Map" (read from a
 //! scan of book page 314, because the OCR text of the table is scrambled);
@@ -36,6 +36,14 @@
 //!   cares" (Appendix F). So the chips repeat through the whole of
 //!   `$A00000`-`$BFFFFF`, and the data strobes take no part in the
 //!   selection.
+//!
+//!   The gate array of the Amiga 1200 selects them instead, and it sees the
+//!   address lines A23 to A12 (A1200 schematics, sheet 2). There they are
+//!   only where every program looks for them, CIA-B at `$BFD000` to
+//!   `$BFDFFF` and CIA-A at `$BFE000` to `$BFEFFF`: the memory map in J.
+//!   Schimanski, "Amiga Hardware ... auf einen Schlag", 1996, page 110, has
+//!   expansion space and reserved addresses in the rest. UNDOCUMENTED: that
+//!   the gate array follows that map, which is one for all Amigas.
 //! - **Custom chip registers.** Appendix D gives the block
 //!   `$DFF000`-`$DFFFFF` to them. A register is selected by the eight lines
 //!   RGA8-RGA1 of the register address bus (HRM Appendix J, pin lists of the
@@ -259,6 +267,8 @@ pub struct Memory {
     pub overlay: bool,
     /// There is a battery-backed clock.
     pub has_clock: bool,
+    /// The 8520s are only at `$BFD000` to `$BFEFFF`, as on the Amiga 1200.
+    pub cias_once: bool,
 }
 
 impl Memory {
@@ -278,6 +288,7 @@ impl Memory {
             chip_size: chip_size as u32,
             overlay: true,
             has_clock: false,
+            cias_once: false,
         }
     }
 
@@ -291,6 +302,7 @@ impl Memory {
             rom_mask: _,
             chip_size: _,
             has_clock: _,
+            cias_once: _,
             overlay,
         } = self;
         w.bool(*overlay);
@@ -306,6 +318,7 @@ impl Memory {
             rom_mask: _,
             chip_size: _,
             has_clock: _,
+            cias_once: _,
             overlay,
         } = self;
         *overlay = r.bool()?;
@@ -325,7 +338,8 @@ impl Memory {
                     Area::Unmapped
                 }
             }
-            0xA0..=0xBF => Area::Cia,
+            0xA0..=0xBF if !self.cias_once => Area::Cia,
+            0xBF if matches!(address >> 12, 0xBFD | 0xBFE) => Area::Cia,
             0xC0..=0xD7 => {
                 let offset = (address - SLOW_BASE) as usize;
                 if offset < self.slow.len() {

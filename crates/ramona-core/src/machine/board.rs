@@ -342,6 +342,7 @@ impl Board {
         });
         let mut mem = Memory::with_shared_rom(rom, config.chip_memory, config.slow_memory);
         mem.has_clock = config.model.has_clock();
+        mem.cias_once = config.model == Model::A1200;
         let mut board = Self {
             config,
             chip: ChipRam::new(config.chip_memory),
