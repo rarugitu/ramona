@@ -114,8 +114,11 @@ test('a game loads the same data sooner, at the speed that is shown, and then ru
   await expectPicture(page, loadedColour(LOADER.bytes, cylinders, { right: true }));
   await page.keyboard.up('ArrowRight');
   await expect(page.locator('#machine-speed')).toHaveText(/^Speed: \d+ % of a real machine$/);
+  // Over eight seconds: the page can show fields a moment after the worker
+  // made them, and on a busy computer it reads several at once, which over a
+  // short time looks like a higher speed.
   const from = { at: Date.now(), frames: await statusNumber(page, 'frames') };
-  await expect.poll(async () => (await statusNumber(page, 'frames')) - from.frames, { timeout: 10_000 }).toBeGreaterThan(100);
+  await expect.poll(async () => (await statusNumber(page, 'frames')) - from.frames, { timeout: 20_000 }).toBeGreaterThan(400);
   const rate = ((await statusNumber(page, 'frames')) - from.frames) / ((Date.now() - from.at) / 1000);
   expect(rate, 'fields per second after loading').toBeLessThan(65);
   if ((await page.locator('#machine-status').getAttribute('data-sound')) === 'on') {

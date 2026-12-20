@@ -177,6 +177,8 @@ function smallPicture(item: Locator): Promise<number[]> {
 }
 
 test('quick save and quick load bring an earlier moment back, three states each restore their own, and a load can be undone', async ({ page, installHooks, coreFacts, baseURL }, testInfo) => {
+  // Seven saves and loads: more than the usual time on a slow, shared computer.
+  test.setTimeout(60_000);
   const errors = watchErrors(page);
   const requests = watchRequests(page, baseURL);
   await openMachineWithTestRom(page, installHooks, coreFacts);
