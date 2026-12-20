@@ -115,7 +115,11 @@ export async function startStaticServer(options: StaticServerOptions): Promise<S
       response.end();
       return;
     }
-    createReadStream(target).pipe(response);
+    // The file may be gone by now, when a build or a test replaces the folder:
+    // that ends this request, and the server goes on.
+    createReadStream(target)
+      .on('error', () => response.destroy())
+      .pipe(response);
   }
 
   await new Promise<void>((resolve, reject) => {
