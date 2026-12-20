@@ -339,7 +339,18 @@ impl Lisa {
                 let plane = usize::from((offset - BPL1DAT) >> 1);
                 self.data[plane] = left_aligned(words);
                 if plane == 0 {
-                    self.shift = self.data;
+                    // UNDOCUMENTED: only the planes that BPLCON0 switches
+                    // on are loaded; the others keep shifting out zeros.
+                    // With all eight loaded, a change from one plane to eight
+                    // before the last pixels of that plane are out would show,
+                    // for a moment, what the other planes held lines before.
+                    for (plane, (shift, data)) in self.shift.iter_mut().zip(self.data).enumerate() {
+                        *shift = if self.plane_mask >> plane & 1 != 0 {
+                            data
+                        } else {
+                            0
+                        };
+                    }
                     self.loaded = true;
                 }
             }

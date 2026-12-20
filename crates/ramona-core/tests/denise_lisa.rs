@@ -111,14 +111,17 @@ fn what_the_original_chip_shows_lisa_shows_too() {
         let mut writes: Vec<TimedWrite> = normal_setup();
         let hires = rng.chance(30);
         // Hold-and-modify in high resolution and a plane count of 7 mean
-        // more on Lisa.
+        // more on Lisa. The count stays the same in the line: Lisa loads
+        // only the planes that are on (see
+        // `only_the_planes_that_are_on_are_loaded`).
+        let planes = rng.below(7) as u16;
         let control = |rng: &mut Rng| {
             let modes = if hires {
                 [0, DUAL, 0, DUAL]
             } else {
                 [0, DUAL, HOMOD, 0]
             };
-            (rng.below(7) as u16) << 12 | rng.pick(&modes) | if hires { HIRES } else { 0 }
+            planes << 12 | rng.pick(&modes) | if hires { HIRES } else { 0 }
         };
         writes.push((0, BPLCON0, control(&mut rng)));
         writes.push((0, BPLCON1, rng.next_u16() & 0xFF));
@@ -500,4 +503,21 @@ fn the_scroll_range_is_as_wide_as_a_fetch() {
             );
         }
     }
+}
+
+#[test]
+fn only_the_planes_that_are_on_are_loaded() {
+    // One plane is on when the pixels are loaded, two before they are
+    // shown: the second plane shows nothing of what it holds.
+    let mut denise = lisa();
+    denise.write_register(BPLCON0, 0x1000);
+    let line = line(&mut denise, |h, denise| {
+        if h == LOAD {
+            load(denise, &[3; 16]);
+        }
+        if h == LOAD + 1 {
+            denise.write_register(BPLCON0, 0x2000);
+        }
+    });
+    assert_eq!(line[FIRST..FIRST + 32], [colour(1); 32]);
 }
