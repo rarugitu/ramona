@@ -176,7 +176,17 @@ test('fast loading is switched while a game loads, from the overlay and the Mach
   await screenshots(page, 'overlay-fast-loading', inOverlay);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(status).toHaveAttribute('data-phase', 'paused');
-  const frames = await statusNumber(page, 'frames');
+  // The page says "paused" as it asks for it. Fields the worker ran before
+  // it heard that may still be reported, the more so while it runs ahead on
+  // a busy computer; then the count stands still.
+  let frames = await statusNumber(page, 'frames');
+  const settled = async (): Promise<number> => {
+    const before = frames;
+    await page.waitForTimeout(200);
+    frames = await statusNumber(page, 'frames');
+    return frames - before;
+  };
+  await expect.poll(settled, { message: 'fields after the pause', timeout: 5_000 }).toBe(0);
   await page.waitForTimeout(300);
   expect(await statusNumber(page, 'frames')).toBe(frames);
   await page.getByRole('button', { name: 'Resume', exact: true }).click();
