@@ -233,7 +233,12 @@ export type FromWorker =
   | { type: 'frame'; buffer: ArrayBuffer }
   /** The status block after something changed while no pictures are coming: paused, or off. */
   | { type: 'status'; status: ArrayBuffer }
-  /** About once a second while the machine runs, and once more when it pauses or stops. `framesAhead`: those of `frames` that were run ahead of real time, while the machine loaded. */
+  /**
+   * About once a second while the machine runs, and once more when it pauses or stops.
+   * `sample` is null then, and also every two seconds while the computer cannot keep up,
+   * when no stretch is long enough to measure. `framesAhead`: those of `frames` that were
+   * run ahead of real time, while the machine loaded.
+   */
   | { type: 'speed'; sample: SpeedSample | null; frames: number; droppedFrames: number; picturesSkipped: number; framesAhead: number }
   | { type: 'inserted'; id: number; report: InsertReport; status: ArrayBuffer }
   /** Tracks the machine wrote to the disk that went in with `token`: a block of `disk-changes.ts`. Transferred. */

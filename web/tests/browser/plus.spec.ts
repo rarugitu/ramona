@@ -71,7 +71,8 @@ test('the Amiga 1200 needs its own Kickstart, has no slow memory to choose, and 
   await page.keyboard.down('ArrowRight');
   await expectPicture(page, testRomColour({ right: true }));
   await page.keyboard.up('ArrowRight');
-  await expect.poll(() => statusNumber(page, 'frames')).toBeGreaterThan(100);
+  // An Amiga 1200 can run below real time in WebKit on the computers of continuous integration: it takes longer to get there.
+  await expect.poll(() => statusNumber(page, 'frames'), { timeout: 15_000 }).toBeGreaterThan(100);
   await page.keyboard.press('KeyA');
   await expectPicture(page, testRomColour({ lastKey: 0xa0 }));
   await page.getByRole('button', { name: 'Quick save', exact: true }).click();

@@ -44,6 +44,8 @@ const seam = new AudioSeam();
 let fastLoading = false;
 let picturesSkipped = 0;
 let framesAhead = 0;
+/** When the page last heard how far the machine has got (`performance.now()`). */
+let reportedAt = 0;
 
 /** Picture buffers that are free to be filled. */
 let frameBuffers: ArrayBuffer[] = [];
@@ -171,6 +173,7 @@ function unschedule(): void {
 }
 
 function reportSpeed(sample: ReturnType<SpeedMeter['frame']>, frames: number): void {
+  reportedAt = performance.now();
   post({ type: 'speed', sample, frames, droppedFrames: pacer.droppedFrames, picturesSkipped, framesAhead });
 }
 
@@ -282,6 +285,11 @@ function tick(): void {
     if (ran === 0 && canRunAhead(core, pacer.wait(performance.now()))) runField(core, facts.clockHz, false);
     // A stretch with dropped fields is not a measure of anything.
     if (pacer.droppedFrames !== droppedBefore) meter.restart();
+    // A computer that cannot keep up drops fields again and again, so a
+    // stretch never ends and the meter has nothing to say. The page still
+    // hears how many fields have run and how many were lost: without a
+    // speed, which it shows as being measured.
+    if (performance.now() - reportedAt > 2 * meter.windowMs) reportSpeed(null, framesOf(core));
     const wait = pacer.wait(performance.now());
     schedule(canRunAhead(core, wait) ? 0 : wait);
   } catch (error) {
@@ -294,6 +302,7 @@ function go(): void {
   running = true;
   pacer.restart(performance.now());
   meter.restart();
+  reportedAt = performance.now();
   schedule(0);
 }
 

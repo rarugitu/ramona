@@ -707,7 +707,7 @@ test('a touch on the picture brings the overlay', async ({ page, installHooks, c
   // The event a touch makes; the test browsers run without a touch screen.
   await page.locator('canvas.screen-picture').dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
   await expect(overlay(page)).toHaveAttribute('data-visible', 'true');
-  // The machine went on all the time.
-  expect(await statusNumber(page, 'frames')).toBeGreaterThan(0);
+  // The machine went on all the time. The page hears its count of fields about once a second, and on a computer that cannot keep up every two seconds.
+  await expect.poll(() => statusNumber(page, 'frames')).toBeGreaterThan(0);
   expect(await pictureColour(page)).toEqual(testRomColour());
 });
