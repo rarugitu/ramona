@@ -37,7 +37,7 @@ export function offlineMessage(state: OfflineState): string {
 function offlinePanel(): HTMLElement {
   const t = texts.offline;
   const body = h('div', {});
-  const restart = button(t.applyUpdate, () => void applyUpdate());
+  const restart = button(t.applyUpdate, t.applyUpdateTip, () => void applyUpdate());
   // Never during a running game (requirement UPD-1).
   updateState.watch((state) => {
     restart.disabled = state !== 'ready';
@@ -74,7 +74,7 @@ function protectionPanel(): HTMLElement {
   const body = h('div', {});
   // The button stays in place while the texts around it change, so that
   // keyboard focus is not lost when the answer arrives.
-  const ask = button(t.ask, () => void requestProtection('user'));
+  const ask = button(t.ask, t.askTip, () => void requestProtection('user'));
   const statusText = h('p', { class: 'protection' });
   const detail = h('p', { class: 'hint' });
   const announce = h('p', { role: 'status', class: 'hint' });
@@ -105,6 +105,7 @@ function kind(
   name: string,
   heading: string,
   ask: string,
+  askTip: string,
   question: string,
   done: string,
   deleteAll: () => Promise<void>,
@@ -121,10 +122,12 @@ function kind(
   };
   const open = button(
     ask,
+    askTip,
     () => {
       announce.textContent = '';
       const no = button(
         t.deleteNo,
+        t.deleteNoTip,
         () => {
           close();
           open.focus();
@@ -133,6 +136,7 @@ function kind(
       );
       const yes = button(
         t.deleteYes,
+        t.deleteYesTip,
         () => {
           close();
           // The button is disabled once nothing is left: the heading of the view keeps the focus in place.
@@ -177,7 +181,7 @@ function spacePanel(): HTMLElement {
       state.usage !== null && state.quota !== null ? t.usage(state.usage, state.quota) : t.usageUnknown;
   });
 
-  const roms = kind('roms', t.romsHeading, t.deleteRoms, t.deleteRomsConfirm, t.deletedRoms, deleteAllRoms, h('p', {}, viewLink('roms', t.manageRoms, undefined, 'plain')));
+  const roms = kind('roms', t.romsHeading, t.deleteRoms, t.deleteRomsTip, t.deleteRomsConfirm, t.deletedRoms, deleteAllRoms, h('p', {}, viewLink('roms', t.manageRoms, undefined, 'plain')));
   storedRoms.watch((stored) => {
     roms.show(
       t.roms(
@@ -188,7 +192,7 @@ function spacePanel(): HTMLElement {
     );
   });
 
-  const library = kind('games', t.gamesHeading, t.deleteGames, t.deleteGamesConfirm, t.deletedGames, deleteAllGames, h('p', {}, viewLink('library', t.manageGames, undefined, 'plain')));
+  const library = kind('games', t.gamesHeading, t.deleteGames, t.deleteGamesTip, t.deleteGamesConfirm, t.deletedGames, deleteAllGames, h('p', {}, viewLink('library', t.manageGames, undefined, 'plain')));
   const showGames = (): void => {
     const disks = storedDisks.get();
     library.show(
@@ -203,7 +207,7 @@ function spacePanel(): HTMLElement {
   games.watch(showGames);
   storedDisks.watch(showGames);
 
-  const written = kind('changes', t.changesHeading, t.deleteChanges, t.deleteChangesConfirm, t.deletedChanges, deleteAllChanges, h('p', { class: 'hint' }, t.changesHint));
+  const written = kind('changes', t.changesHeading, t.deleteChanges, t.deleteChangesTip, t.deleteChangesConfirm, t.deletedChanges, deleteAllChanges, h('p', { class: 'hint' }, t.changesHint));
   const showChanges = (): void => {
     const sets = changeSets.get();
     const inGames = new Set(games.get().flatMap((game) => game.disks.map((disk) => disk.id)));
@@ -219,7 +223,7 @@ function spacePanel(): HTMLElement {
   changeSets.watch(showChanges);
   games.watch(showChanges);
 
-  const states = kind('states', t.statesHeading, t.deleteStates, t.deleteStatesConfirm, t.deletedStates, deleteAllStates, h('p', { class: 'hint' }, t.statesHint));
+  const states = kind('states', t.statesHeading, t.deleteStates, t.deleteStatesTip, t.deleteStatesConfirm, t.deletedStates, deleteAllStates, h('p', { class: 'hint' }, t.statesHint));
   const showStates = (): void => {
     const records = stateRecords.get();
     const count = (name: string): number => records.filter((record) => record.kind === name).length;
@@ -263,7 +267,7 @@ function savesPanel(): HTMLElement {
     result.textContent = '';
   };
 
-  const exportButton = button(t.exportSaves, () => {
+  const exportButton = button(t.exportSaves, t.exportSavesTip, () => {
     clear();
     void exportSaves(null).then((file) => {
       if (file.ok) {
@@ -301,7 +305,7 @@ function savesPanel(): HTMLElement {
     report.hidden = true;
     importSaves(file).then(showReport, (error: unknown) => fail(t.importFailed(error instanceof Error ? error.message : String(error))));
   });
-  const importButton = button(t.importSaves, () => input.click(), { class: 'secondary' });
+  const importButton = button(t.importSaves, t.importSavesTip, () => input.click(), { class: 'secondary' });
 
   // What waits for its game, and the way to let it go.
   const waitingLine = h('p', {});
@@ -314,9 +318,11 @@ function savesPanel(): HTMLElement {
   };
   const deleteWaiting = button(
     t.deleteWaiting,
+    t.deleteWaitingTip,
     () => {
       const no = button(
         t.deleteNo,
+        t.deleteNoTip,
         () => {
           close();
           deleteWaiting.focus();
@@ -325,6 +331,7 @@ function savesPanel(): HTMLElement {
       );
       const yes = button(
         t.deleteYes,
+        t.deleteYesTip,
         () => {
           close();
           exportButton.focus();

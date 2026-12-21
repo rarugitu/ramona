@@ -8,7 +8,7 @@
 // the focus where it is. With the keyboard, Control+Alt+O leads into the
 // overlay and back, and Esc leads back.
 
-import { button, h, setChildren } from '../dom.ts';
+import { button, h, relabel, setChildren } from '../dom.ts';
 import { driveSlots, ejectDisk, machineState, machineStatus, togglePause } from '../emulator.ts';
 import { isChosenState, pictureGame, screenshotFile, useAutomaticPicture, useScreenPicture, useStatePicture } from '../game-picture.ts';
 import { capture } from '../input.ts';
@@ -75,26 +75,25 @@ export function overlayView(host: OverlayHost): Overlay {
 
   // Named "Pause (overlay)" and so on: the page has buttons of the same
   // names, and a list of all buttons should tell them apart.
-  const barButton = (label: string, act: () => void, name = label): HTMLButtonElement =>
-    button(label, act, { class: 'overlay-button', 'aria-label': t.named(name) });
-  const relabel = (element: HTMLButtonElement, label: string): void => {
-    if (element.textContent === label) return;
-    element.textContent = label;
+  const barButton = (label: string, hint: string, act: () => void, name = label): HTMLButtonElement =>
+    button(label, hint, act, { class: 'overlay-button', 'aria-label': t.named(name) });
+  const rename = (element: HTMLButtonElement, label: string, hint: string): void => {
+    relabel(element, label, hint);
     element.setAttribute('aria-label', t.named(label));
   };
 
-  const pause = barButton(t.pause, () => togglePause());
-  const save = barButton(t.quickSave, () => void quickSave());
-  const load = barButton(t.quickLoad, () => void quickLoad());
-  const mute = barButton(t.mute, () => changePlaySettings({ muted: !playSettings.get().muted }));
-  const full = barButton(t.fullScreen, () => host.toggleFullScreen());
+  const pause = barButton(t.pause, texts.machine.pauseTip, () => togglePause());
+  const save = barButton(t.quickSave, texts.saves.quickSaveTip, () => void quickSave());
+  const load = barButton(t.quickLoad, texts.saves.quickLoadTip, () => void quickLoad());
+  const mute = barButton(t.mute, t.muteTip, () => changePlaySettings({ muted: !playSettings.get().muted }));
+  const full = barButton(t.fullScreen, texts.machine.fullScreenTip, () => host.toggleFullScreen());
   full.hidden = !fullScreenSupported(frame);
-  const strip = barButton(t.keyStrip, () => changePlaySettings({ keyStrip: !playSettings.get().keyStrip }));
-  const quit = barButton(t.quitShort, () => void quitToLibrary(), t.quit);
+  const strip = barButton(t.keyStrip, t.keyStripTip, () => changePlaySettings({ keyStrip: !playSettings.get().keyStrip }));
+  const quit = barButton(t.quitShort, texts.machine.quitTip, () => void quitToLibrary(), t.quit);
 
   const openers = Object.fromEntries(
     (['slots', 'disks', 'settings', 'keys'] as const).map((name) => {
-      const element = barButton(t.opener[name], () => setPanel(open === name ? null : name));
+      const element = barButton(t.opener[name], t.openerTip[name], () => setPanel(open === name ? null : name));
       element.setAttribute('aria-expanded', 'false');
       return [name, element];
     }),
@@ -125,7 +124,7 @@ export function overlayView(host: OverlayHost): Overlay {
   let dispose: () => void = () => undefined;
 
   const closeButton = (): HTMLElement =>
-    button(t.close, () => setPanel(null), { class: 'overlay-button', 'aria-label': t.closeNamed });
+    button(t.close, t.closeTip, () => setPanel(null), { class: 'overlay-button', 'aria-label': t.closeNamed });
 
   const contents: Record<Panel, () => { element: HTMLElement; dispose: () => void }> = {
     slots: slotsPanel,
@@ -191,8 +190,8 @@ export function overlayView(host: OverlayHost): Overlay {
       if (answering) pause.focus();
     } else {
       const n = texts.saves.notice;
-      const no = button(n.confirmNo, () => cancelLoad(), { class: 'overlay-button' });
-      const yes = button(n.confirmYes, () => void confirmLoad(), { class: 'overlay-button' });
+      const no = button(n.confirmNo, n.confirmNoTip, () => cancelLoad(), { class: 'overlay-button' });
+      const yes = button(n.confirmYes, n.confirmYesTip, () => void confirmLoad(), { class: 'overlay-button' });
       setChildren(question, h('p', {}, noticeWords(notice).text), h('p', { class: 'buttons' }, no, yes));
       question.hidden = false;
       if (inside) no.focus();
@@ -289,7 +288,7 @@ export function overlayView(host: OverlayHost): Overlay {
       if (element.contains(document.activeElement)) screen.focus();
       setPanel(null);
     }
-    relabel(pause, phase === 'paused' ? t.resume : t.pause);
+    rename(pause, phase === 'paused' ? t.resume : t.pause, phase === 'paused' ? texts.machine.resumeTip : texts.machine.pauseTip);
     load.disabled = singleState(stateRecords.get(), sessionOwner(), 'quick') === null;
     note({ on, paused: phase === 'paused', ...(on ? {} : { pointerInside: false, focusInside: false }) });
   };
@@ -298,7 +297,7 @@ export function overlayView(host: OverlayHost): Overlay {
   driveSlots.watch(refresh);
   saveNotice.watch(refreshQuestion);
   playSettings.watch((settings) => {
-    relabel(mute, settings.muted ? t.unmute : t.mute);
+    rename(mute, settings.muted ? t.unmute : t.mute, settings.muted ? t.unmuteTip : t.muteTip);
     strip.setAttribute('aria-pressed', String(settings.keyStrip));
   });
   // While the machine has the mouse there is no pointer that could be near.
@@ -313,7 +312,7 @@ export function overlayView(host: OverlayHost): Overlay {
     element,
     toggleFocus,
     onFullScreenChange: () => {
-      relabel(full, isFullScreen(frame) ? t.leaveFullScreen : t.fullScreen);
+      rename(full, isFullScreen(frame) ? t.leaveFullScreen : t.fullScreen, isFullScreen(frame) ? texts.machine.leaveFullScreenTip : texts.machine.fullScreenTip);
       refreshQuestion();
       // In full screen this is the only control in sight: show that it is there.
       poke();
@@ -350,20 +349,21 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
     const next = JSON.stringify([records, loadUndo.get() !== null, game?.id, game?.picture]);
     if (next === signature) return;
     signature = next;
-    const saveNew = button(texts.saves.saveNew, () => void saveToNewSlot(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.saveNew) });
+    const saveNew = button(texts.saves.saveNew, texts.saves.saveNewTip, () => void saveToNewSlot(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.saveNew) });
     saveNew.dataset['key'] = 'new';
-    const undo = button(texts.saves.undoLoad, () => void undoLoad(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.undoLoad) });
+    const undo = button(texts.saves.undoLoad, texts.saves.undoLoadTip, () => void undoLoad(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.undoLoad) });
     undo.dataset['key'] = 'undo';
     undo.disabled = loadUndo.get() === null;
     // Requirement LIB-12: the picture that stands for the game in the library.
     const useScreen =
-      game === null ? null : button(s.usePictureNow, () => void useScreenPicture().then(pictureSet), { class: 'overlay-button', 'aria-label': t.named(s.usePictureNowNamed) });
+      game === null ? null : button(s.usePictureNow, s.usePictureNowTip, () => void useScreenPicture().then(pictureSet), { class: 'overlay-button', 'aria-label': t.named(s.usePictureNowNamed) });
     if (useScreen !== null) useScreen.dataset['key'] = 'picture';
     const automatic =
       game?.picture === undefined
         ? null
         : button(
             s.pictureAutomatic,
+            s.pictureAutomaticTip,
             () =>
               void useAutomaticPicture(game.id).then((done) => {
                 if (done) said.textContent = s.pictureAutomaticSet;
@@ -374,6 +374,7 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
     // Requirement PLAY-9.
     const shot = button(
       texts.machine.screenshot,
+      texts.machine.screenshotTip,
       () =>
         void screenshotFile().then((file) => {
           if (file !== null) download(file.name, file.data);
@@ -392,7 +393,7 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
         if (record.picture) void statePicture(record.id).then((file) => (file === null ? false : drawPicture(canvas, file)));
       }
       const label = stateLabel(record);
-      const load = button(texts.saves.load, () => void loadState(record.id), {
+      const load = button(texts.saves.load, texts.saves.loadTip, () => void loadState(record.id), {
         class: 'overlay-button',
         'aria-label': t.named(texts.saves.loadNamed(label)),
       });
@@ -401,7 +402,7 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
       const use =
         !record.picture || game === null || used
           ? null
-          : button(s.usePicture, () => void useStatePicture(record.id).then(pictureSet), { class: 'overlay-button', 'aria-label': t.named(s.usePictureNamed(label)) });
+          : button(s.usePicture, s.usePictureTip, () => void useStatePicture(record.id).then(pictureSet), { class: 'overlay-button', 'aria-label': t.named(s.usePictureNamed(label)) });
       if (use !== null) use.dataset['key'] = `${record.id}:picture`;
       return h('li', {}, picture, h('strong', {}, label), h('span', {}, moment(record.createdAt)), used ? h('span', {}, s.pictureUsed) : null, load, use);
     });
@@ -433,7 +434,7 @@ function disksPanel(): { element: HTMLElement; dispose: () => void } {
     refill(
       list,
       ...drives.map(({ slot, drive, game, hasDisk }) => {
-        const eject = button(texts.machine.eject, () => ejectDisk(drive), {
+        const eject = button(texts.machine.eject, texts.machine.ejectTip, () => ejectDisk(drive), {
           class: 'overlay-button',
           'aria-label': t.named(texts.machine.ejectNamed(drive)),
         });
@@ -443,6 +444,7 @@ function disksPanel(): { element: HTMLElement; dispose: () => void } {
           const place = game === null ? 0 : diskPlace(game, disk.id).place;
           const control = button(
             texts.machine.swap(place, disk.name),
+            texts.machine.swapTip,
             () => {
               void insertGameDisk(drive, disk.id).then((went) => {
                 if (went) said.textContent = texts.machine.swapped(disk.name, drive);

@@ -153,8 +153,8 @@ function diagnosticsPanel(): { panel: HTMLElement; refresh: () => void } {
     h(
       'p',
       { class: 'buttons' },
-      button(t.copyDiagnostics, () => void copy()),
-      button(t.refreshDiagnostics, () => void refresh(), { class: 'secondary' }),
+      button(t.copyDiagnostics, t.copyDiagnosticsTip, () => void copy()),
+      button(t.refreshDiagnostics, t.refreshDiagnosticsTip, () => void refresh(), { class: 'secondary' }),
     ),
     result,
     h('label', { for: areaId, class: 'visually-hidden' }, t.diagnosticsLabel),

@@ -204,20 +204,26 @@ kbd.keys .plus {
 
 /* The other language of the interface, at the end of the header. */
 .language-switch {
+  /* A link in the footer's own style: it changes how the page is shown,
+     like a link, but is a button because it reloads the page. Its area
+     is as large as every other control's, to be easy to touch; only the
+     word shows. */
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
   min-height: 2.75rem;
-  margin-top: 0.5rem;
-  padding: 0 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: transparent;
-  color: var(--text);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font: inherit;
-  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
   cursor: pointer;
 }
 
 .language-switch:hover {
-  border-color: var(--accent);
+  color: var(--text);
 }
 
 .app-nav a[aria-current="page"] {

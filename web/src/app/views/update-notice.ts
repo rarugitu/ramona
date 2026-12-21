@@ -3,7 +3,7 @@
 // newer version, never while a machine is on, and says what is new.
 
 import { APP_VERSION, buildId } from '../build-info.ts';
-import { button, h } from '../dom.ts';
+import { button, h, relabel } from '../dom.ts';
 import { applyUpdate, updateBlocked, updateState } from '../offline.ts';
 import { texts } from '../texts.ts';
 import { viewLink } from './common.ts';
@@ -27,9 +27,10 @@ function justUpdated(): boolean {
 
 export function updateNoticeBar(): HTMLElement {
   const said = h('p', { role: 'status' });
-  const now = button(t.updateNow, () => void applyUpdate());
+  const now = button(t.updateNow, t.updateNowTip, () => void applyUpdate());
   const later = button(
     t.updateLater,
+    t.updateLaterTip,
     () => {
       dismissed = true;
       refresh();
@@ -64,7 +65,7 @@ export function updateNoticeBar(): HTMLElement {
     now.disabled = state !== 'ready';
     // What is new in a version is in that version: the link is for the one that runs.
     news.hidden = !about;
-    later.textContent = about ? t.close : t.updateLater;
+    relabel(later, about ? t.close : t.updateLater, about ? t.closeTip : t.updateLaterTip);
     later.hidden = state === 'applying';
   };
   updateState.watch(refresh);

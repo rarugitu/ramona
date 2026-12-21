@@ -7,7 +7,7 @@
 // where the user put it.
 
 import type { DriveStatus, InsertReport } from '../../core/machine-json.ts';
-import { button, h, setChildren, uniqueId } from '../dom.ts';
+import { button, h, relabel, setChildren, uniqueId } from '../dom.ts';
 import {
   driveSlots,
   ejectDisk,
@@ -125,7 +125,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
 
   // Controls. They stay in place and are switched off when they do not
   // apply, so that the focus never sits on something that vanished.
-  const start = button(t.start, () => {
+  const start = button(t.start, t.startTip, () => {
     const status = chosenStatus();
     const settings = playSettings.get();
     const rom = startRom(status, settings);
@@ -136,21 +136,21 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     void startMachine(status.machine.id, sha1, driveCount(settings), machineChoice(settings, status.machine.options));
     screenElement.focus();
   });
-  const pause = button(t.pause, () => togglePause(), { class: 'secondary' });
-  const reset = button(t.reset, () => resetMachine(), { class: 'secondary' });
-  const powerCycle = button(t.powerCycle, () => powerCycleMachine(), { class: 'secondary' });
-  const powerOff = button(t.powerOff, () => powerOffMachine(), { class: 'secondary' });
-  const quit = button(t.quit, () => void quitToLibrary(), { class: 'secondary' });
+  const pause = button(t.pause, t.pauseTip, () => togglePause(), { class: 'secondary' });
+  const reset = button(t.reset, t.resetTip, () => resetMachine(), { class: 'secondary' });
+  const powerCycle = button(t.powerCycle, t.powerCycleTip, () => powerCycleMachine(), { class: 'secondary' });
+  const powerOff = button(t.powerOff, t.powerOffTip, () => powerOffMachine(), { class: 'secondary' });
+  const quit = button(t.quit, t.quitTip, () => void quitToLibrary(), { class: 'secondary' });
   const switchFullScreen = (): void => {
     toggleFullScreen(frame);
     // In full screen only the picture and its overlay are there: the
     // keyboard goes with the picture, and Control+Alt+F or Esc lead back.
     screenElement.focus();
   };
-  const fullScreen = button(t.fullScreen, switchFullScreen, { class: 'secondary' });
+  const fullScreen = button(t.fullScreen, t.fullScreenTip, switchFullScreen, { class: 'secondary' });
   fullScreen.hidden = !fullScreenSupported(frame);
   // Requirement PLAY-9.
-  const screenshot = button(t.screenshot, () => void takeScreenshot().then((said) => (shotNote.textContent = said)), { class: 'secondary', id: 'machine-screenshot' });
+  const screenshot = button(t.screenshot, t.screenshotTip, () => void takeScreenshot().then((said) => (shotNote.textContent = said)), { class: 'secondary', id: 'machine-screenshot' });
   const shotNote = h('p', { role: 'status', class: 'hint shot-note' });
   saves.group.append(screenshot);
   // Requirement LIB-13: a game that does not start may want another machine.
@@ -173,7 +173,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
               'p',
               { class: 'buttons' },
               ...others.map((status) =>
-                button(t.tryOn(status.machine.name), () => void setGameMachine(game.id, status.machine.id).then(() => playGame(game.id)), { class: 'secondary' }),
+                button(t.tryOn(status.machine.name), t.tryOnTip, () => void setGameMachine(game.id, status.machine.id).then(() => playGame(game.id)), { class: 'secondary' }),
               ),
             ),
           ]),
@@ -285,7 +285,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     start.disabled = state.phase !== 'off' || rom === null;
     start.textContent = state.phase === 'starting' ? t.starting : t.start;
     pause.disabled = !on;
-    pause.textContent = state.phase === 'paused' ? t.resume : t.pause;
+    relabel(pause, state.phase === 'paused' ? t.resume : t.pause, state.phase === 'paused' ? t.resumeTip : t.pauseTip);
     reset.disabled = !on;
     powerCycle.disabled = !on;
     powerOff.disabled = !on;
@@ -323,7 +323,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
       state.crash !== null ? h('p', {}, t.crashed(state.crash)) : null,
       crashedGame === null || resume === null
         ? null
-        : h('p', {}, button(t.continueAfterCrash(crashedGame.title), () => void continueGame(crashedGame.id), { id: 'machine-continue' })),
+        : h('p', {}, button(t.continueAfterCrash(crashedGame.title), t.continueAfterCrashTip, () => void continueGame(crashedGame.id), { id: 'machine-continue' })),
       failure === null
         ? null
         : h(
@@ -389,7 +389,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
 
   const onFullScreenChange = (): void => {
     const full = isFullScreen(frame);
-    fullScreen.textContent = full ? t.leaveFullScreen : t.fullScreen;
+    relabel(fullScreen, full ? t.leaveFullScreen : t.fullScreen, full ? t.leaveFullScreenTip : t.fullScreenTip);
     frame.dataset['full'] = String(full);
     picture?.fit();
     overlay.onFullScreenChange();
@@ -673,9 +673,10 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
     if (file !== undefined) offer(file);
   });
 
-  const insert = button(t.insert, () => input.click(), { 'aria-label': t.insertNamed(drive) });
+  const insert = button(t.insert, t.insertTip, () => input.click(), { 'aria-label': t.insertNamed(drive) });
   const eject = button(
     t.eject,
+    t.ejectTip,
     () => {
       announce.textContent = '';
       // What the machine wrote goes into storage on the way out: nothing to ask.
@@ -685,6 +686,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
   );
   const save = button(
     t.download,
+    t.downloadTip,
     () => {
       const diskId = inDrive();
       if (diskId === null) return;
@@ -701,6 +703,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
   );
   const restore = button(
     t.restore,
+    t.restoreTip,
     () => {
       const diskId = inDrive();
       const name = driveSlots.get()[drive]?.name ?? '';
@@ -715,6 +718,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
       };
       const yes = button(
         own ? words.emptyYes : t.restoreYes,
+        own ? words.emptyYesTip : t.restoreYesTip,
         () => {
           close();
           insert.focus();
@@ -726,6 +730,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
       );
       const no = button(
         own ? words.emptyNo : t.restoreNo,
+        own ? words.emptyNoTip : t.restoreNoTip,
         () => {
           close();
           restore.focus();
@@ -749,6 +754,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
   const choose = h('select', { id: chooseId });
   const fromLibrary = button(
     t.libraryInsert,
+    t.libraryInsertTip,
     () => {
       announce.textContent = '';
       if (choose.value !== '') void insertGameDisk(drive, choose.value);
@@ -807,6 +813,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
       const place = diskPlace(set, item.id).place;
       const control = button(
         t.swap(place, item.name),
+        t.swapTip,
         () => {
           announce.textContent = '';
           usedSwap = index;
@@ -875,7 +882,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
     element.dataset['unsaved'] = String(waiting || failed !== null);
     element.dataset['changed'] = String(hasDisk && summary !== undefined && !untouched);
     restore.hidden = !(hasDisk && summary !== undefined) || untouched;
-    restore.textContent = own ? texts.library.emptyDisk : t.restore;
+    relabel(restore, own ? texts.library.emptyDisk : t.restore, own ? texts.library.emptyDiskTip : t.restoreTip);
     restore.setAttribute('aria-label', own ? t.emptyNamed(drive) : t.restoreNamed(drive));
     restore.disabled = slot.busy;
     if (!hasDisk && !confirm.hidden) {
@@ -975,7 +982,7 @@ function setupPanel(): HTMLElement {
   const needsDisk = h('p', { class: 'hint' }, t.setupNeedsDisk);
   /** The title as proposed last: one the user typed stays. */
   let proposed = '';
-  const save = button(t.setupSave, () => {
+  const save = button(t.setupSave, t.setupSaveTip, () => {
     if (title.value.trim() === '') {
       said.textContent = t.setupNoTitle;
       title.focus();

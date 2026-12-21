@@ -74,7 +74,7 @@ const t = texts.library;
 // Adding games
 
 /** A hidden file input with a visible button that opens it. */
-function picker(label: string, folder: boolean): { control: HTMLButtonElement; input: HTMLInputElement } {
+function picker(label: string, hint: string, folder: boolean): { control: HTMLButtonElement; input: HTMLInputElement } {
   const input = h('input', {
     type: 'file',
     multiple: true,
@@ -92,12 +92,12 @@ function picker(label: string, folder: boolean): { control: HTMLButtonElement; i
     input.value = '';
     if (picked.files.length > 0) void importFromLibrary(picked);
   });
-  return { control: button(label, () => input.click()), input };
+  return { control: button(label, hint, () => input.click()), input };
 }
 
 function addPanel(): HTMLElement {
-  const files = picker(t.chooseFiles, false);
-  const folder = picker(t.chooseFolder, true);
+  const files = picker(t.chooseFiles, t.chooseFilesTip, false);
+  const folder = picker(t.chooseFolder, t.chooseFolderTip, true);
   // Choosing a whole folder is not possible everywhere, notably not on the
   // iPad; choosing several files always is.
   const folderSupported = 'webkitdirectory' in HTMLInputElement.prototype;
@@ -116,7 +116,7 @@ function addPanel(): HTMLElement {
     setChildren(
       problem,
       core.status === 'failed'
-        ? h('p', {}, t.coreMissing(core.reason), ' ', button(t.coreRetry, () => void startCore(), { class: 'secondary' }))
+        ? h('p', {}, t.coreMissing(core.reason), ' ', button(t.coreRetry, t.coreRetryTip, () => void startCore(), { class: 'secondary' }))
         : null,
       storage !== null ? h('p', {}, t.storageFailed(storage)) : null,
       failed !== null ? h('p', {}, t.actionFailed(failed)) : null,
@@ -202,7 +202,7 @@ function reportBody(report: LibraryImportReport): (HTMLElement | null)[] {
 
 function reportPanel(): HTMLElement {
   const body = h('div', { role: 'status' });
-  const close = button(t.reportClose, () => libraryReport.set(null), { class: 'secondary' });
+  const close = button(t.reportClose, t.reportCloseTip, () => libraryReport.set(null), { class: 'secondary' });
   const panel = section(t.reportHeading, body, h('p', { class: 'buttons' }, close));
   panel.id = 'library-report';
   libraryReport.watch((report) => {
@@ -299,6 +299,7 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
   const up = keyed(
     button(
       t.moveUp,
+      t.moveUpTip,
       () => {
         focusTarget.next = `${key}:${index === 1 ? 'down' : 'up'}`;
         void moveGameDisk(game.id, disk.id, index - 1);
@@ -311,6 +312,7 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
   const down = keyed(
     button(
       t.moveDown,
+      t.moveDownTip,
       () => {
         focusTarget.next = `${key}:${index === game.disks.length - 2 ? 'up' : 'down'}`;
         void moveGameDisk(game.id, disk.id, index + 1);
@@ -327,6 +329,7 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
       : keyed(
           button(
             t.split,
+            t.splitTip,
             () => {
               focusTarget.next = `${game.id}:details`;
               void splitGameDisk(game.id, disk.id);
@@ -339,6 +342,7 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
   const save = keyed(
     button(
       t.download,
+      t.downloadTip,
       () => {
         void diskAsFile(disk.id).then((file) => {
           if (file === null) {
@@ -364,6 +368,7 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
       : keyed(
           button(
             own ? t.emptyDisk : t.restore,
+            own ? t.emptyDiskTip : t.restoreTip,
             () => {
               view.asking = question;
               focusTarget.next = `${key}:restore-no`;
@@ -386,6 +391,7 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
             keyed(
               button(
                 own ? t.emptyNo : t.restoreNo,
+                own ? t.emptyNoTip : t.restoreNoTip,
                 () => {
                   view.asking = null;
                   focusTarget.next = `${key}:restore`;
@@ -398,6 +404,7 @@ function diskItem(game: StoredGame, disk: GameDisk, index: number, around: Surro
             keyed(
               button(
                 own ? t.emptyYes : t.restoreYes,
+                own ? t.emptyYesTip : t.restoreYesTip,
                 () => {
                   view.asking = null;
                   focusTarget.next = `${key}:download`;
@@ -449,7 +456,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   title.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') void rename();
   });
-  const renameButton = keyed(button(t.rename, () => void rename(), { class: 'secondary' }), `${key}:rename`);
+  const renameButton = keyed(button(t.rename, t.renameTip, () => void rename(), { class: 'secondary' }), `${key}:rename`);
 
   // What the user writes down about the game (requirement LIB-15).
   const noteId = uniqueId('game-note');
@@ -460,6 +467,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   const storeNote = keyed(
     button(
       t.noteStore,
+      t.noteStoreTip,
       () => {
         focusTarget.next = `${key}:note-store`;
         void setGameNote(game.id, note.value).then((done) => {
@@ -521,6 +529,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   const merge = keyed(
     button(
       t.merge,
+      t.mergeTip,
       () => {
         if (target.value === '') return;
         const into = target.value;
@@ -546,6 +555,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   const remove = keyed(
     button(
       t.remove,
+      t.removeTip,
       () => {
         view.asking = 'remove';
         focusTarget.next = `${key}:remove-no`;
@@ -570,6 +580,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
             keyed(
               button(
                 t.removeNo,
+                t.removeNoTip,
                 () => {
                   view.asking = null;
                   focusTarget.next = `${key}:remove`;
@@ -582,6 +593,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
             keyed(
               button(
                 t.removeYes,
+                t.removeYesTip,
                 () => {
                   view.asking = null;
                   view.open = null;
@@ -621,13 +633,14 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
   });
   const nameProblem = volumeProblems.get(game.id);
   if (nameProblem !== undefined) volume.setAttribute('aria-invalid', 'true');
-  const format = keyed(button(t.addFormatted, () => void addFormatted(), { class: 'secondary' }), `${key}:format`);
-  const blank = keyed(button(t.addBlank, () => void addBlankDisk(game.id), { class: 'secondary' }), `${key}:blank`);
+  const format = keyed(button(t.addFormatted, t.addFormattedTip, () => void addFormatted(), { class: 'secondary' }), `${key}:format`);
+  const blank = keyed(button(t.addBlank, t.addBlankTip, () => void addBlankDisk(game.id), { class: 'secondary' }), `${key}:blank`);
 
   // The file of this game's saves (requirement DATA-4).
   const exportButton = keyed(
     button(
       t.exportSaves,
+      t.exportSavesTip,
       () => {
         void exportSaves(game.id).then((file) => {
           if (file.ok) {
@@ -683,10 +696,11 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
 function pictureFields(game: StoredGame, around: Surroundings): HTMLElement[] {
   const saved = around.states.get(game.id);
   const choices: HTMLElement[] = [];
-  const choice = (key: string, label: string, source: PictureSource, used: boolean, act: () => Promise<boolean>): void => {
+  const choice = (key: string, label: string, hint: string, source: PictureSource, used: boolean, act: () => Promise<boolean>): void => {
     const control = keyed(
       button(
         '',
+        used ? texts.saves.pictureUsed : hint,
         () => {
           if (used) return;
           focusTarget.next = `${game.id}:${key}`;
@@ -702,10 +716,10 @@ function pictureFields(game: StoredGame, around: Surroundings): HTMLElement[] {
     choices.push(h('li', {}, control));
   };
   const chosen = chosenSource(game);
-  if (saved?.picture != null) choice('picture-automatic', t.pictureAutomatic, stateSource(saved.picture), chosen === null, () => useAutomaticPicture(game.id));
+  if (saved?.picture != null) choice('picture-automatic', t.pictureAutomatic, t.pictureAutomaticTip, stateSource(saved.picture), chosen === null, () => useAutomaticPicture(game.id));
   const records = statesOf(game.id).filter((record) => record.picture);
-  if (chosen !== null && !records.some((record) => isChosenState(game, record))) choice('picture-chosen', game.picture?.kind === 'cover' ? t.pictureCover : t.pictureChosen, chosen, true, () => Promise.resolve(true));
-  for (const record of records) choice(`picture-${record.id}`, stateLabel(record), stateSource(record), isChosenState(game, record), () => useStatePicture(record.id));
+  if (chosen !== null && !records.some((record) => isChosenState(game, record))) choice('picture-chosen', game.picture?.kind === 'cover' ? t.pictureCover : t.pictureChosen, t.pictureUseTip, chosen, true, () => Promise.resolve(true));
+  for (const record of records) choice(`picture-${record.id}`, stateLabel(record), t.pictureUseTip, stateSource(record), isChosenState(game, record), () => useStatePicture(record.id));
   // A picture from a file of the user's (requirement LIB-16).
   const input = h('input', { type: 'file', class: 'visually-hidden', accept: 'image/png,image/jpeg,image/webp,image/gif', 'aria-label': t.coverFileNamed(game.title), 'aria-hidden': 'true', tabindex: '-1' });
   input.dataset['picker'] = 'cover';
@@ -715,7 +729,7 @@ function pictureFields(game: StoredGame, around: Surroundings): HTMLElement[] {
     if (file === undefined) return;
     void useCover(game.id, file).then((done) => say(done ? t.pictureChanged : t.coverFailed));
   });
-  const fromFile = keyed(button(t.coverFile, () => input.click(), { class: 'secondary', 'aria-label': t.coverFileNamed(game.title) }), `${game.id}:cover`);
+  const fromFile = keyed(button(t.coverFile, t.coverFileTip, () => input.click(), { class: 'secondary', 'aria-label': t.coverFileNamed(game.title) }), `${game.id}:cover`);
   return [
     h('h4', {}, t.pictureHeading),
     h('p', { class: 'hint' }, t.pictureHint),
@@ -783,13 +797,14 @@ function card(game: StoredGame, around: Surroundings): HTMLElement {
   // Requirement SAVE-3: a game that was left offers both ways back in.
   const play =
     resume === null
-      ? keyed(button(t.play, fromStart, { 'aria-label': t.playNamed(game.title) }), `${game.id}:play`)
-      : keyed(button(t.continue, () => void continueGame(game.id), { 'aria-label': t.continueNamed(game.title) }), `${game.id}:play`);
+      ? keyed(button(t.play, t.playTip, fromStart, { 'aria-label': t.playNamed(game.title) }), `${game.id}:play`)
+      : keyed(button(t.continue, t.continueTip, () => void continueGame(game.id), { 'aria-label': t.continueNamed(game.title) }), `${game.id}:play`);
   const start =
-    resume === null ? null : keyed(button(t.fromStart, fromStart, { class: 'secondary', 'aria-label': t.fromStartNamed(game.title) }), `${game.id}:start`);
+    resume === null ? null : keyed(button(t.fromStart, t.fromStartTip, fromStart, { class: 'secondary', 'aria-label': t.fromStartNamed(game.title) }), `${game.id}:start`);
   const toggle = keyed(
     button(
       t.details,
+      t.detailsTip,
       () => {
         view.open = open ? null : game.id;
         view.asking = null;
@@ -805,6 +820,7 @@ function card(game: StoredGame, around: Surroundings): HTMLElement {
   const star = keyed(
     button(
       favourite ? `★ ${t.favourite}` : `☆ ${t.favourite}`,
+      t.favouriteTip,
       () => {
         focusTarget.next = `${game.id}:favourite`;
         void setFavourite(game.id, !favourite);

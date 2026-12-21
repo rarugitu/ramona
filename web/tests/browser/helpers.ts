@@ -82,6 +82,12 @@ export async function expectBasicAccessibility(page: Page): Promise<void> {
       if (control instanceof HTMLInputElement && control.type === 'hidden') continue;
       if (accessibleName(control) === '') found.push(`no name: ${describe(control)}`);
     }
+    // Every button that can be seen has a hover text that says more than its label.
+    for (const control of Array.from(document.querySelectorAll('button')).filter(visible)) {
+      const hint = control.getAttribute('title')?.trim() ?? '';
+      if (hint === '') found.push(`a button without a hover text: ${describe(control)}`);
+      else if (hint.toLowerCase() === (control.textContent?.trim() ?? '').toLowerCase()) found.push(`a hover text that only repeats the label: ${describe(control)}`);
+    }
     for (const image of document.querySelectorAll('img, svg[role="img"]')) {
       if (accessibleName(image) === '' && image.getAttribute('alt') === null) found.push(`no text for: ${describe(image)}`);
     }

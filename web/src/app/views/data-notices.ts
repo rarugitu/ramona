@@ -31,7 +31,7 @@ function goneLines(gone: Gone): HTMLElement[] {
 
 export function goneNotice(): HTMLElement {
   const body = h('div', {});
-  const close = button(t.goneClose, () => {
+  const close = button(t.goneClose, t.goneCloseTip, () => {
     goneData.set(null);
     document.getElementById('content')?.focus();
   });
@@ -62,7 +62,7 @@ export function exportReminder(): HTMLElement {
     said.textContent = text;
     document.getElementById('view-library-title')?.focus();
   };
-  const save = button(t.remindExport, () => {
+  const save = button(t.remindExport, t.remindExportTip, () => {
     void exportSaves(null).then((file) => {
       if (!file.ok) {
         said.textContent = file.reason === 'nothing' ? texts.storage.exportNothing : texts.storage.exportFailed(file.message);
@@ -75,6 +75,7 @@ export function exportReminder(): HTMLElement {
   });
   const later = button(
     t.remindLater,
+    t.remindLaterTip,
     () => {
       changeExportMemory({ later: unexported.get() });
       away('');
@@ -83,6 +84,7 @@ export function exportReminder(): HTMLElement {
   );
   const never = button(
     t.remindNever,
+    t.remindNeverTip,
     () => {
       changeExportMemory({ remind: false });
       away(t.remindOff);

@@ -50,7 +50,7 @@ function aboutPanel(): HTMLElement {
 }
 
 /** A hidden file input with a visible button that opens it. */
-function picker(label: string, folder: boolean): { control: HTMLButtonElement; input: HTMLInputElement } {
+function picker(label: string, hint: string, folder: boolean): { control: HTMLButtonElement; input: HTMLInputElement } {
   // Kept out of sight, out of the tab order and out of the accessibility
   // tree, but not `hidden`: the button beside it is the control, and it
   // opens this input's dialog.
@@ -70,13 +70,13 @@ function picker(label: string, folder: boolean): { control: HTMLButtonElement; i
     input.value = '';
     if (picked.files.length > 0) void importFiles(picked);
   });
-  const control = button(label, () => input.click());
+  const control = button(label, hint, () => input.click());
   return { control, input };
 }
 
 function importPanel(): HTMLElement {
-  const files = picker(t.chooseFiles, false);
-  const folder = picker(t.chooseFolder, true);
+  const files = picker(t.chooseFiles, t.chooseFilesTip, false);
+  const folder = picker(t.chooseFolder, t.chooseFolderTip, true);
   // Choosing a whole folder is not possible everywhere, notably not on the
   // iPad; choosing several files always is.
   const folderSupported = 'webkitdirectory' in HTMLInputElement.prototype;
@@ -95,7 +95,7 @@ function importPanel(): HTMLElement {
     setChildren(
       problem,
       core.status === 'failed'
-        ? h('p', {}, t.coreMissing(core.reason), ' ', button(t.coreRetry, () => void startCore(), { class: 'secondary' }))
+        ? h('p', {}, t.coreMissing(core.reason), ' ', button(t.coreRetry, t.coreRetryTip, () => void startCore(), { class: 'secondary' }))
         : null,
       storage !== null ? h('p', {}, t.storageFailed(storage)) : null,
     );
@@ -209,7 +209,7 @@ function reportTable(caption: string, entries: ImportEntry[], className: string,
             { class: 'detail' },
             detail,
             entry.outcome.status === 'unrecognised' && entry.outcome.unusable === null
-              ? h('p', { class: 'buttons keep-rom' }, button(t.keep, () => keep(entry), { class: 'secondary', 'aria-label': t.keepNamed(entry.name) }))
+              ? h('p', { class: 'buttons keep-rom' }, button(t.keep, t.keepTip, () => keep(entry), { class: 'secondary', 'aria-label': t.keepNamed(entry.name) }))
               : null,
           ),
         );
@@ -349,14 +349,14 @@ function storedPanel(): HTMLElement {
 
     if (confirming === rom.sha1) {
       const question = h('span', { id: uniqueId('confirm') }, t.deleteConfirm(rom.name));
-      const yes = button(t.deleteYes, () => {
+      const yes = button(t.deleteYes, t.deleteYesTip, () => {
         confirming = null;
         void deleteRom(rom.sha1).then(() => {
           announce.textContent = t.deleted(rom.name);
           announce.focus();
         });
       }, { class: 'danger', 'aria-describedby': question.id });
-      const no = button(t.deleteNo, () => {
+      const no = button(t.deleteNo, t.deleteNoTip, () => {
         confirming = null;
         redraw();
         list.querySelector<HTMLButtonElement>(`[data-delete="${rom.sha1}"]`)?.focus();
@@ -364,7 +364,7 @@ function storedPanel(): HTMLElement {
       actions.append(question, yes, no);
       queueMicrotask(() => no.focus());
     } else {
-      const remove = button(t.delete, () => {
+      const remove = button(t.delete, t.deleteTip, () => {
         confirming = rom.sha1;
         redraw();
       }, { class: 'secondary', 'aria-label': t.deleteNamed(rom.name) });

@@ -121,9 +121,10 @@ export function noticeWords(notice: SaveNotice): { tone: 'remark' | 'question' |
  * into the frame of the picture.
  */
 export function quickControls(): { group: HTMLElement; status: HTMLElement; problem: HTMLElement; toast: HTMLElement } {
-  const save = button(t.quickSave, () => void quickSave(), { class: 'secondary', id: 'machine-quick-save' });
+  const save = button(t.quickSave, t.quickSaveTip, () => void quickSave(), { class: 'secondary', id: 'machine-quick-save' });
   const load = button(
     t.quickLoad,
+    t.quickLoadTip,
     () => {
       // A load into a machine that is off starts one: sound may begin with this click.
       if (!isOn()) prepareSound();
@@ -131,7 +132,7 @@ export function quickControls(): { group: HTMLElement; status: HTMLElement; prob
     },
     { class: 'secondary', id: 'machine-quick-load' },
   );
-  const undo = button(t.undoLoad, () => void undoLoad(), { class: 'secondary', id: 'machine-undo-load' });
+  const undo = button(t.undoLoad, t.undoLoadTip, () => void undoLoad(), { class: 'secondary', id: 'machine-undo-load' });
   const group = h('div', { class: 'buttons', role: 'group', 'aria-label': t.quickLabel }, save, load, undo);
 
   const status = h('p', { class: 'hint save-status', role: 'status', id: 'save-status' });
@@ -181,8 +182,8 @@ export function quickControls(): { group: HTMLElement; status: HTMLElement; prob
       setChildren(problem);
     } else if (words.tone === 'question') {
       status.textContent = '';
-      const no = button(n.confirmNo, () => cancelLoad(), { class: 'secondary' });
-      const yes = button(n.confirmYes, () => void confirmLoad(), { class: 'danger' });
+      const no = button(n.confirmNo, n.confirmNoTip, () => cancelLoad(), { class: 'secondary' });
+      const yes = button(n.confirmYes, n.confirmYesTip, () => void confirmLoad(), { class: 'danger' });
       const active = document.activeElement;
       const onScreen = active?.classList.contains('screen') === true;
       if (active instanceof HTMLElement && !problem.contains(active)) askedFrom = active;
@@ -237,7 +238,7 @@ export function quickControls(): { group: HTMLElement; status: HTMLElement; prob
 export function savesPanel(): HTMLElement {
   const owner = h('p', { class: 'saves-owner' });
   const offHint = h('p', { class: 'hint' }, t.machineOffHint);
-  const saveNew = button(t.saveNew, () => {
+  const saveNew = button(t.saveNew, t.saveNewTip, () => {
     focusWish = 'new';
     void saveToNewSlot();
   });
@@ -245,6 +246,7 @@ export function savesPanel(): HTMLElement {
   // Requirement LIB-12: the picture that stands for the game in the library.
   const useScreen = button(
     t.usePictureNow,
+    t.usePictureNowTip,
     () => void useScreenPicture().then((done) => {
       note.textContent = done ? t.pictureSet : t.pictureFailed;
     }),
@@ -252,6 +254,7 @@ export function savesPanel(): HTMLElement {
   );
   const automatic = button(
     t.pictureAutomatic,
+    t.pictureAutomaticTip,
     () => {
       const game = gameById(sessionOwner());
       if (game === null) return;
@@ -296,7 +299,7 @@ export function savesPanel(): HTMLElement {
     return element;
   };
 
-  const question = (key: string, text: string, no: string, yes: string, back: string, act: () => void): HTMLElement =>
+  const question = (key: string, text: string, no: readonly [string, string], yes: readonly [string, string], back: string, act: () => void): HTMLElement =>
     h(
       'div',
       { class: 'problem', role: 'alert' },
@@ -306,7 +309,8 @@ export function savesPanel(): HTMLElement {
         { class: 'buttons' },
         keyed(
           button(
-            no,
+            no[0],
+            no[1],
             () => {
               asking = null;
               focusWish = back;
@@ -318,7 +322,8 @@ export function savesPanel(): HTMLElement {
         ),
         keyed(
           button(
-            yes,
+            yes[0],
+            yes[1],
             () => {
               asking = null;
               act();
@@ -339,6 +344,7 @@ export function savesPanel(): HTMLElement {
     const load = keyed(
       button(
         t.load,
+        t.loadTip,
         () => {
           if (!isOn()) prepareSound();
           void loadState(record.id);
@@ -355,6 +361,7 @@ export function savesPanel(): HTMLElement {
       : keyed(
           button(
             t.overwrite,
+            t.overwriteTip,
             () => {
               asking = `overwrite:${record.id}`;
               focusWish = `overwrite:${record.id}:no`;
@@ -368,6 +375,7 @@ export function savesPanel(): HTMLElement {
     const remove = keyed(
       button(
         t.delete,
+        t.deleteTip,
         () => {
           asking = `delete:${record.id}`;
           focusWish = `delete:${record.id}:no`;
@@ -386,6 +394,7 @@ export function savesPanel(): HTMLElement {
         : keyed(
             button(
               t.usePicture,
+              t.usePictureTip,
               () => {
                 focusWish = `${record.id}:load`;
                 void useStatePicture(record.id).then((done) => {
@@ -417,7 +426,7 @@ export function savesPanel(): HTMLElement {
         { class: 'field state-name' },
         h('label', { for: nameId, class: 'visually-hidden' }, t.nameLabel(label)),
         name,
-        keyed(button(t.rename, () => void rename(), { class: 'secondary', 'aria-label': `${t.rename}: ${label}` }), `${record.id}:rename`),
+        keyed(button(t.rename, t.renameTip, () => void rename(), { class: 'secondary', 'aria-label': `${t.rename}: ${label}` }), `${record.id}:rename`),
       );
     } else {
       nameRow = h('p', { class: 'state-name' }, h('strong', {}, label));
@@ -425,13 +434,13 @@ export function savesPanel(): HTMLElement {
 
     const confirm =
       asking === `overwrite:${record.id}`
-        ? question(`overwrite:${record.id}`, t.overwriteConfirm(label, time), t.overwriteNo, t.overwriteYes, `${record.id}:overwrite`, () => {
+        ? question(`overwrite:${record.id}`, t.overwriteConfirm(label, time), [t.overwriteNo, t.overwriteNoTip], [t.overwriteYes, t.overwriteYesTip], `${record.id}:overwrite`, () => {
             focusWish = `${record.id}:overwrite`;
             void overwriteSlot(record.id);
             redraw();
           })
         : asking === `delete:${record.id}`
-          ? question(`delete:${record.id}`, t.deleteConfirm(label, time), t.deleteNo, t.deleteYes, `${record.id}:delete`, () => {
+          ? question(`delete:${record.id}`, t.deleteConfirm(label, time), [t.deleteNo, t.deleteNoTip], [t.deleteYes, t.deleteYesTip], `${record.id}:delete`, () => {
               focusWish = 'new';
               void deleteState(record.id).then(() => {
                 note.textContent = t.deleted(label);

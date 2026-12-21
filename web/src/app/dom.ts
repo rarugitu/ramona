@@ -37,11 +37,20 @@ export function setChildren(parent: Element, ...children: Child[]): void {
   append(parent, ...children);
 }
 
-/** A button that runs `action` when pressed. */
-export function button(label: string, action: () => void, attributes: Attributes = {}): HTMLButtonElement {
-  const element = h('button', { type: 'button', ...attributes }, label);
+/**
+ * A button that runs `action` when pressed. `hint` is its hover text: what
+ * pressing it really does, beyond what the label says.
+ */
+export function button(label: string, hint: string, action: () => void, attributes: Attributes = {}): HTMLButtonElement {
+  const element = h('button', { type: 'button', ...attributes, title: hint }, label);
   element.addEventListener('click', action);
   return element;
+}
+
+/** Gives a button another label and the hover text that goes with it. */
+export function relabel(element: HTMLButtonElement, label: string, hint: string): void {
+  if (element.textContent !== label) element.textContent = label;
+  if (element.title !== hint) element.title = hint;
 }
 
 let nextId = 0;

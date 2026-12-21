@@ -53,7 +53,7 @@
 <section aria-labelledby="persist-title">
 <h2 id="persist-title">Ask the browser to keep the storage</h2>
 <p>The page never asks by itself, so that you can compare before and after. Press the button only where the procedure below says so.</p>
-<p><button type="button" id="persist">Ask the browser to keep this storage</button></p>
+<p><button type="button" id="persist" title="Asks the browser once to keep what this page stores; the answer appears below the button and is kept with the results.">Ask the browser to keep this storage</button></p>
 <p id="persist-result" role="status"></p>
 </section>
 
@@ -68,7 +68,7 @@
 
 <section aria-labelledby="copy-title">
 <h2 id="copy-title">Results</h2>
-<p><button type="button" id="copy">Copy results</button></p>
+<p><button type="button" id="copy" title="Copies the results of this page to the clipboard as text, for the issue described below.">Copy results</button></p>
 <p id="copy-result" role="status"></p>
 <label for="results">The results as text, for pasting into an issue</label>
 <textarea id="results" readonly rows="14" spellcheck="false"></textarea>
@@ -128,7 +128,7 @@
 <section aria-labelledby="reset-title">
 <h2 id="reset-title">Start over</h2>
 <p>This deletes the markers and visit logs that this page stored here, in this tab or app only. Use it to begin the test again.</p>
-<p><button type="button" id="reset" class="secondary">Delete the test data stored here</button></p>
+<p><button type="button" id="reset" class="secondary" title="Deletes the markers and visit logs this page stored, in this tab or app only, so that the test can begin again.">Delete the test data stored here</button></p>
 <p id="reset-result" role="status"></p>
 </section>
 </main>

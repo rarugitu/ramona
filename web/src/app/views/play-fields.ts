@@ -170,6 +170,7 @@ function extraKey(
   const control = keyed(
     button(
       '',
+      words.tip,
       () => {
         asking = true;
         said.textContent = t.customAsk(t.switchName[does]);
@@ -208,6 +209,7 @@ function extraKey(
   const remove = keyed(
     button(
       t.extraKeyRemove,
+      words.removeTip,
       () => {
         control.focus();
         source.change({ [setting]: null });
@@ -261,6 +263,7 @@ export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): 
     const control = keyed(
       button(
         '',
+        t.customKeyTip(t.switchName[name]),
         () => {
           asking = name;
           said.textContent = t.customAsk(t.switchName[name]);
