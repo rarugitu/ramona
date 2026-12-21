@@ -143,6 +143,7 @@ test('Control and Alt with a letter is a shortcut of Ramona, and the letter is n
     KeyU: 'undo-load',
     KeyO: 'overlay',
     KeyE: 'key-strip',
+    KeyT: 'speed',
   });
   // The two modifiers themselves are Amiga keys.
   assert.deepEqual(input.down(key('ControlLeft', { ctrlKey: true })).effects, [keyDown(0x63)]);

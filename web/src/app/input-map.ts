@@ -43,7 +43,7 @@ import { JOYSTICK_KEYS, type JoystickKeys } from './joystick-layouts.ts';
 export { JOYSTICK, JOYSTICK_KEYS } from './joystick-layouts.ts';
 
 /** What Ramona itself does. */
-export type AppShortcut = 'release' | 'pause' | 'fullscreen' | 'joystick' | 'mute' | 'disk' | 'quick-save' | 'quick-load' | 'undo-load' | 'overlay' | 'key-strip';
+export type AppShortcut = 'release' | 'pause' | 'fullscreen' | 'joystick' | 'mute' | 'disk' | 'quick-save' | 'quick-load' | 'undo-load' | 'overlay' | 'key-strip' | 'speed';
 type FunctionKey = 'f1' | 'f2' | 'f3' | 'f4' | 'f5' | 'f6' | 'f7' | 'f8' | 'f9' | 'f10';
 /** An Amiga key, or the keyboard's reset, by another way. */
 export type MachineKey = 'escape' | 'help' | 'left-amiga' | 'right-amiga' | 'keyboard-reset' | FunctionKey;
@@ -87,6 +87,9 @@ export const SHORTCUT_KEYS: Readonly<Record<string, AppShortcut>> = {
   KeyO: 'overlay',
   // E for "extra keys".
   KeyE: 'key-strip',
+  // T for "tempo", a word of both languages (decision D69). Some Linux
+  // desktops open a terminal with it; the Speed button is there as well.
+  KeyT: 'speed',
 };
 
 /** The shortcut of a keyboard event, or `null`. */

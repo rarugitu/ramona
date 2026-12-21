@@ -60,6 +60,15 @@ Ramona loads as slowly as a real machine. "Fast loading from disks" makes the wa
 - The speed below the picture shows how fast it is, and goes back to about 100 % when loading is over.
 - Switch it off for a game that loads while you play, because the game then speeds up under your hands, and for one that stops or goes wrong while loading.
 
+## Faster than a real Amiga
+
+"Speed 1×" on the Machine view and in the overlay runs the machine at twice or four times the speed of a real one, for long loading and waiting. Each press goes on to the next speed, and after 4× comes 1× again. The [keyboard map](#keyboard) has a shortcut for it as well.
+
+- Everything in the machine runs faster: music, animation, clocks in the game, and your opponents too.
+- Above 1× there is no sound.
+- A device that is not fast enough runs the machine as fast as it can. The speed below the picture says how fast that is.
+- Every game starts at 1×, also when you continue it. The speed is not remembered.
+
 ## Smooth movement
 
 The picture of a European Amiga changes 50 times a second, and most screens show 60 pictures a second. So every few pictures one is shown for longer, and smooth scrolling can look slightly uneven. Nothing is wrong with the game or with your computer: Ramona keeps the speed and the sound right and accepts this. On a screen that can be set to 50 or 100 Hz the movement is even.
@@ -97,7 +106,7 @@ The [keyboard map and the shortcuts](#keyboard) have a section of their own.
 
 **A game starts and then stops or looks wrong.** Ramona is a preview and does not run everything. Some things are worth a try: the other machine, the other television standard, another amount of memory, or a single disk drive. All of them are set on the Machine view while the machine is off.
 
-**There is no sound.** Browsers allow sound only after a click or a key press on the page: click the picture. Then look at "Mute" and the volume on the Machine view.
+**There is no sound.** Browsers allow sound only after a click or a key press on the page: click the picture. Then look at "Mute" and the volume on the Machine view. Above 1× there is no sound: "Speed" goes back to 1× after 4×.
 
 **The keyboard does nothing.** Click the picture: the machine has the keyboard only while the picture is marked with a frame. Arrow keys and space bar belong to the joystick until you turn the joystick keys off.
 

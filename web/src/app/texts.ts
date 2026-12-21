@@ -318,6 +318,8 @@ export const en = {
     pauseTip: `Stops the machine where it is; Resume lets it run on. Shortcut: ${MOD}+P.`,
     resume: 'Resume',
     resumeTip: `Lets the paused machine run on from where it stopped. Shortcut: ${MOD}+P.`,
+    speedUp: (factor: number): string => `Speed ${factor}×`,
+    speedUpTip: `Runs the machine faster: each press goes on to the next of 1×, 2× and 4× the speed of a real one, so that loading and waiting go by sooner. Above 1× there is no sound. Every game starts at 1×. Shortcut: ${MOD}+T.`,
     reset: 'Reset',
     resetTip: 'Resets the machine: the Amiga starts again from its Kickstart. Memory keeps its contents, and the disks stay in the drives.',
     powerCycle: 'Power cycle',
@@ -372,7 +374,8 @@ export const en = {
     speedOff: 'Not running',
     speedPaused: 'Paused',
     speedMeasuring: 'Speed: measuring…',
-    speed: (percent: number, fast: boolean): string => `Speed: ${percent} % of a real machine${fast ? ', loading fast' : ''}`,
+    speed: (percent: number, fast: boolean, factor: number): string =>
+      `Speed: ${percent} % of a real machine${fast ? ', loading fast' : ''}${factor > 1 ? `, set to ${factor}×` : ''}`,
     dropped: (frames: number): string =>
       frames === 1 ? '1 frame dropped' : `${formatCount(frames)} frames dropped`,
     sound: {
@@ -1159,6 +1162,7 @@ export const en = {
     named: (name: string): string => `${name} (overlay)`,
     pause: 'Pause',
     resume: 'Resume',
+    speedUp: (factor: number): string => `Speed ${factor}×`,
     quickSave: 'Quick save',
     quickLoad: 'Quick load',
     mute: 'Mute',
@@ -1304,6 +1308,7 @@ export const en = {
       [`${MOD}+D`, 'Puts the next disk of the game into DF0'],
       [`${MOD}+F`, 'Enters and leaves full screen'],
       [`${MOD}+M`, 'Mutes and turns the sound on again'],
+      [`${MOD}+T`, 'Runs the machine at 1×, 2× and 4× its speed, in turn'],
       [`${MOD}+J`, 'Switches the joystick keys on and off'],
       [`${MOD}+E`, 'Shows and hides the Amiga keys below the picture'],
       [`${MOD}+1 to 0`, 'The function keys F1 to F10'],

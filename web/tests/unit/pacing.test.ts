@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { EARLY_MS, MAX_FRAMES_PER_TICK, MAX_LAG_FRAMES, Pacer, PAL_FRAME_MS, SpareTime, SpeedMeter } from '../../src/emu/pacing.ts';
+import { EARLY_MS, MAX_FRAMES_PER_TICK, MAX_LAG_FRAMES, Pacer, PAL_FRAME_MS, SpareTime, SpeedMeter, type SpeedFactor } from '../../src/emu/pacing.ts';
 
 const near = (actual: number, expected: number, slack = 1e-6): void => {
   assert.ok(Math.abs(actual - expected) <= slack, `${actual} is not ${expected}`);
@@ -9,7 +9,7 @@ const near = (actual: number, expected: number, slack = 1e-6): void => {
 
 /**
  * Drives a pacer the way the worker does, with a clock of its own: each
- * turn runs the fields that are due (at most `MAX_FRAMES_PER_TICK`), each
+ * turn runs the fields that are due (at most `mostInARow`), each
  * costing `cost(index)` milliseconds, and then sleeps until the next is
  * due, waking `late` milliseconds after that.
  */
@@ -25,7 +25,7 @@ function simulate(
   pacer.restart(now);
   while (now < until) {
     let ran = 0;
-    while (ran < MAX_FRAMES_PER_TICK && pacer.wait(now) <= EARLY_MS) {
+    while (ran < pacer.mostInARow && pacer.wait(now) <= EARLY_MS) {
       now += cost(frames);
       pacer.ran(pacer.frameMs);
       frames += 1;
@@ -101,6 +101,47 @@ test('a machine that is too slow never spirals', () => {
   assert.ok(pacer.droppedFrames > 400);
   // And the debt never exceeds the limit by more than the fields of one turn.
   assert.ok(-pacer.wait(run.now) <= (MAX_LAG_FRAMES + MAX_FRAMES_PER_TICK) * PAL_FRAME_MS);
+});
+
+test('at twice and four times the speed, the machine time runs that much faster than real time (decision D69)', () => {
+  for (const factor of [2, 4] as const satisfies readonly SpeedFactor[]) {
+    const pacer = new Pacer();
+    pacer.setFactor(factor, 0);
+    const run = simulate(pacer, 10_000, () => 3);
+    near((run.frames * PAL_FRAME_MS) / factor, run.now, PAL_FRAME_MS);
+    assert.equal(pacer.droppedFrames, 0);
+  }
+});
+
+test('a computer that cannot reach the speed asked for runs as fast as it can, and loses nothing', () => {
+  const pacer = new Pacer();
+  pacer.setFactor(4, 0);
+  // Every field takes 8 ms: two and a half times a real machine, not four.
+  const run = simulate(pacer, 10_000, () => 8);
+  const speed = (run.frames * PAL_FRAME_MS) / run.now;
+  assert.ok(speed > 2.45 && speed <= 2.5, `${speed} times real time`);
+  // Machine time was not lost against real time: no field counts as dropped.
+  assert.equal(pacer.droppedFrames, 0);
+  // At a real machine's speed the same computer would keep up; one that cannot, loses fields as before.
+  const slow = new Pacer();
+  simulate(slow, 10_000, () => 30);
+  assert.ok(slow.droppedFrames > 100);
+});
+
+test('a change of speed leaves no debt, and the fields after it are due at the new pace', () => {
+  const pacer = new Pacer();
+  pacer.restart(0);
+  pacer.ran(PAL_FRAME_MS);
+  pacer.setFactor(2, 5_000);
+  assert.equal(pacer.wait(5_000), 0);
+  pacer.ran(PAL_FRAME_MS);
+  near(pacer.wait(5_000), PAL_FRAME_MS / 2);
+  assert.equal(pacer.mostInARow, MAX_FRAMES_PER_TICK * 2);
+  pacer.setFactor(1, 5_000);
+  pacer.ran(PAL_FRAME_MS);
+  near(pacer.wait(5_000), PAL_FRAME_MS);
+  assert.equal(pacer.mostInARow, MAX_FRAMES_PER_TICK);
+  assert.equal(pacer.droppedFrames, 0);
 });
 
 test('a pause leaves no debt', () => {

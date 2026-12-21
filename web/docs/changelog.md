@@ -10,6 +10,7 @@ The first preview. It is still being put together.
 - An Amiga 500 Plus with the Enhanced Chip Set and 1 MB of chip memory, for a Kickstart 2.04 that you add. A game can be tried on the other machine with one button. Its battery-backed clock shows the date and the time of your computer.
 - A first version of the Amiga 1200 with the AGA chips and 2 MB of chip memory, for a Kickstart 3.1 that you add. It is little tried, and has no hard disk and no card slot.
 - Fast loading from disks, switched on for each game by itself.
+- The machine at twice or four times its speed, without sound, for long loading and waiting. Every game starts at the speed of a real Amiga.
 - Disks to save on: formatted, with a name of your choice, or blank.
 - A library for your games: import ADF and ADZ files, ZIP archives and whole folders. What a game writes to its disks is stored beside the image you imported.
 - Entries of your own: save the setup of the Machine view as a new entry, mark favourites, write a note for a game, and choose its picture from any save, from the screen or from a file.

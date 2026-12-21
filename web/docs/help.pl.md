@@ -60,6 +60,15 @@ Ramona wczytuje tak wolno jak prawdziwa maszyna. „Szybkie wczytywanie z dyskie
 - Prędkość pod obrazem pokazuje, jak szybko to idzie, i po zakończeniu wczytywania wraca do około 100 %.
 - Wyłącz je dla gry, która wczytuje dane w trakcie rozgrywki, bo wtedy gra przyspiesza ci pod rękami, oraz dla gry, która podczas wczytywania się zatrzymuje albo zaczyna działać źle.
 
+## Szybciej niż prawdziwa Amiga
+
+„Prędkość 1×” w widoku Maszyna i w nakładce uruchamia maszynę dwa albo cztery razy szybciej niż prawdziwa, na długie wczytywanie i czekanie. Każde naciśnięcie przełącza na kolejną prędkość, a po 4× znów jest 1×. [Mapa klawiatury](#keyboard) podaje do tego także skrót.
+
+- Wszystko w maszynie działa szybciej: muzyka, animacje, zegary w grze, a także przeciwnicy.
+- Powyżej 1× nie ma dźwięku.
+- Urządzenie, które nie jest dość szybkie, uruchamia maszynę tak szybko, jak może. Prędkość pod obrazem mówi, ile to jest.
+- Każda gra zaczyna z prędkością 1×, także gdy ją kontynuujesz. Prędkość nie jest zapamiętywana.
+
 ## Płynny ruch
 
 Obraz europejskiej Amigi zmienia się 50 razy na sekundę, a większość ekranów pokazuje 60 obrazów na sekundę. Dlatego co kilka obrazów jeden jest pokazywany dłużej i płynne przewijanie może wyglądać na lekko nierówne. Nie świadczy to o błędzie gry ani twojego komputera: Ramona dba o właściwą prędkość i dźwięk i godzi się na to. Na ekranie, który można ustawić na 50 lub 100 Hz, ruch jest równy.
@@ -97,7 +106,7 @@ Jeśli plik wygląda jak ROM Kickstartu, a Ramona go nie zna, raport w widoku [R
 
 **Gra startuje, a potem się zatrzymuje albo wygląda źle.** Ramona jest wersją zapoznawczą i nie uruchamia wszystkiego. Warto spróbować kilku rzeczy: drugiej maszyny, drugiego standardu telewizyjnego, innej ilości pamięci albo jednej stacji dyskietek. Wszystko to ustawia się w widoku Maszyna, gdy maszyna jest wyłączona.
 
-**Nie ma dźwięku.** Przeglądarki pozwalają na dźwięk dopiero po kliknięciu albo naciśnięciu klawisza na stronie: kliknij obraz. Potem sprawdź „Wycisz” i głośność w widoku Maszyna.
+**Nie ma dźwięku.** Przeglądarki pozwalają na dźwięk dopiero po kliknięciu albo naciśnięciu klawisza na stronie: kliknij obraz. Potem sprawdź „Wycisz” i głośność w widoku Maszyna. Powyżej 1× nie ma dźwięku: „Prędkość” po 4× wraca do 1×.
 
 **Klawiatura nic nie robi.** Kliknij obraz: maszyna ma klawiaturę tylko wtedy, gdy obraz jest oznaczony ramką. Klawisze strzałek i spacja należą do joysticka, dopóki nie wyłączysz klawiszy joysticka.
 

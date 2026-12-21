@@ -26,7 +26,7 @@ import {
   type MachineFacts,
   type MachineStatus,
 } from '../core/machine-json.ts';
-import type { SpeedSample } from '../emu/pacing.ts';
+import { SPEED_FACTORS, type SpeedFactor, type SpeedSample } from '../emu/pacing.ts';
 import type { StateFailure } from '../core/state-json.ts';
 import type { FromWorker, LoadDisk, LoadedState, SavedState, ToWorker } from '../emu/protocol.ts';
 import { CORE_FILE, WORKER_FILE } from './build-info.ts';
@@ -102,6 +102,15 @@ export const machineState = new Observable<MachineState>(OFF);
 /** The lights and the drives. Changes only when something a person can see changes. */
 export const machineStatus = new Observable<MachineStatus | null>(null);
 export const speedState = new Observable<SpeedState | null>(null);
+/**
+ * How many times as fast as a real machine the machine runs (decision D69).
+ * For the running machine only: every start is at 1, and a machine that is
+ * off is at 1. It is not kept anywhere.
+ */
+export const speedFactor = new Observable<SpeedFactor>(1);
+machineState.watch((state) => {
+  if ((state.phase === 'off' || state.phase === 'starting') && speedFactor.get() !== 1) speedFactor.set(1);
+});
 export const driveSlots = new Observable<DriveSlot[]>(Array.from({ length: DRIVE_SLOTS }, () => EMPTY_SLOT));
 
 /** The largest file that is read as a disk: far more than any archive of floppy disks. */
@@ -550,6 +559,19 @@ export function sendKey(raw: number, down: boolean): void {
   if (isOn()) send({ type: 'key', raw, down });
 }
 
+/** Runs the machine that is on at 1, 2 or 4 times its speed (decision D69). */
+export function setSpeedFactor(factor: SpeedFactor): void {
+  if (!isOn() || factor === speedFactor.get()) return;
+  speedFactor.set(factor);
+  send({ type: 'speed-up', factor });
+}
+
+/** The next speed: 1, 2, 4 and 1 again. */
+export function cycleSpeed(): void {
+  const next = SPEED_FACTORS[(SPEED_FACTORS.indexOf(speedFactor.get()) + 1) % SPEED_FACTORS.length];
+  if (next !== undefined) setSpeedFactor(next);
+}
+
 /** Tells the worker whether the game loads fast (requirement DISK-5): when that changes, and when there is a new worker. */
 let fastLoadingSent: boolean | null = null;
 function sendFastLoading(): void {
@@ -686,6 +708,7 @@ export function describeMachine(): string {
       );
     }
   }
+  if (speedFactor.get() !== 1) parts.push(`sped up to ${speedFactor.get()} times a real machine`);
   if (state.facts !== null) parts.push(`${state.facts.video}, ${state.facts.chipMemory / 1024} KB chip and ${state.facts.slowMemory / 1024} KB slow memory`);
   if (state.problem !== null) parts.push(`last start: ${state.problem.kind}`);
   if (state.crash !== null) parts.push(`stopped: ${state.crash}`);

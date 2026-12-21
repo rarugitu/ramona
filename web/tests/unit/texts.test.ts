@@ -98,8 +98,12 @@ test('the Machine view’s texts carry the facts', () => {
   assert.equal(t.driveLight(0, 'idle', 3), 'DF0: idle');
   assert.equal(t.dropped(1), '1 frame dropped');
   assert.equal(t.dropped(1234), '1,234 frames dropped');
-  assert.equal(t.speed(100, false), 'Speed: 100 % of a real machine');
-  assert.equal(t.speed(412, true), 'Speed: 412 % of a real machine, loading fast');
+  assert.equal(t.speed(100, false, 1), 'Speed: 100 % of a real machine');
+  assert.equal(t.speed(412, true, 1), 'Speed: 412 % of a real machine, loading fast');
+  // Decision D69: the speed the user chose is named with the speed reached.
+  assert.equal(t.speed(199, false, 2), 'Speed: 199 % of a real machine, set to 2×');
+  assert.equal(t.speed(530, true, 4), 'Speed: 530 % of a real machine, loading fast, set to 4×');
+  assert.equal(t.speedUp(4), 'Speed 4×');
   assert.ok(t.downloadedPartly('Game.adf', 2).includes('2 tracks'));
   assert.ok(t.downloadedPartly('Game.adf', 1).includes('1 track '));
   // The way out of the captured keyboard is named wherever the capture is.

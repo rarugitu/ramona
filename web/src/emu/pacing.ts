@@ -25,6 +25,17 @@
 // row before it lets its messages in again.
 
 //
+// # Faster than a real machine
+//
+// The user can ask for twice or four times the speed of a real machine
+// (decision D69). A field's machine time then counts for a half or a
+// quarter of its real time: the fields are due that much sooner, and the
+// rule above holds as before. A computer that cannot keep up at that speed
+// reaches a lower one, and nothing else happens: dropped fields count
+// machine time lost against real time, and a machine that runs faster than
+// a real one loses none. The worker runs as many more fields in a row to
+// catch up, the same stretch of real time.
+//
 // # Fast loading
 //
 // While a machine loads with the option on (requirement DISK-5), the worker
@@ -36,6 +47,10 @@
 
 /** The machine time of one PAL field in milliseconds: 312 lines of 227 colour clocks of 2 clock periods. */
 export const PAL_FRAME_MS = (312 * 227 * 2 * 1000) / 7_093_790;
+
+/** The speeds the user can choose, as multiples of a real machine's (decision D69). */
+export const SPEED_FACTORS = [1, 2, 4] as const;
+export type SpeedFactor = (typeof SPEED_FACTORS)[number];
 
 /** How many fields the emulation may be behind before the debt is dropped. */
 export const MAX_LAG_FRAMES = 3;
@@ -55,6 +70,7 @@ export class Pacer {
   readonly maxLagFrames: number;
   #due = 0;
   #dropped = 0;
+  #factor: SpeedFactor = 1;
 
   constructor(frameMs: number = PAL_FRAME_MS, maxLagFrames: number = MAX_LAG_FRAMES) {
     this.frameMs = frameMs;
@@ -66,14 +82,32 @@ export class Pacer {
     this.#due = now;
   }
 
+  /** How many times as fast as a real machine the fields are due. */
+  get factor(): SpeedFactor {
+    return this.#factor;
+  }
+
+  /** Changes the speed from `now` on: the next field is due now, and nothing is owed. */
+  setFactor(factor: SpeedFactor, now: number): void {
+    this.#factor = factor;
+    this.#due = now;
+  }
+
+  /** How many fields are run in a row to catch up: at a higher speed as many more, the same stretch of real time. */
+  get mostInARow(): number {
+    return MAX_FRAMES_PER_TICK * this.#factor;
+  }
+
   /**
    * How long to wait for the next field, in milliseconds; zero or less
-   * means that it is due. A debt beyond the limit is dropped here.
+   * means that it is due. A debt beyond the limit is dropped here, and
+   * counted at a real machine's speed only: faster, it is a lower speed
+   * reached, not machine time lost.
    */
   wait(now: number): number {
     const lag = now - this.#due;
     if (lag > this.maxLagFrames * this.frameMs) {
-      this.#dropped += Math.floor(lag / this.frameMs);
+      if (this.#factor === 1) this.#dropped += Math.floor(lag / this.frameMs);
       this.#due = now;
       return 0;
     }
@@ -82,7 +116,7 @@ export class Pacer {
 
   /** A field was run that covered `emulatedMs` of machine time. */
   ran(emulatedMs: number): void {
-    this.#due += emulatedMs;
+    this.#due += emulatedMs / this.#factor;
   }
 
   /** Fields of machine time given up so far because the emulation was too far behind. */

@@ -9,6 +9,7 @@
 import type { DriveStatus, InsertReport } from '../../core/machine-json.ts';
 import { button, h, relabel, setChildren, uniqueId } from '../dom.ts';
 import {
+  cycleSpeed,
   driveSlots,
   ejectDisk,
   machineState,
@@ -21,6 +22,7 @@ import {
   resetMachine,
   resumeMachine,
   setFrameSink,
+  speedFactor,
   speedState,
   startMachine,
   togglePause,
@@ -137,6 +139,8 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     screenElement.focus();
   });
   const pause = button(t.pause, t.pauseTip, () => togglePause(), { class: 'secondary' });
+  // Decision D69: 1×, 2× and 4× in turn, for this session only.
+  const speedUp = button(t.speedUp(1), t.speedUpTip, () => cycleSpeed(), { class: 'secondary' });
   const reset = button(t.reset, t.resetTip, () => resetMachine(), { class: 'secondary' });
   const powerCycle = button(t.powerCycle, t.powerCycleTip, () => powerCycleMachine(), { class: 'secondary' });
   const powerOff = button(t.powerOff, t.powerOffTip, () => powerOffMachine(), { class: 'secondary' });
@@ -184,6 +188,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     { class: 'buttons', role: 'group', 'aria-label': t.controlsLabel },
     start,
     pause,
+    speedUp,
     reset,
     powerCycle,
     powerOff,
@@ -257,7 +262,11 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     if (state.phase === 'off' || state.phase === 'starting') speed.textContent = t.speedOff;
     else if (state.phase === 'paused') speed.textContent = t.speedPaused;
     else if (measured?.sample == null) speed.textContent = t.speedMeasuring;
-    else speed.textContent = t.speed(Math.round(measured.sample.speedPercent), playSettings.get().fastLoading && measured.sample.speedPercent > FAST_PERCENT);
+    else {
+      // Faster than it was set to run: it loads fast.
+      const factor = speedFactor.get();
+      speed.textContent = t.speed(Math.round(measured.sample.speedPercent), playSettings.get().fastLoading && measured.sample.speedPercent > FAST_PERCENT * factor, factor);
+    }
     const lost = measured?.droppedFrames ?? 0;
     dropped.textContent = lost > 0 ? t.dropped(lost) : '';
     dropped.hidden = lost === 0;
@@ -286,6 +295,7 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
     start.textContent = state.phase === 'starting' ? t.starting : t.start;
     pause.disabled = !on;
     relabel(pause, state.phase === 'paused' ? t.resume : t.pause, state.phase === 'paused' ? t.resumeTip : t.pauseTip);
+    speedUp.disabled = !on;
     reset.disabled = !on;
     powerCycle.disabled = !on;
     powerOff.disabled = !on;
@@ -371,6 +381,11 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
   watchMachines(refresh);
   machineStatus.watch(refreshLights);
   speedState.watch(refreshSpeed);
+  speedFactor.watch((factor) => {
+    relabel(speedUp, t.speedUp(factor), t.speedUpTip);
+    statusRow.dataset['speedFactor'] = String(factor);
+    refreshSpeed();
+  });
   soundState.watch(refreshSound);
   soundReport.watch(refreshSound);
 
@@ -424,6 +439,9 @@ function screenPanel(): { panel: HTMLElement; onShow: () => void } {
         break;
       case 'mute':
         changePlaySettings({ muted: !playSettings.get().muted });
+        break;
+      case 'speed':
+        cycleSpeed();
         break;
       case 'disk':
         // Requirement DISK-2: one keyboard shortcut swaps the disk.

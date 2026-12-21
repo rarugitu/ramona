@@ -10,6 +10,7 @@ Pierwsza wersja zapoznawcza. Wciąż powstaje.
 - Amiga 500 Plus z układami Enhanced Chip Set i 1 MB pamięci chip, dla Kickstartu 2.04, który dodajesz. Grę można jednym przyciskiem wypróbować na drugiej maszynie. Zegar podtrzymywany baterią pokazuje datę i godzinę twojego komputera.
 - Pierwsza wersja Amigi 1200 z układami AGA i 2 MB pamięci chip, dla Kickstartu 3.1, który dodajesz. Jest mało sprawdzona i nie ma dysku twardego ani gniazda kart.
 - Szybkie wczytywanie z dyskietek, włączane osobno dla każdej gry.
+- Maszyna dwa albo cztery razy szybsza, bez dźwięku, na długie wczytywanie i czekanie. Każda gra zaczyna z prędkością prawdziwej Amigi.
 - Dyskietki na zapisy: sformatowane, z wybraną przez ciebie nazwą, albo czyste.
 - Biblioteka na twoje gry: import plików ADF i ADZ, archiwów ZIP i całych folderów. To, co gra zapisuje na swoich dyskietkach, jest przechowywane obok zaimportowanego obrazu.
 - Własne pozycje: zapisanie konfiguracji z widoku Maszyna jako nowej pozycji, oznaczanie ulubionych, notatka do gry i wybór jej obrazu z dowolnego zapisu, z ekranu albo z pliku.

@@ -9,7 +9,7 @@
 // overlay and back, and Esc leads back.
 
 import { button, h, relabel, setChildren } from '../dom.ts';
-import { driveSlots, ejectDisk, machineState, machineStatus, togglePause } from '../emulator.ts';
+import { cycleSpeed, driveSlots, ejectDisk, machineState, machineStatus, speedFactor, togglePause } from '../emulator.ts';
 import { isChosenState, pictureGame, screenshotFile, useAutomaticPicture, useScreenPicture, useStatePicture } from '../game-picture.ts';
 import { capture } from '../input.ts';
 import { shortcutOf, type Shortcut } from '../input-map.ts';
@@ -83,6 +83,7 @@ export function overlayView(host: OverlayHost): Overlay {
   };
 
   const pause = barButton(t.pause, texts.machine.pauseTip, () => togglePause());
+  const speedUp = barButton(t.speedUp(1), texts.machine.speedUpTip, () => cycleSpeed());
   const save = barButton(t.quickSave, texts.saves.quickSaveTip, () => void quickSave());
   const load = barButton(t.quickLoad, texts.saves.quickLoadTip, () => void quickLoad());
   const mute = barButton(t.mute, t.muteTip, () => changePlaySettings({ muted: !playSettings.get().muted }));
@@ -103,6 +104,7 @@ export function overlayView(host: OverlayHost): Overlay {
     'div',
     { class: 'overlay-bar' },
     pause,
+    speedUp,
     save,
     load,
     openers.slots,
@@ -296,6 +298,7 @@ export function overlayView(host: OverlayHost): Overlay {
   stateRecords.watch(refresh);
   driveSlots.watch(refresh);
   saveNotice.watch(refreshQuestion);
+  speedFactor.watch((factor) => rename(speedUp, t.speedUp(factor), texts.machine.speedUpTip));
   playSettings.watch((settings) => {
     rename(mute, settings.muted ? t.unmute : t.mute, settings.muted ? t.unmuteTip : t.muteTip);
     strip.setAttribute('aria-pressed', String(settings.keyStrip));

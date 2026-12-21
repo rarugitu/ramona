@@ -385,6 +385,8 @@ export const pl: Texts = {
     pauseTip: `Zatrzymuje maszynę w miejscu, w którym jest; „Wznów” pozwala jej działać dalej. Skrót: ${MOD}+P.`,
     resume: 'Wznów',
     resumeTip: `Pozwala wstrzymanej maszynie działać dalej od miejsca, w którym stanęła. Skrót: ${MOD}+P.`,
+    speedUp: (factor: number): string => `Prędkość ${factor}×`,
+    speedUpTip: `Przyspiesza maszynę: każde naciśnięcie przełącza na kolejną prędkość, 1×, 2× i 4× prędkości prawdziwej maszyny, więc wczytywanie i czekanie mijają szybciej. Powyżej 1× nie ma dźwięku. Każda gra zaczyna z prędkością 1×. Skrót: ${MOD}+T.`,
     reset: 'Reset',
     resetTip: 'Resetuje maszynę: Amiga startuje od nowa ze swojego Kickstartu. Pamięć zachowuje zawartość, a dyskietki zostają w stacjach.',
     powerCycle: 'Wyłącz i włącz',
@@ -440,8 +442,8 @@ export const pl: Texts = {
     speedOff: 'Nie działa',
     speedPaused: 'Pauza',
     speedMeasuring: 'Prędkość: pomiar…',
-    speed: (percent: number, fast: boolean): string =>
-      `Prędkość: ${percent}% prawdziwej maszyny${fast ? ', szybkie wczytywanie' : ''}`,
+    speed: (percent: number, fast: boolean, factor: number): string =>
+      `Prędkość: ${percent}% prawdziwej maszyny${fast ? ', szybkie wczytywanie' : ''}${factor > 1 ? `, ustawiono ${factor}×` : ''}`,
     dropped: (frames: number): string => counted(frames, 'pominięta klatka', 'pominięte klatki', 'pominiętych klatek'),
     sound: {
       idle: 'Dźwięk: włączy się razem z maszyną',
@@ -1240,6 +1242,7 @@ export const pl: Texts = {
     named: (name: string): string => `${name} (nakładka)`,
     pause: 'Pauza',
     resume: 'Wznów',
+    speedUp: (factor: number): string => `Prędkość ${factor}×`,
     quickSave: 'Szybki zapis',
     quickLoad: 'Szybkie wczytanie',
     mute: 'Wycisz',
@@ -1382,6 +1385,7 @@ export const pl: Texts = {
       [`${MOD}+D`, 'Wkłada następną dyskietkę gry do DF0'],
       [`${MOD}+F`, 'Włącza i wyłącza pełny ekran'],
       [`${MOD}+M`, 'Wycisza i ponownie włącza dźwięk'],
+      [`${MOD}+T`, 'Przełącza prędkość maszyny: 1×, 2× i 4× po kolei'],
       [`${MOD}+J`, 'Włącza i wyłącza klawisze joysticka'],
       [`${MOD}+E`, 'Pokazuje i ukrywa klawisze Amigi pod obrazem'],
       [`${MOD}+1 do 0`, 'Klawisze funkcyjne F1 do F10'],

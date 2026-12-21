@@ -204,7 +204,7 @@ The others, in no particular order:
 | MACH-2 | **Amiga 1200 preset**: 68EC020 CPU, AGA chipset, 2 MB chip memory, Kickstart 3.1 (3.0 accepted), PAL. | Must | 1.0 |
 | MACH-3 | **Amiga 500 Plus preset**: 68000 CPU, ECS chipset, 1 MB chip memory, Kickstart 2.04. For titles that need more chip memory or Kickstart 2; also the natural step from OCS towards AGA. | Should | 0.x |
 | MACH-4 | Each machine has its internal floppy drive (DF0) and up to three external drives (DF1 to DF3), each of which can be switched on or off. | Must | 0.1 |
-| MACH-5 | The emulated machine runs at the speed of the real one (PAL: 50 pictures per second). | Must | 0.1 |
+| MACH-5 | The emulated machine runs at the speed of the real one (PAL: 50 pictures per second), unless the user asks for more (requirement PLAY-10). | Must | 0.1 |
 | MACH-6 | Behaviour is deterministic: the same ROM, disks and input always give the same result. | Must | 0.1 |
 | MACH-7 | Memory can be changed per game as an advanced option: A500 without the slow-memory expansion; A1200 with 4 or 8 MB of fast memory added. | Should | 1.0 |
 | MACH-8 | NTSC timing can be selected per game. | Should | 1.0 |
@@ -278,6 +278,7 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 | PLAY-7 | High-resolution and interlaced screen modes are displayed correctly. | Must | 0.x |
 | PLAY-8 | A "controls" overlay shows how the current game is controlled: which keys or gamepad buttons act as joystick, mouse and special Amiga keys. | Should | 0.x |
 | PLAY-9 | A screenshot can be saved to a local file. | Could | 1.0 |
+| PLAY-10 | On request, the machine that is on runs at twice or four times its speed, without sound, for long loading and waiting. Every start, and every game that is continued, is at the speed of the real machine, and the choice is not kept (decision D69). | Could | 0.x |
 
 ### 6.7 Input
 
@@ -719,6 +720,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, and 
 | D66 | Publishing and M0 | M0 ends without publishing. The repository is private for now, and deployment is started by hand. Making the repository public, deploying to the public address and the Safari storage test (decision D33) come before 0.1 instead. The test runs at the public address, because a browser keeps the data of each address apart. |
 | D67 | AROS ROM | Recognising it is not worked on for now. Requirement ROM-14 stays planned for 1.0, and the documents say that this version does not recognise it. |
 | D68 | Polish interface now | The owner asked for the interface, Help and the project page in Polish now, with the language taken from the browser and a switch, together with keycaps for key combinations and Help pages about the Amiga itself (requirements DOC-5 to DOC-7). Replaces the timing of D32. |
+| D69 | Faster on request | The owner asked for the machine at twice and four times its speed, because some games load for a long time (requirement PLAY-10). It is a choice for the machine that is on: every start is at the speed of the real machine (MACH-5), and nothing keeps the choice. Above 1× there is no sound, as the owner chose. The emulated machine stays as built: all of it runs faster against real time, not only its processor, so constraint C7 holds. Fast loading (DISK-5) stays the automatic option for each game. |
 
 ## 16. Glossary
 

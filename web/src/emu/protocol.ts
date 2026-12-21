@@ -66,7 +66,7 @@ import { STATUS_LEN } from '../core/machine-json.ts';
 import type { ExportReport, InsertReport, MachineFacts } from '../core/machine-json.ts';
 import type { StartChoice } from '../core/machine-core.ts';
 import type { StateFailure, StateInfo } from '../core/state-json.ts';
-import type { SpeedSample } from './pacing.ts';
+import type { SpeedFactor, SpeedSample } from './pacing.ts';
 
 /** The most picture buffers in circulation. */
 export const MAX_FRAME_BUFFERS = 4;
@@ -152,6 +152,12 @@ export type ToWorker =
   | { type: 'power-cycle' }
   /** Fast loading on or off (requirement DISK-5), from now on and after every load of a state. */
   | { type: 'fast-loading'; on: boolean }
+  /**
+   * The machine at 1, 2 or 4 times its speed (decision D69), until the next
+   * message of this kind or the next start, which is at 1. Above 1 it makes
+   * no sound.
+   */
+  | { type: 'speed-up'; factor: SpeedFactor }
   /** A key by its raw key code. */
   | { type: 'key'; raw: number; down: boolean }
   /** Joystick switches in controller port `port`: bit 0 up, 1 down, 2 left, 3 right, 4 fire, 5 the second fire button. */

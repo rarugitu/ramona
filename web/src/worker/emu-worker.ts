@@ -10,7 +10,7 @@ import { MachineCore, type OfferedDisk } from '../core/machine-core.ts';
 import { DRIVE_SLOTS, STATUS_LEN, statusClock, statusDriveWork, statusFrames, type MachineFacts } from '../core/machine-json.ts';
 import type { RestoreAnswer, StateFailure } from '../core/state-json.ts';
 import { AudioSeam } from '../emu/audio-seam.ts';
-import { EARLY_MS, MAX_FRAMES_PER_TICK, Pacer, SpareTime, SpeedMeter } from '../emu/pacing.ts';
+import { EARLY_MS, Pacer, SpareTime, SpeedMeter } from '../emu/pacing.ts';
 import {
   AUDIO_CHUNK_VALUES,
   CHANGES_INTERVAL_MS,
@@ -234,9 +234,10 @@ function framesOf(machine: MachineCore): number {
 
 /**
  * Runs one field. `shown`: it is one of those that make up real time, with
- * its picture and its sound. Otherwise it is run ahead while the machine
- * loads: nobody sees or hears it, and the next field is due when it was due
- * before (see `pacing.ts`).
+ * its picture, and its sound at a real machine's speed: faster, there is
+ * none (decision D69). Otherwise it is run ahead while the machine loads:
+ * nobody sees or hears it, and the next field is due when it was due before
+ * (see `pacing.ts`).
  */
 function runField(machine: MachineCore, clockHz: number, shown: boolean): void {
   applyMouse(machine);
@@ -250,13 +251,13 @@ function runField(machine: MachineCore, clockHz: number, shown: boolean): void {
   // The machine time this field covered, from the core's own clock: a long
   // field of an interlaced picture is one line longer than a short one.
   const emulatedMs = ((statusClock(statusView(machine)) - clockBefore) * 1000) / clockHz;
-  if (shown) {
-    pacer.ran(emulatedMs);
+  if (shown) pacer.ran(emulatedMs);
+  else framesAhead += 1;
+  if (shown && pacer.factor === 1) {
     sendAudio(machine);
   } else {
     machine.clearAudio();
     seam.skipped();
-    framesAhead += 1;
   }
   watchDisks(machine, ended);
   if (shown) sendPicture(machine);
@@ -276,7 +277,7 @@ function tick(): void {
   try {
     const droppedBefore = pacer.droppedFrames;
     let ran = 0;
-    for (; ran < MAX_FRAMES_PER_TICK; ran += 1) {
+    for (; ran < pacer.mostInARow; ran += 1) {
       if (pacer.wait(performance.now()) > EARLY_MS) break;
       runField(core, facts.clockHz, true);
     }
@@ -445,6 +446,8 @@ function handle(message: ToWorker): void {
   switch (message.type) {
     case 'start': {
       halt();
+      // Every machine starts at a real one's speed (decision D69).
+      pacer.setFactor(1, performance.now());
       setAudioPort(message.audio);
       const result = machine.start(message.preset, new Uint8Array(message.rom), message.audioRate, message.drives, message.choice);
       if (!result.ok) {
@@ -472,6 +475,8 @@ function handle(message: ToWorker): void {
       halt();
       handOverAll(machine);
       machine.stop();
+      // The next machine, started or loaded, runs at a real one's speed (decision D69).
+      pacer.setFactor(1, performance.now());
       facts = null;
       forgetControls();
       setAudioPort(null);
@@ -493,6 +498,11 @@ function handle(message: ToWorker): void {
       machine.powerCycle();
       machine.hostTime(new Date());
       break;
+    case 'speed-up':
+      pacer.setFactor(message.factor, performance.now());
+      // A stretch at two speeds is not a measure of either.
+      meter.restart();
+      return;
     case 'fast-loading':
       fastLoading = message.on;
       machine.fastLoading(message.on);
