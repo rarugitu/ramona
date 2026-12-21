@@ -61,6 +61,13 @@ export default defineConfig({
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'], viewport },
+      // WebKit runs the machine at about half the speed of Chromium on the
+      // computers of continuous integration, and those vary by a third from
+      // one run to the next: a test that takes 20 s on one took 31 s on
+      // another. Its tests get twice the time. A test that sets its own
+      // time keeps it; what each test checks, and how long each check
+      // waits, is the same.
+      timeout: 60_000,
     },
   ],
 });
