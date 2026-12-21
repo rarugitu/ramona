@@ -29,6 +29,7 @@ const CHOSEN: PlaySettings = {
   port1: 'keys',
   port2: 'gamepad',
   padActions: ['fire', 'up', 'none', 'none', 'fire2', 'none', 'none', 'none'],
+  padMouse: false,
   fastLoading: true,
   showBorder: true,
   keyStrip: true,
@@ -58,7 +59,8 @@ test('the defaults are the safe ones', () => {
     joystickFire2Key: 'End',
     port1: 'mouse',
     port2: 'joystick',
-    padActions: ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'none', 'none'],
+    padActions: ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'mouse-left', 'mouse-right'],
+    padMouse: true,
     fastLoading: false,
     showBorder: false,
     keyStrip: false,
@@ -116,11 +118,12 @@ test('each value is checked by itself: a bad one falls back, the others are kept
 });
 
 test('settings of the version before the second fire button keep what was chosen, and get the new button where nothing was', () => {
-  const { joystickFire2Key: _key, fastLoading: _fast, ...rest } = CHOSEN;
+  const { joystickFire2Key: _key, fastLoading: _fast, padMouse: _mouse, ...rest } = CHOSEN;
   const read = (values: unknown): PlaySettings => readStoredSettings(JSON.stringify({ version: 1, values })).settings;
   const own = ['up', 'fire', 'none', 'none', 'none', 'none', 'none', 'fire'];
   const chosen = read({ ...rest, padActions: own });
-  assert.deepEqual(chosen, { ...CHOSEN, padActions: own, joystickFire2Key: 'End', fastLoading: false });
+  // The trigger that did nothing is now the mouse's, as in a new setup.
+  assert.deepEqual(chosen, { ...CHOSEN, padActions: ['up', 'fire', 'none', 'none', 'none', 'none', 'mouse-left', 'fire'], joystickFire2Key: 'End', fastLoading: false, padMouse: true });
   const before = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
   assert.deepEqual(read({ ...rest, padActions: before }).padActions, DEFAULT_PLAY_SETTINGS.padActions);
   // Settings of this version that say the same were chosen, and a key that was taken away stays away.
@@ -128,6 +131,28 @@ test('settings of the version before the second fire button keep what was chosen
   assert.deepEqual(taken.padActions, before);
   assert.equal(taken.joystickFire2Key, null);
   assert.equal(read({ ...CHOSEN, joystickFire2Key: 'Escape' }).joystickFire2Key, 'End');
+});
+
+test('settings of the version before the mouse was on the gamepad get its buttons on the triggers that did nothing (requirement IN-10)', () => {
+  const { padMouse: _mouse, ...rest } = CHOSEN;
+  const read = (values: unknown): PlaySettings => readStoredSettings(JSON.stringify({ version: 1, values })).settings;
+  const before = read(rest);
+  assert.deepEqual(before.padActions, ['fire', 'up', 'none', 'none', 'fire2', 'none', 'mouse-left', 'mouse-right']);
+  assert.equal(before.padMouse, true);
+  // A trigger the user had given something to keeps it.
+  assert.deepEqual(read({ ...rest, padActions: ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'fire2', 'none'] }).padActions, [
+    'fire',
+    'fire',
+    'fire',
+    'fire',
+    'none',
+    'none',
+    'fire2',
+    'mouse-right',
+  ]);
+  // Settings of this version keep triggers that do nothing.
+  assert.deepEqual(read(CHOSEN).padActions, CHOSEN.padActions);
+  assert.equal(read({ ...CHOSEN, padMouse: 'yes' }).padMouse, true);
 });
 
 test('the text of a newer version gives the defaults, and says that it must stay', () => {

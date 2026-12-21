@@ -292,6 +292,9 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 | IN-6 | Joystick from a gamepad: standard controllers are recognised when connected, including during a game. Directional pad or stick for directions, a button for fire. | Must | 0.x |
 | IN-7 | Controls can be set per game: what is connected to each of the two ports, key and button assignments, and an option to put "up" on a button for platform games. | Should | 0.x |
 | IN-8 | A second fire button is supported. | Should | 0.x |
+| IN-9 | A game can be played without the keyboard: the start button of a gamepad opens the overlay and leads back from it, and while the overlay has the focus the gamepad moves between its controls, chooses and goes back. Presses that begin in the overlay never reach the machine (decision D70). | Should | 0.x |
+| IN-10 | The right stick of a gamepad moves the mouse, and two buttons, the triggers to begin with, are its buttons. The stick can be switched off per game. | Should | 0.x |
+| IN-11 | With a PlayStation controller connected, its buttons are named as the controller names them, in the settings and in "Controls". | Could | 0.x |
 
 ### 6.8 Save states and progress
 
@@ -721,6 +724,8 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, and 
 | D67 | AROS ROM | Recognising it is not worked on for now. Requirement ROM-14 stays planned for 1.0, and the documents say that this version does not recognise it. |
 | D68 | Polish interface now | The owner asked for the interface, Help and the project page in Polish now, with the language taken from the browser and a switch, together with keycaps for key combinations and Help pages about the Amiga itself (requirements DOC-5 to DOC-7). Replaces the timing of D32. |
 | D69 | Faster on request | The owner asked for the machine at twice and four times its speed, because some games load for a long time (requirement PLAY-10). It is a choice for the machine that is on: every start is at the speed of the real machine (MACH-5), and nothing keeps the choice. Above 1× there is no sound, as the owner chose. The emulated machine stays as built: all of it runs faster against real time, not only its processor, so constraint C7 holds. Fast loading (DISK-5) stays the automatic option for each game. |
+| D70 | Fuller gamepad support | The owner asked for PlayStation 5 controller support. It goes through the browsers' standard gamepad layout, which every browser offers for such a controller, as for others: the overlay from the gamepad (IN-9), the mouse on the right stick (IN-10), and the controller's own button names (IN-11). Its touchpad, light bar, adaptive triggers and motion sensors are left out: browsers do not pass them to a page through that layout, Safari offers no other way, and there is no allowed source for a way around it. |
+| D71 | Deployment on hold | On 2026-12-21 the owner put deploying to the public address off, with no date. The exit items of 0.1 that need it, the repository made public, the build at the public address and the Safari storage test run there (D66), wait until it is taken up again. Next comes a container image with instructions to serve the app on one's own computer. |
 
 ## 16. Glossary
 

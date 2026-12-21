@@ -119,9 +119,9 @@ export function joystickKeysOf(settings: KeySettings, mac = false): JoystickKeys
 // ---------------------------------------------------------------------------
 // The buttons of a gamepad
 
-/** What a button of the gamepad does. */
-export type PadAction = 'fire' | 'fire2' | 'up' | 'none';
-export const PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire2', 'up', 'none'];
+/** What a button of the gamepad does: a switch of the joystick, a button of the mouse (requirement IN-10), or nothing. */
+export type PadAction = 'fire' | 'fire2' | 'up' | 'mouse-left' | 'mouse-right' | 'none';
+export const PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire2', 'up', 'mouse-left', 'mouse-right', 'none'];
 
 /**
  * The first eight buttons of the browsers' standard layout (W3C, "Gamepad",
@@ -135,21 +135,30 @@ export const PAD_BUTTONS = 8;
  * (requirement IN-6), and most games know no other. The second fire button
  * (IN-8) is on the two shoulder buttons, which did nothing before: a game
  * with one button loses none of its four, and the index finger of either
- * hand reaches the second one while a thumb is on the first.
+ * hand reaches the second one while a thumb is on the first. The two
+ * triggers below them are the left and the right button of the mouse
+ * (IN-10), which the right stick moves.
  */
-export const DEFAULT_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'none', 'none'];
+export const DEFAULT_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'mouse-left', 'mouse-right'];
 
 /** What the buttons did to begin with before there was a second fire button. */
 const EARLIER_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
 
+/** What the triggers do in a new setup, which they did not before the mouse was on the gamepad. */
+const MOUSE_TRIGGERS: Readonly<Record<number, PadAction>> = { 6: 'mouse-left', 7: 'mouse-right' };
+
 /**
  * Reads what is stored about the buttons. `earlier` says that the settings
- * were stored before there was a second fire button: buttons that were
- * never changed then get it where a new setup has it. What the user chose
+ * were stored before there was a second fire button, and `beforeMouse`
+ * that they were stored before the gamepad had the mouse: buttons that
+ * were never changed then get what a new setup has. Back then, the
+ * triggers did nothing unless the user chose otherwise. What the user chose
  * stays, then and now.
  */
-export function readPadActions(value: unknown, earlier = false): readonly PadAction[] {
+export function readPadActions(value: unknown, earlier = false, beforeMouse = earlier): readonly PadAction[] {
   if (earlier && JSON.stringify(value) === JSON.stringify(EARLIER_PAD_ACTIONS)) return DEFAULT_PAD_ACTIONS;
   if (!Array.isArray(value) || value.length !== PAD_BUTTONS) return DEFAULT_PAD_ACTIONS;
-  return value.every((entry) => PAD_ACTIONS.includes(entry as PadAction)) ? (value as PadAction[]) : DEFAULT_PAD_ACTIONS;
+  if (!value.every((entry) => PAD_ACTIONS.includes(entry as PadAction))) return DEFAULT_PAD_ACTIONS;
+  const actions = value as PadAction[];
+  return beforeMouse ? actions.map((action, index) => (action === 'none' ? (MOUSE_TRIGGERS[index] ?? action) : action)) : actions;
 }

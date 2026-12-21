@@ -1177,8 +1177,11 @@ export const pl: Texts = {
     },
 
     padSummary: 'Przyciski gamepada',
-    padHint: 'Krzyżak i lewa gałka to kierunki. „W górę” na przycisku jest dla gier platformowych, w których się nim skacze. „Drugi ogień” jest dla gier, które używają dwóch przycisków.',
-    padAction: { fire: 'Ogień', fire2: 'Drugi ogień', up: 'W górę', none: 'Nic' },
+    padHint:
+      'Krzyżak i lewa gałka to kierunki. „W górę” na przycisku jest dla gier platformowych, w których się nim skacze. „Drugi ogień” jest dla gier, które używają dwóch przycisków. Przycisk start (Options lub Menu) otwiera nakładkę na obraz.',
+    padAction: { fire: 'Ogień', fire2: 'Drugi ogień', up: 'W górę', 'mouse-left': 'Lewy przycisk myszy', 'mouse-right': 'Prawy przycisk myszy', none: 'Nic' },
+    padMouse: 'Prawa gałka porusza myszą',
+    padMouseHint: 'W porcie z myszą. Na początku jej przyciskami są spusty.',
 
     gamepads: (usable: readonly string[], ports: readonly (number | null)[], unknown: readonly string[]): string => {
       if (usable.length > 0) {
@@ -1211,6 +1214,18 @@ export const pl: Texts = {
       'lewy spust',
       'prawy spust',
     ] as readonly string[],
+    padButtonPlayStation: ['krzyżyk ✕', 'kółko ○', 'kwadrat □', 'trójkąt △', 'L1', 'R1', 'L2', 'R2'] as readonly string[],
+    padStick: 'prawa gałka gamepada',
+    padMenuHeading: 'Gamepad i nakładka',
+    padMenu: (start: string, press: string, back: string) =>
+      [
+        ['Nakładka na obraz', `${start}, także aby wrócić do gry`],
+        ['Ruch w nakładce', 'krzyżak lub lewa gałka'],
+        ['Wybór', press],
+        ['Powrót', back],
+      ] as const,
+    padStart: 'przycisk start (Options lub Menu)',
+    padStartPlayStation: 'Options',
     mouse: [
       ['Wskaźnik', 'Twoja mysz'],
       ['Lewy przycisk myszy', 'lewy przycisk'],

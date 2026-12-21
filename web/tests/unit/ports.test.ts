@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { describePorts, describeSpecialKeys, keysAreJoystick } from '../../src/app/controls.ts';
+import { describePadMenu, describePorts, describeSpecialKeys, keysAreJoystick, padButtonNames } from '../../src/app/controls.ts';
+import type { PadSummary } from '../../src/app/gamepad.ts';
 import { JOYSTICK, JOYSTICK_LAYOUTS } from '../../src/app/joystick-layouts.ts';
 import {
   connect,
@@ -22,7 +23,7 @@ import {
 } from '../../src/app/ports.ts';
 import { DEFAULT_SESSION_SETTINGS, readSessionSettings, sameSession, type SessionSettings } from '../../src/app/session-settings.ts';
 
-const NO_PADS = { usable: [], ports: [], unknown: [] };
+const NO_PADS = { usable: [], ports: [], unknown: [], playstation: false };
 
 test('a first visit has the mouse in port 1 and the joystick of keys and gamepads in port 2', () => {
   assert.deepEqual(readPorts({}), { port1: 'mouse', port2: 'joystick' });
@@ -63,6 +64,9 @@ test('stored ports and buttons that cannot be give the defaults', () => {
   assert.equal(readPadActions(Array.from({ length: 8 }, () => 'jump')), DEFAULT_PAD_ACTIONS);
   const none = Array.from({ length: 8 }, () => 'none');
   assert.deepEqual(readPadActions(none), none);
+  // Stored before the gamepad had the mouse: the triggers that did nothing are its buttons (requirement IN-10).
+  assert.deepEqual(readPadActions(none, false, true), [...none.slice(0, 6), 'mouse-left', 'mouse-right']);
+  assert.deepEqual(readPadActions(['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'up'], true), ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'mouse-left', 'up']);
   assert.equal(readSessionSettings({ joystickUpKey: 'Escape' }).joystickUpKey, null);
   assert.equal(readSessionSettings({ joystickUpKey: 'KeyX' }).joystickUpKey, 'KeyX');
 });
@@ -132,4 +136,42 @@ test('the controls panel says what the settings say', () => {
   const fires = (mac: boolean) => describePorts({ ...DEFAULT_SESSION_SETTINGS, joystickLayout: 'arrows-ctrl', port2: 'keys' }, NO_PADS, mac)[1]?.rows.find((entry) => entry.does === 'Fire')?.with;
   assert.equal(fires(true), 'Right Control or Right Option');
   assert.equal(fires(false), 'Right Ctrl');
+});
+
+test('a gamepad is named in the controls panel as the mouse and in the overlay, as a PlayStation controller names its buttons if it is one (requirements IN-9 to IN-11)', () => {
+  const pads = (playstation: boolean): PadSummary => ({ usable: ['Pad A'], ports: [1], unknown: [], playstation });
+  const row = (rows: readonly { does: string; with: string }[] | undefined, does: string): string | undefined => rows?.find((entry) => entry.does === does)?.with;
+
+  const [mouse, stick] = describePorts(DEFAULT_SESSION_SETTINGS, pads(false), false);
+  assert.equal(row(mouse?.rows, 'Pointer'), 'your mouse or right stick of the gamepad');
+  assert.equal(row(mouse?.rows, 'Left mouse button'), 'left button or left trigger');
+  assert.equal(row(mouse?.rows, 'Right mouse button'), 'right button or right trigger');
+  // Without a gamepad, or with its stick not the mouse.
+  assert.deepEqual(
+    describePorts(DEFAULT_SESSION_SETTINGS, NO_PADS, false)[0]?.rows.map((entry) => entry.with),
+    ['your mouse', 'left button', 'right button'],
+  );
+  assert.equal(row(describePorts({ ...DEFAULT_SESSION_SETTINGS, padMouse: false }, pads(false), false)[0]?.rows, 'Pointer'), 'your mouse');
+  assert.equal(row(stick?.rows, 'Second fire'), 'End or left shoulder button or right shoulder button');
+
+  // A PlayStation controller.
+  const [psMouse, psStick] = describePorts(DEFAULT_SESSION_SETTINGS, pads(true), false);
+  assert.equal(row(psMouse?.rows, 'Left mouse button'), 'left button or L2');
+  assert.equal(row(psMouse?.rows, 'Right mouse button'), 'right button or R2');
+  assert.equal(row(psStick?.rows, 'Fire'), 'Space bar or cross ✕ or circle ○ or square □ or triangle △');
+  assert.equal(row(psStick?.rows, 'Second fire'), 'End or L1 or R1');
+  assert.equal(padButtonNames({ playstation: true }).length, padButtonNames({ playstation: false }).length);
+
+  // How the overlay is worked, while a gamepad is connected.
+  assert.equal(describePadMenu(NO_PADS), null);
+  assert.deepEqual(describePadMenu(pads(false)), [
+    { does: 'Overlay over the picture', with: 'start button (Options or Menu), also to go back to the game' },
+    { does: 'Moving in the overlay', with: 'directional pad or left stick' },
+    { does: 'Choosing', with: 'lower button (A or cross)' },
+    { does: 'Going back', with: 'right button (B or circle)' },
+  ]);
+  assert.deepEqual(
+    describePadMenu(pads(true))?.map((entry) => entry.with),
+    ['Options, also to go back to the game', 'directional pad or left stick', 'cross ✕', 'circle ○'],
+  );
 });

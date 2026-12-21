@@ -2,55 +2,13 @@
 // controlled (PLAY-8). The test ROM shows the joystick in port 2 as red, the
 // one in port 1 as green, and half of the last key as blue.
 
-import type { Page } from '@playwright/test';
-
 import { diskBytes } from '../disks.ts';
 import { bothPortsColour, secondFireColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, watchErrors } from './helpers.ts';
 import { addGames, game, openDetails, overlayButton, screenshots } from './library-helpers.ts';
 import { expectPicture, MOD, openMachineWithTestRom, startMachine } from './machine-helpers.ts';
-
-const MADE_UP_PADS = 'real gamepads: the test puts made-up ones in place of the browser’s answer';
-
-/** Puts made-up gamepads in place of the browser's answer, before the app starts. */
-async function installPads(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const pads = ['One', 'Two'].map((name, index) => ({
-      id: `${name} (STANDARD GAMEPAD Vendor: 0000 Product: 0000)`,
-      index,
-      connected: false,
-      mapping: 'standard',
-      timestamp: 0,
-      axes: [0, 0, 0, 0],
-      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
-    }));
-    (globalThis as unknown as { __pads: typeof pads }).__pads = pads;
-    Object.defineProperty(Navigator.prototype, 'getGamepads', { value: () => pads.map((pad) => (pad.connected ? pad : null)), configurable: true });
-  });
-}
-
-function connectPad(page: Page, index: number, connected: boolean): Promise<void> {
-  return page.evaluate(
-    ([index, connected]) => {
-      const pad = (globalThis as unknown as { __pads: { connected: boolean }[] }).__pads[index];
-      if (pad === undefined) return;
-      pad.connected = connected;
-      window.dispatchEvent(new Event(connected ? 'gamepadconnected' : 'gamepaddisconnected'));
-    },
-    [index, connected] as const,
-  );
-}
-
-function pressPad(page: Page, index: number, button: number, pressed: boolean): Promise<void> {
-  return page.evaluate(
-    ([index, button, pressed]) => {
-      const held = (globalThis as unknown as { __pads: { buttons: { pressed: boolean }[] }[] }).__pads[index]?.buttons[button];
-      if (held !== undefined) held.pressed = pressed;
-    },
-    [index, button, pressed] as const,
-  );
-}
+import { connectPad, installPads, MADE_UP_PADS, pressPad } from './pad-helpers.ts';
 
 test('two play at once: one with the keys and one with a gamepad, or with two gamepads', async ({ page, installHooks, coreFacts }, testInfo) => {
   testInfo.annotations.push({ type: 'not tested', description: MADE_UP_PADS });

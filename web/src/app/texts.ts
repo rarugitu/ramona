@@ -1095,8 +1095,11 @@ export const en = {
     },
 
     padSummary: 'Buttons of the gamepad',
-    padHint: 'The directional pad and the left stick are the directions. "Up" on a button is for platform games that jump with it. "Second fire" is for games that use two buttons.',
-    padAction: { fire: 'Fire', fire2: 'Second fire', up: 'Up', none: 'Nothing' },
+    padHint:
+      'The directional pad and the left stick are the directions. "Up" on a button is for platform games that jump with it. "Second fire" is for games that use two buttons. The start button (Options or Menu) opens the overlay over the picture.',
+    padAction: { fire: 'Fire', fire2: 'Second fire', up: 'Up', 'mouse-left': 'Left mouse button', 'mouse-right': 'Right mouse button', none: 'Nothing' },
+    padMouse: 'The right stick moves the mouse',
+    padMouseHint: 'In a port with the mouse. The triggers are its buttons to begin with.',
 
     gamepads: (usable: readonly string[], ports: readonly (number | null)[], unknown: readonly string[]): string => {
       if (usable.length > 0) {
@@ -1131,6 +1134,20 @@ export const en = {
       'left trigger',
       'right trigger',
     ] as readonly string[],
+    /** The same, as a PlayStation controller names them (requirement IN-11). */
+    padButtonPlayStation: ['cross ✕', 'circle ○', 'square □', 'triangle △', 'L1', 'R1', 'L2', 'R2'] as readonly string[],
+    padStick: 'right stick of the gamepad',
+    padMenuHeading: 'Gamepad and the overlay',
+    /** Requirement IN-9: how a gamepad works the overlay. */
+    padMenu: (start: string, press: string, back: string) =>
+      [
+        ['Overlay over the picture', `${start}, also to go back to the game`],
+        ['Moving in the overlay', 'directional pad or left stick'],
+        ['Choosing', press],
+        ['Going back', back],
+      ] as const,
+    padStart: 'start button (Options or Menu)',
+    padStartPlayStation: 'Options',
     mouse: [
       ['Pointer', 'your mouse'],
       ['Left mouse button', 'left button'],

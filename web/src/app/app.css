@@ -1193,6 +1193,13 @@ button.strip-key {
   font-weight: 600;
 }
 
+/* Where a gamepad is (requirement IN-9): the browser may show no ring for a
+   focus that no key moved. */
+.overlay[data-pad="true"] :focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 button.overlay-button:hover:not(:disabled),
 button.strip-key:hover:not(:disabled) {
   border-color: var(--accent);

@@ -4,7 +4,8 @@
 // LIB-9).
 
 import { gamepads } from '../input.ts';
-import { connect, deviceIn, gamepadPorts, joystickKeysOf, keysPort, PAD_ACTIONS, PORT_DEVICES, PORTS, type PadAction, type PortDevice } from '../ports.ts';
+import { padButtonNames } from '../controls.ts';
+import { connect, deviceIn, gamepadPorts, joystickKeysOf, keysPort, mousePort, PAD_ACTIONS, PORT_DEVICES, PORTS, type PadAction, type PortDevice } from '../ports.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
 import { assignable, assignKey, JOYSTICK_LAYOUTS, JOYSTICK_SWITCHES, type JoystickLayout, type JoystickSwitch } from '../joystick-layouts.ts';
 import { isMac, keyName } from '../keyboard-layout.ts';
@@ -323,14 +324,31 @@ export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): 
     ...extraKeys.map((entry) => entry.element),
   );
 
-  // The buttons of a gamepad.
+  // The buttons of a gamepad, named as the gamepads that are there name them (requirement IN-11).
+  const buttonName = (index: number): string => {
+    const name = padButtonNames(gamepads.get())[index] ?? '';
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  };
   const padButtons = source.get().padActions.map((_, index) => {
     const select = keyed(h('select', {}, ...PAD_ACTIONS.map((value) => h('option', { value }, t.padAction[value]))), `pad${index}`);
     select.addEventListener('change', () => source.change({ padActions: source.get().padActions.map((action, place) => (place === index ? (select.value as PadAction) : action)) }));
-    const name = texts.controls.padButton[index] ?? '';
-    return { select, row: field(name.charAt(0).toUpperCase() + name.slice(1), select) };
+    const row = field(buttonName(index), select);
+    return { select, row, label: row.querySelector('label') };
   });
-  const padFields = h('details', { class: 'pad-fields' }, keyed(h('summary', {}, t.padSummary), 'pad'), h('p', { class: 'hint' }, t.padHint), h('div', { class: 'pad-buttons' }, ...padButtons.map((entry) => entry.row)));
+  // Requirement IN-10: the right stick is the mouse.
+  const stickMouse = checkbox(t.padMouse, (checked) => source.change({ padMouse: checked }));
+  keyed(stickMouse.input, 'pad-mouse');
+  const stickHint = h('p', { class: 'hint', id: uniqueId('pad-mouse') }, t.padMouseHint);
+  stickMouse.input.setAttribute('aria-describedby', stickHint.id);
+  const padFields = h(
+    'details',
+    { class: 'pad-fields' },
+    keyed(h('summary', {}, t.padSummary), 'pad'),
+    h('p', { class: 'hint' }, t.padHint),
+    h('div', { class: 'pad-buttons' }, ...padButtons.map((entry) => entry.row)),
+    stickMouse.row,
+    stickHint,
+  );
   padFields.open = padOpen.has(source.key);
   padFields.addEventListener('toggle', () => {
     // A place that was drawn anew is gone from the page: what it says about itself counts no more.
@@ -344,10 +362,14 @@ export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): 
     for (const { port, select } of ports) select.value = deviceIn(settings, port);
     const keysIn = keysPort(settings);
     keyFields.hidden = keysIn === null;
-    padFields.hidden = gamepadPorts(settings).length === 0;
-    padButtons.forEach(({ select }, index) => {
+    // A gamepad is of use with a port that takes one, or with the mouse.
+    padFields.hidden = gamepadPorts(settings).length === 0 && mousePort(settings) === null;
+    padButtons.forEach(({ select, label }, index) => {
       select.value = settings.padActions[index] ?? 'none';
+      const name = buttonName(index);
+      if (label !== null && label.textContent !== name) label.textContent = name;
     });
+    stickMouse.input.checked = settings.padMouse;
     on.input.checked = settings.joystickKeys;
     if (label !== null) label.textContent = t.joystickKeys(settings.joystickLayout, mac, (keysIn ?? 1) + 1);
     layout.value = settings.joystickLayout;
@@ -409,6 +431,8 @@ export function playControls(): { element: HTMLElement; dispose: () => void } {
     gamepads.watch((found) => {
       pads.textContent = t.gamepads(found.usable, found.ports, found.unknown);
       pads.dataset['connected'] = String(found.usable.length);
+      // The names of the buttons follow the gamepads.
+      joystick.refresh();
     }),
   ];
   return {

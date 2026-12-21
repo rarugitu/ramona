@@ -25,15 +25,18 @@
 //
 // Every gamepad the browser can lay out is a joystick (requirement IN-6,
 // decision D42; the rules are in `gamepad.ts`), in port 2 together with the
-// joystick keys unless the user changed that (IN-7). Gamepads have no events for their buttons: while one is
-// connected and the machine runs, they are read once per picture of the
-// browser, and not at all otherwise. Browsers tell a page about a gamepad
-// only after one of its buttons was pressed while the page was in sight.
+// joystick keys unless the user changed that (IN-7). Its right stick and its
+// triggers are the mouse as well (IN-10), and its start button opens the
+// overlay, which it then works instead of the machine (IN-9). Gamepads have
+// no events for their buttons: while one is connected and the machine is on,
+// they are read once per picture of the browser, and not at all otherwise.
+// Browsers tell a page about a gamepad only after one of its buttons was
+// pressed while the page was in sight.
 
 import { rawCodes } from '../core/machine-json.ts';
 import { Observable } from './dom.ts';
 import { machineState, sendJoystick, sendKey, sendMouseButtons, sendMouseMove } from './emulator.ts';
-import { readPads, type PadSummary } from './gamepad.ts';
+import { PadMenu, readPadMouse, readPads, stickMouseCounts, type PadCommand, type PadSummary } from './gamepad.ts';
 import { EscapeGuard, KeyboardInput, mouseButtonBits, mouseCounts, type AppShortcut, type KeyEffect, type MachineKey } from './input-map.ts';
 import { functionKey, isModifier, RAW } from './key-strip.ts';
 import { isMac } from './keyboard-layout.ts';
@@ -55,7 +58,7 @@ export interface Capture {
 export const capture = new Observable<Capture>({ keyboard: false, mouse: false });
 
 /** The gamepads that are connected. */
-export const gamepads = new Observable<PadSummary>({ usable: [], ports: [], unknown: [] });
+export const gamepads = new Observable<PadSummary>({ usable: [], ports: [], unknown: [], playstation: false });
 
 /** Carries out a shortcut that stands for a key of the machine. */
 export function sendMachineKey(key: MachineKey): void {
@@ -77,6 +80,12 @@ export interface InputHost {
   /** The part of the frame buffer that is shown now; `null` without a picture. */
   area(): Area | null;
   onShortcut(action: AppShortcut): void;
+  /** The overlay over the picture, which a gamepad can work (requirement IN-9). */
+  pad: {
+    /** It has the focus: the gamepads work it, and not the machine. */
+    open(): boolean;
+    command(command: PadCommand): void;
+  };
 }
 
 function machineIsOn(): boolean {
@@ -105,6 +114,17 @@ export function attachInput(host: InputHost): void {
   };
   /** The port the mouse is in, to let go of its buttons when it leaves. */
   let mouseIn: Port | null = mousePort(playSettings.get());
+  // The buttons of the mouse: those of the user's mouse while it is
+  // captured, and those of a gamepad, held together.
+  let pointerButtons = 0;
+  let padButtons = 0;
+  let sentButtons = 0;
+  const sendButtons = (): void => {
+    const bits = pointerButtons | padButtons;
+    if (mouseIn === null || bits === sentButtons) return;
+    sentButtons = bits;
+    sendMouseButtons(mouseIn, bits);
+  };
 
   const apply = (effects: readonly KeyEffect[]): void => {
     for (const effect of effects) {
@@ -116,9 +136,20 @@ export function attachInput(host: InputHost): void {
       else host.onShortcut(effect.action);
     }
   };
-  readGamepads((bits) => {
-    padBits = bits;
-    sendSticks();
+  readGamepads({
+    open: host.pad.open,
+    command: host.pad.command,
+    bits: (bits) => {
+      padBits = bits;
+      sendSticks();
+    },
+    mouse: (mouse, ms) => {
+      padButtons = mouse.buttons;
+      sendButtons();
+      if (mouseIn === null || !playSettings.get().padMouse) return;
+      const { dx, dy } = stickMouseCounts(mouse.x, mouse.y, ms);
+      if (dx !== 0 || dy !== 0) sendMouseMove(mouseIn, dx, dy);
+    },
   });
 
   // The table of keys is the core's. Until it is there, no key is taken.
@@ -134,8 +165,10 @@ export function attachInput(host: InputHost): void {
     if (keyboard !== null) apply(keyboard.setJoystickKeys(settings.joystickKeys && keysPort(settings) !== null, joystickKeysOf(settings, mac)));
     const mouse = mousePort(settings);
     if (mouse !== mouseIn) {
-      if (mouseIn !== null) sendMouseButtons(mouseIn, 0);
+      if (mouseIn !== null && sentButtons !== 0) sendMouseButtons(mouseIn, 0);
       mouseIn = mouse;
+      sentButtons = 0;
+      sendButtons();
       if (mouse === null && document.pointerLockElement === canvas) document.exitPointerLock();
     }
     sendSticks();
@@ -177,8 +210,11 @@ export function attachInput(host: InputHost): void {
   // A machine that goes off lets go of the keyboard; one that comes on while
   // the screen has the focus takes it.
   machineState.watch(() => {
-    // A machine that has just started knows of no switch that is closed.
-    if (!machineIsOn()) sentBits.fill(0);
+    // A machine that has just started knows of no switch that is closed, and no button that is held.
+    if (!machineIsOn()) {
+      sentBits.fill(0);
+      sentButtons = 0;
+    }
     const has = machineIsOn() && document.activeElement === screen;
     if (!has) release();
     if (capture.get().keyboard !== has) capture.set({ ...capture.get(), keyboard: has });
@@ -202,7 +238,10 @@ export function attachInput(host: InputHost): void {
   });
   document.addEventListener('pointerlockchange', () => {
     const has = locked();
-    if (!has && mouseIn !== null) sendMouseButtons(mouseIn, 0);
+    if (!has) {
+      pointerButtons = 0;
+      sendButtons();
+    }
     if (!has && capture.get().mouse) escape.left(performance.now());
     capture.set({ ...capture.get(), mouse: has });
   });
@@ -222,7 +261,8 @@ export function attachInput(host: InputHost): void {
   const buttons = (event: MouseEvent): void => {
     if (!locked() || mouseIn === null) return;
     event.preventDefault();
-    sendMouseButtons(mouseIn, mouseButtonBits(event.buttons));
+    pointerButtons = mouseButtonBits(event.buttons);
+    sendButtons();
   };
   canvas.addEventListener('mousedown', buttons);
   // On the document: a button let go is reported wherever the pointer is.
@@ -233,16 +273,29 @@ export function attachInput(host: InputHost): void {
   });
 }
 
+/** Where what the gamepads do goes. */
+interface PadSink {
+  /** The overlay has the focus. */
+  open(): boolean;
+  /** What is asked of Ramona itself, while a machine is on. */
+  command(command: PadCommand): void;
+  /** The joystick switches closed in each port. */
+  bits(bits: readonly [number, number]): void;
+  /** The right stick and the buttons of the mouse, and how long they have been as they are, in milliseconds. */
+  mouse(mouse: { x: number; y: number; buttons: number }, ms: number): void;
+}
+
 /**
- * Follows the gamepads: says which are connected, and, while a machine runs,
- * hands over the joystick switches they close, once per picture of the
- * browser.
+ * Follows the gamepads: says which are connected, and, while a machine is
+ * on, hands over what they do, once per picture of the browser.
  */
-function readGamepads(onBits: (bits: readonly [number, number]) => void): void {
+function readGamepads(sink: PadSink): void {
   if (typeof navigator.getGamepads !== 'function') return;
   let scheduled = false;
   let connected = false;
   let owners: ReadonlyMap<number, Port> = new Map();
+  const menu = new PadMenu();
+  let readAt: number | null = null;
 
   const read = (): void => {
     let pads: readonly (Gamepad | null)[];
@@ -252,15 +305,24 @@ function readGamepads(onBits: (bits: readonly [number, number]) => void): void {
       // Refused to this page: there are none.
       pads = [];
     }
+    const now = performance.now();
+    const on = machineIsOn();
+    const { commands, forMachine } = menu.read(pads, on && sink.open(), now);
+    if (on) for (const command of commands) sink.command(command);
     const settings = playSettings.get();
-    const { bits, summary, owners: now } = readPads(pads, { ports: gamepadPorts(settings), actions: settings.padActions, before: owners });
-    owners = now;
+    const { bits, summary, owners: next } = readPads(forMachine, { ports: gamepadPorts(settings), actions: settings.padActions, before: owners });
+    owners = next;
     connected = summary.usable.length > 0;
     if (JSON.stringify(summary) !== JSON.stringify(gamepads.get())) gamepads.set(summary);
-    onBits(machineState.get().phase === 'running' ? bits : [0, 0]);
+    const running = machineState.get().phase === 'running';
+    sink.bits(running ? bits : [0, 0]);
+    const ms = readAt === null ? 0 : now - readAt;
+    readAt = running ? now : null;
+    sink.mouse(running ? readPadMouse(forMachine, settings.padActions) : { x: 0, y: 0, buttons: 0 }, ms);
   };
   const follow = (): void => {
-    if (scheduled || !connected || machineState.get().phase !== 'running') return;
+    // Also while the machine is paused: the start button and the overlay work then too.
+    if (scheduled || !connected || !machineIsOn()) return;
     scheduled = true;
     requestAnimationFrame(() => {
       scheduled = false;

@@ -3,7 +3,7 @@
 // settings. It follows a change of the settings and a gamepad that comes or
 // goes.
 
-import { describePorts, describeSpecialKeys, keysAreJoystick, type ControlRow } from '../controls.ts';
+import { describePadMenu, describePorts, describeSpecialKeys, keysAreJoystick, type ControlRow } from '../controls.ts';
 import { h, setChildren } from '../dom.ts';
 import { pictureGame } from '../game-picture.ts';
 import { gamepads } from '../input.ts';
@@ -31,9 +31,10 @@ export function controlsSheet(): { element: HTMLElement; dispose: () => void } {
   const refresh = (): void => {
     const settings = playSettings.get();
     const ports = describePorts(settings, gamepads.get(), mac);
+    const padMenu = describePadMenu(gamepads.get());
     // What the user wrote down about the game, such as what its keys do (requirement LIB-15).
     const note = pictureGame()?.note ?? '';
-    const next = JSON.stringify([ports, keysAreJoystick(settings), note]);
+    const next = JSON.stringify([ports, padMenu, keysAreJoystick(settings), note]);
     if (next === shown) return;
     shown = next;
     setChildren(
@@ -53,6 +54,7 @@ export function controlsSheet(): { element: HTMLElement; dispose: () => void } {
           block.dataset['device'] = port.device;
           return block;
         }),
+        padMenu === null ? null : h('div', { class: 'controls-port', 'data-port': 'gamepad' }, table(t.padMenuHeading, padMenu)),
         h(
           'div',
           { class: 'controls-port', 'data-port': 'keyboard' },

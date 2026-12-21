@@ -6,13 +6,18 @@
 // takes nothing from the machine: the machine has the keyboard as long as
 // the picture has the focus, and a click on a button of the overlay leaves
 // the focus where it is. With the keyboard, Control+Alt+O leads into the
-// overlay and back, and Esc leads back.
+// overlay and back, and Esc leads back. A gamepad does the same with its
+// start button, moves between the controls with its directional pad or left
+// stick, presses with the lower of its four buttons and leads back with the
+// right one (requirement IN-9, `gamepad.ts`).
 
 import { button, h, relabel, setChildren } from '../dom.ts';
 import { cycleSpeed, driveSlots, ejectDisk, machineState, machineStatus, speedFactor, togglePause } from '../emulator.ts';
 import { isChosenState, pictureGame, screenshotFile, useAutomaticPicture, useScreenPicture, useStatePicture } from '../game-picture.ts';
+import type { PadCommand } from '../gamepad.ts';
 import { capture } from '../input.ts';
 import { shortcutOf, type Shortcut } from '../input-map.ts';
+import { nearestBox } from '../pad-focus.ts';
 import { gameForDrive, games, insertGameDisk } from '../library.ts';
 import { diskPlace } from '../library-model.ts';
 import { nearOverlay, OverlayVisibility } from '../overlay-visibility.ts';
@@ -63,6 +68,10 @@ export interface Overlay {
   element: HTMLElement;
   /** Control+Alt+O: into the overlay, or from it back to the picture. */
   toggleFocus(): void;
+  /** The overlay has the focus: a gamepad works it, and not the machine. */
+  hasFocus(): boolean;
+  /** What a gamepad asks of the overlay (requirement IN-9). */
+  padCommand(command: PadCommand): void;
   onFullScreenChange(): void;
 }
 
@@ -236,15 +245,27 @@ export function overlayView(host: OverlayHost): Overlay {
     if (event.pointerType !== 'touch') note({ pointerInside: true });
   });
   element.addEventListener('pointerleave', () => note({ pointerInside: false }));
-  element.addEventListener('focusin', () => note({ focusInside: true }));
-  element.addEventListener('focusout', (event) => {
-    if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget))) note({ focusInside: false });
+  /** A gamepad is moving the focus now. */
+  let padMoves = false;
+  element.addEventListener('focusin', (event) => {
+    note({ focusInside: true });
+    // Into the overlay by a key or a pointer: no ring for a gamepad.
+    const fromInside = event.relatedTarget instanceof Node && element.contains(event.relatedTarget);
+    if (!padMoves && !fromInside) delete element.dataset['pad'];
   });
+  element.addEventListener('focusout', (event) => {
+    if (event.relatedTarget instanceof Node && element.contains(event.relatedTarget)) return;
+    note({ focusInside: false });
+    delete element.dataset['pad'];
+  });
+  // The ring that shows where a gamepad is goes when a pointer or a key is used.
+  element.addEventListener('pointerdown', () => delete element.dataset['pad']);
   // A button keeps the focus where it is; a field that is typed into or opened takes it.
   element.addEventListener('mousedown', (event) => {
     if (!(event.target instanceof Element) || event.target.closest('input, select, textarea, summary, .joystick-custom') === null) event.preventDefault();
   });
   element.addEventListener('keydown', (event) => {
+    delete element.dataset['pad'];
     const shortcut = shortcutOf(event);
     if (shortcut !== null) {
       event.preventDefault();
@@ -253,12 +274,17 @@ export function overlayView(host: OverlayHost): Overlay {
     }
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
+    escape();
+  });
+
+  /** Esc: out of the open panel, or out of the overlay. */
+  const escape = (): void => {
     if (open !== null) {
       const from = open;
       setPanel(null);
       openers[from].focus();
     } else back();
-  });
+  };
 
   const back = (): void => {
     setPanel(null);
@@ -277,6 +303,86 @@ export function overlayView(host: OverlayHost): Overlay {
     if (document.pointerLockElement !== null) document.exitPointerLock();
     poke();
     (question.querySelector('button') ?? pause).focus();
+  };
+
+  // -------------------------------------------------------------------------
+  // A gamepad (requirement IN-9)
+
+  /** The controls of the overlay that can take the focus now. */
+  const controls = (): HTMLElement[] =>
+    [...element.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]')].filter(
+      (control) => !(control as HTMLButtonElement).disabled && control.getClientRects().length > 0,
+    );
+  const focused = (): HTMLElement | null => {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && element.contains(active) ? active : null;
+  };
+  /** Changes a value the way a user would, so that the page hears of it. */
+  const changed = (control: HTMLElement): void => {
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  /** The next or the previous choice of a list; `around` goes from the last to the first. */
+  const step = (select: HTMLSelectElement, by: number, around: boolean): void => {
+    const options = [...select.options].filter((option) => !option.disabled);
+    const at = options.findIndex((option) => option.selected);
+    let next = at + by;
+    if (around) next = (next + options.length) % options.length;
+    const option = options[next];
+    if (option === undefined || next === at) return;
+    select.value = option.value;
+    changed(select);
+  };
+  /** A twentieth of a slider's range. */
+  const slide = (input: HTMLInputElement, by: number): void => {
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 100);
+    const value = Math.min(max, Math.max(min, Number(input.value) + (by * (max - min)) / 20));
+    if (String(value) === input.value) return;
+    input.value = String(value);
+    changed(input);
+  };
+  const move = (direction: 'up' | 'down' | 'left' | 'right'): void => {
+    const from = focused();
+    const sideways = direction === 'left' || direction === 'right';
+    if (sideways && from instanceof HTMLSelectElement) {
+      step(from, direction === 'right' ? 1 : -1, false);
+      return;
+    }
+    if (sideways && from instanceof HTMLInputElement && from.type === 'range') {
+      slide(from, direction === 'right' ? 1 : -1);
+      return;
+    }
+    const all = controls();
+    if (from === null) {
+      all[0]?.focus();
+      return;
+    }
+    const box = (control: HTMLElement): DOMRect | null => (control === from ? null : control.getBoundingClientRect());
+    const index = nearestBox(from.getBoundingClientRect(), all.map(box), direction);
+    if (index !== null) all[index]?.focus();
+  };
+  const press = (): void => {
+    const control = focused();
+    if (control === null) return;
+    if (control instanceof HTMLSelectElement) step(control, 1, true);
+    else if (!(control instanceof HTMLInputElement) || control.type === 'checkbox' || control.type === 'radio') control.click();
+  };
+  const padCommand = (command: PadCommand): void => {
+    // A ring shows where the gamepad is, also where the browser would show none.
+    element.dataset['pad'] = 'true';
+    padMoves = true;
+    try {
+      if (command === 'menu') toggleFocus();
+      else if (focused() === null) return;
+      else if (command === 'press') press();
+      else if (command === 'back') escape();
+      else move(command);
+    } finally {
+      padMoves = false;
+      // Out of the overlay: no ring is left behind.
+      if (focused() === null) delete element.dataset['pad'];
+    }
   };
 
   // -------------------------------------------------------------------------
@@ -314,6 +420,8 @@ export function overlayView(host: OverlayHost): Overlay {
   return {
     element,
     toggleFocus,
+    hasFocus: () => focused() !== null,
+    padCommand,
     onFullScreenChange: () => {
       rename(full, isFullScreen(frame) ? t.leaveFullScreen : t.fullScreen, isFullScreen(frame) ? texts.machine.leaveFullScreenTip : texts.machine.fullScreenTip);
       refreshQuestion();
