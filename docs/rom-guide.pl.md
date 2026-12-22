@@ -69,7 +69,7 @@ Dodanie wszystkiego niczemu nie szkodzi.
 |---|---|---|
 | `Shared/adf` | Workbench i inne dyskietki systemowe | Gry na dyskietkach uruchamiają się bez nich |
 | `Shared/hdf`, `Shared/dir` | Obrazy dysków twardych i foldery | Ramona 1.0 uruchamia tylko gry z dyskietek |
-| `Titles/Games`, `Titles/Demoscene`, `Titles/Applications` | Jeden pakiet `.rp9` na tytuł | Ramona 1.0 nie odczytuje pakietów RP9; ich obsługa jest planowana później |
+| `Titles/Games`, `Titles/Demoscene`, `Titles/Applications` | Jeden pakiet `.rp9` na tytuł | Są w nich gry, nie ROM-y. Dodaj je w widoku Biblioteka: Ramona czyta te z dyskietkami. Tytuły na dysku twardym lub płycie CD są pomijane |
 
 ## Która edycja ma które ROM-y
 

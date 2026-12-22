@@ -12,7 +12,7 @@ Pierwsza wersja zapoznawcza. Wciąż powstaje.
 - Szybkie wczytywanie z dyskietek, włączane osobno dla każdej gry.
 - Maszyna dwa albo cztery razy szybsza, bez dźwięku, na długie wczytywanie i czekanie. Każda gra zaczyna z prędkością prawdziwej Amigi.
 - Dyskietki na zapisy: sformatowane, z wybraną przez ciebie nazwą, albo czyste.
-- Biblioteka na twoje gry: import plików ADF i ADZ, archiwów ZIP i całych folderów. To, co gra zapisuje na swoich dyskietkach, jest przechowywane obok zaimportowanego obrazu.
+- Biblioteka na twoje gry: import plików ADF i ADZ, archiwów ZIP, pakietów RP9 z dyskietkami i całych folderów. To, co gra zapisuje na swoich dyskietkach, jest przechowywane obok zaimportowanego obrazu.
 - Własne pozycje: zapisanie konfiguracji z widoku Maszyna jako nowej pozycji, oznaczanie ulubionych, notatka do gry i wybór jej obrazu z dowolnego zapisu, z ekranu albo z pliku.
 - Zapisy stanu: szybki zapis, nazwane miejsca i punkt powrotu zapisywany przy wychodzeniu z gry. Zapisy można wyeksportować do pliku, a Ramona przypomina, gdy kilku z nich nie ma w żadnym pliku; przypomnienie można wyłączyć.
 - Nakładka nad obrazem, także na pełnym ekranie, z pauzą, zapisami, dyskietkami, dźwiękiem i ustawieniami.

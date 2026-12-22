@@ -3,11 +3,10 @@
 // stored data has gone (DATA-10). "Try another machine" (LIB-13) shows
 // nothing while there is one machine only; its rule has unit tests.
 
-import { deflateSync } from 'node:zlib';
-
 import type { Page } from '@playwright/test';
 
 import { diskBytes } from '../disks.ts';
+import { plainPng } from '../png.ts';
 import { testRomColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors } from './helpers.ts';
@@ -33,37 +32,6 @@ function readPicture(page: Page, file: Buffer): Promise<{ width: number; height:
     context?.drawImage(bitmap, 0, 0);
     return { width: bitmap.width, height: bitmap.height, colour: Array.from(context?.getImageData(bitmap.width >> 1, bitmap.height >> 1, 1, 1).data.subarray(0, 3) ?? []) };
   }, Array.from(file));
-}
-
-/** A PNG file of one colour, made here: 8 bits each for red, green and blue (PNG specification, W3C). */
-function plainPng(width: number, height: number, colour: readonly [number, number, number]): Buffer {
-  const crc = (data: Buffer): number => {
-    let value = 0xffff_ffff;
-    for (const byte of data) {
-      value ^= byte;
-      for (let bit = 0; bit < 8; bit += 1) value = (value >>> 1) ^ (value & 1 ? 0xedb8_8320 : 0);
-    }
-    return ~value >>> 0;
-  };
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
-    const frame = Buffer.alloc(body.length + 8);
-    frame.writeUInt32BE(data.length, 0);
-    body.copy(frame, 4);
-    frame.writeUInt32BE(crc(body), body.length + 4);
-    return frame;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const row = Buffer.concat([Buffer.from([0]), Buffer.concat(Array.from({ length: width }, () => Buffer.from(colour)))]);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
 }
 
 test('favourites and notes are kept, the search finds a note, and the overlay shows it', async ({ page, installHooks, coreFacts }) => {

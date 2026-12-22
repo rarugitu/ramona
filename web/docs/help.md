@@ -34,7 +34,9 @@ Ramona has an Amiga 500, an Amiga 500 Plus and an Amiga 1200.
 
 ## Importing games
 
-Ramona reads ADF files, which are images of Amiga disks, ADZ files, which are compressed ADF files, and ZIP archives that contain ADF files. Other formats are left out, and the report after an import says which files and why.
+Ramona reads ADF files, which are images of Amiga disks, ADZ files, which are compressed ADF files, ZIP archives that contain ADF files, and RP9 packages. Other formats are left out, and the report after an import says which files and why.
+
+An RP9 package comes from Amiga Forever and holds one title. Ramona takes its floppy disks, and, if the package has them, its title, its machine and its picture. Many RP9 titles are on a hard disk instead, which Ramona does not have: those are left out, and the report says so.
 
 An ADF file holds the ordinary data of a disk and nothing else. Many original games came on disks with a copy protection that an ADF cannot hold, so an image made from such a disk may not start, or may stop later. IPF files do hold it, and Ramona does not read them yet. If a game fails, try another image of it before you blame the machine.
 

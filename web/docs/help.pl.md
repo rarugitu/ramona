@@ -34,7 +34,9 @@ Ramona ma Amigę 500, Amigę 500 Plus i Amigę 1200.
 
 ## Importowanie gier
 
-Ramona odczytuje pliki ADF, czyli obrazy dyskietek Amigi, pliki ADZ, czyli skompresowane pliki ADF, oraz archiwa ZIP zawierające pliki ADF. Inne formaty są pomijane, a raport po imporcie mówi, które pliki i dlaczego.
+Ramona odczytuje pliki ADF, czyli obrazy dyskietek Amigi, pliki ADZ, czyli skompresowane pliki ADF, archiwa ZIP zawierające pliki ADF oraz pakiety RP9. Inne formaty są pomijane, a raport po imporcie mówi, które pliki i dlaczego.
+
+Pakiet RP9 pochodzi z Amiga Forever i zawiera jeden tytuł. Ramona bierze z niego dyskietki oraz, jeśli pakiet je ma, tytuł, maszynę i obraz. Wiele tytułów RP9 jest jednak na dysku twardym, którego Ramona nie ma: są one pomijane, a raport to mówi.
 
 Plik ADF zawiera zwykłe dane dyskietki i nic więcej. Wiele oryginalnych gier ukazało się na dyskietkach z zabezpieczeniem przed kopiowaniem, którego plik ADF nie może przechować, więc obraz zrobiony z takiej dyskietki może się nie uruchomić albo zatrzymać się później. Pliki IPF je przechowują, ale Ramona jeszcze ich nie odczytuje. Jeśli gra nie działa, spróbuj innego jej obrazu, zanim obwinisz maszynę.
 

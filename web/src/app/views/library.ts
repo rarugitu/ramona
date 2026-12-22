@@ -84,7 +84,7 @@ function picker(label: string, hint: string, folder: boolean): { control: HTMLBu
     tabindex: '-1',
   });
   if (folder) input.setAttribute('webkitdirectory', '');
-  else input.accept = '.adf,.adz,.zip,.gz';
+  else input.accept = '.adf,.adz,.zip,.gz,.rp9';
   input.dataset['picker'] = folder ? 'game-folder' : 'game-files';
   input.addEventListener('change', () => {
     const picked = collectPickedFiles(input.files ?? []);
@@ -180,7 +180,7 @@ function reportBody(report: LibraryImportReport): (HTMLElement | null)[] {
   const already: string[][] = [];
   const leftOut: string[][] = [];
   for (const line of report.lines) {
-    if (line.kind === 'added') added.push([line.title, t.lineAdded, line.disks.join(', ')]);
+    if (line.kind === 'added') added.push([line.title, line.lacking === undefined ? t.lineAdded : t.lineAddedLacking(line.lacking), line.disks.join(', ')]);
     else if (line.kind === 'extended') added.push([line.title, t.lineExtended, line.disks.join(', ')]);
     else if (line.kind === 'already') already.push([line.title, line.disks.join(', ')]);
     else leftOut.push([line.name, line.sentence]);

@@ -12,7 +12,7 @@ The first preview. It is still being put together.
 - Fast loading from disks, switched on for each game by itself.
 - The machine at twice or four times its speed, without sound, for long loading and waiting. Every game starts at the speed of a real Amiga.
 - Disks to save on: formatted, with a name of your choice, or blank.
-- A library for your games: import ADF and ADZ files, ZIP archives and whole folders. What a game writes to its disks is stored beside the image you imported.
+- A library for your games: import ADF and ADZ files, ZIP archives, RP9 packages with floppy disks, and whole folders. What a game writes to its disks is stored beside the image you imported.
 - Entries of your own: save the setup of the Machine view as a new entry, mark favourites, write a note for a game, and choose its picture from any save, from the screen or from a file.
 - Save states: quick save, named slots, and a resume point that is written when you leave a game. Saves can be exported to a file, and Ramona reminds you when several are in no file; the reminder can be switched off.
 - An overlay over the picture, also in full screen, with pause, saves, disks, sound and settings.

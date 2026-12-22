@@ -18,6 +18,7 @@ export interface CoreExports {
   ramona_last_panic(): bigint;
   ramona_disk_inspect(namePtr: number, nameLen: number, dataPtr: number, dataLen: number): bigint;
   ramona_disk_inspect_image(index: number): bigint;
+  ramona_disk_inspect_picture(): bigint;
   ramona_disk_inspect_release(): void;
   ramona_disk_format(namePtr: number, nameLen: number, seconds: bigint): bigint;
   ramona_disk_format_data(): bigint;
@@ -37,6 +38,7 @@ export const CORE_FUNCTIONS = [
   'ramona_last_panic',
   'ramona_disk_inspect',
   'ramona_disk_inspect_image',
+  'ramona_disk_inspect_picture',
   'ramona_disk_inspect_release',
   'ramona_disk_format',
   'ramona_disk_format_data',
@@ -197,12 +199,13 @@ export class Core {
   }
 
   /**
-   * Reads a file as the user supplied it (ADF, ADZ or ZIP) for the game
+   * Reads a file as the user supplied it (ADF, ADZ, ZIP or RP9) for the game
    * library: a JSON document for `parseInspection` about the disk images in
    * it and about what was left out, and the plain images themselves, in the
-   * order of the document. The images are copies that belong to the caller.
+   * order of the document. `picture` is the one that an RP9 package brings
+   * (requirement LIB-17). All of it are copies that belong to the caller.
    */
-  inspectDisks(fileName: string, data: Uint8Array): Promise<{ json: string; images: Uint8Array<ArrayBuffer>[] }> {
+  inspectDisks(fileName: string, data: Uint8Array): Promise<{ json: string; images: Uint8Array<ArrayBuffer>[]; picture: Uint8Array<ArrayBuffer> | null }> {
     return this.#run((exports) => {
       const name = new TextEncoder().encode(fileName);
       const namePtr = exports.ramona_alloc(name.length);
@@ -225,8 +228,10 @@ export class Core {
         if (len === 0) break;
         images.push(new Uint8Array(exports.memory.buffer, ptr, len).slice());
       }
+      const drawn = unpack(exports.ramona_disk_inspect_picture());
+      const picture = drawn.len === 0 ? null : new Uint8Array(exports.memory.buffer, drawn.ptr, drawn.len).slice();
       exports.ramona_disk_inspect_release();
-      return { json, images };
+      return { json, images, picture };
     });
   }
 

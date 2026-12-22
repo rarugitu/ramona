@@ -21,7 +21,7 @@ export interface InspectedImage {
 }
 
 /** The groups the core's reasons fall into. */
-export const SKIP_KINDS = ['empty', 'not-a-disk-image', 'wrong-size', 'unsupported', 'damaged', 'too-large'] as const;
+export const SKIP_KINDS = ['empty', 'not-a-disk-image', 'wrong-size', 'unsupported', 'damaged', 'too-large', 'missing'] as const;
 export type SkipKind = (typeof SKIP_KINDS)[number];
 
 /** Something in a file that is no disk image Ramona reads. */
@@ -35,9 +35,21 @@ export interface InspectedSkip {
   reason: string;
 }
 
+/** What an RP9 package says about its title (requirement LIB-17), in the words of its manifest. */
+export interface InspectedPackage {
+  title: string | null;
+  /** The model of the machine, such as `a-1200`. */
+  system: string | null;
+  /** The version of the Kickstart, such as `310`. */
+  rom: string | null;
+  video: string | null;
+}
+
 export interface Inspection {
   images: InspectedImage[];
   skipped: InspectedSkip[];
+  /** Only for an RP9 package. The images are then in the order in which its title uses them. */
+  package?: InspectedPackage;
 }
 
 function readOptional(record: Record<string, unknown>, key: string): string | null {
@@ -52,6 +64,8 @@ export function parseInspection(json: string): Inspection {
   const skipped = value['skipped'];
   if (!Array.isArray(images)) throw new CoreFormatError('"images" is not a list');
   if (!Array.isArray(skipped)) throw new CoreFormatError('"skipped" is not a list');
+  const about = value['package'];
+  if (about !== undefined && !isRecord(about)) throw new CoreFormatError('"package" is not an object');
   return {
     images: images.map((item: unknown): InspectedImage => {
       if (!isRecord(item)) throw new CoreFormatError('a disk image is not an object');
@@ -74,6 +88,9 @@ export function parseInspection(json: string): Inspection {
         reason: readString(item, 'reason'),
       };
     }),
+    ...(about === undefined
+      ? {}
+      : { package: { title: readOptional(about, 'title'), system: readOptional(about, 'system'), rom: readOptional(about, 'rom'), video: readOptional(about, 'video') } }),
   };
 }
 

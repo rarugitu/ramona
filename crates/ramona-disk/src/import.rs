@@ -7,6 +7,9 @@ use std::fmt;
 
 use crate::adf::{ADF_HD_SIZE, ADF_SIZE, SizeClass};
 use crate::gzip::{GzipError, gunzip, is_gzip};
+use crate::rp9::{
+    DEFAULT_PICTURE, MANIFEST_NAME, MAX_MANIFEST_SIZE, Manifest, Reference, read_manifest,
+};
 use crate::zip::{METHOD_DEFLATED, METHOD_STORED, ZipArchive, ZipEntry, ZipError, is_zip};
 
 /// The text a DMS file starts with. DMS is a compressed disk format that is
@@ -100,10 +103,12 @@ impl fmt::Debug for FoundImage {
 pub enum UnsupportedFormat {
     /// A DMS file. Support is planned for after version 1.0.
     Dms,
-    /// An RP9 package. Support is planned for after version 1.0; until then
-    /// such a file is not opened, not even as the archive it is (decision
-    /// D31).
-    Rp9,
+    /// The title of an RP9 package comes on a hard disk, which Ramona does
+    /// not have. Support is planned for after version 1.0.
+    HardDisk,
+    /// The title of an RP9 package has no floppy disk: it comes on a CD or a
+    /// tape, or without anything.
+    NoFloppy,
     /// An IPF file, an image of an original disk with its copy protection,
     /// told by its name. Support is an optional milestone after version 1.0.
     Ipf,
@@ -160,6 +165,9 @@ pub enum SkipReason {
     Damaged(Damage),
     /// The file is larger than the import allows.
     TooLarge(Limit),
+    /// The manifest of an RP9 package names the file, and the package does
+    /// not hold it.
+    Missing,
 }
 
 impl fmt::Display for SkipReason {
@@ -192,7 +200,12 @@ impl fmt::Display for SkipReason {
             },
             SkipReason::Unsupported(format) => f.write_str(match format {
                 UnsupportedFormat::Dms => "Unsupported format: DMS files are not supported yet.",
-                UnsupportedFormat::Rp9 => "Unsupported format: RP9 packages are not supported yet.",
+                UnsupportedFormat::HardDisk => {
+                    "Unsupported format: the title is on a hard disk, and hard disks are not supported yet."
+                }
+                UnsupportedFormat::NoFloppy => {
+                    "Unsupported format: the title is not on floppy disks."
+                }
                 UnsupportedFormat::Ipf => "Unsupported format: IPF files are not supported yet.",
                 UnsupportedFormat::HighDensity => {
                     "Unsupported format: high-density disk images are not supported."
@@ -222,6 +235,9 @@ impl fmt::Display for SkipReason {
             SkipReason::TooLarge(Limit::TotalSize) => {
                 f.write_str("Too large: the file holds more than one import takes.")
             }
+            SkipReason::Missing => {
+                f.write_str("The package names this file and does not hold it.")
+            }
         }
     }
 }
@@ -236,6 +252,35 @@ pub struct SkippedItem {
     pub reason: SkipReason,
 }
 
+/// What the manifest of an RP9 package says about its title (requirement
+/// LIB-17), in the words of the manifest.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct PackageInfo {
+    /// The title.
+    pub title: Option<String>,
+    /// The model of the machine, such as `a-1200`.
+    pub system: Option<String>,
+    /// The version of the Kickstart, such as `310`.
+    pub rom: Option<String>,
+    /// The television standard.
+    pub video: Option<String>,
+    /// A picture of the title: a PNG or JPEG file.
+    pub picture: Option<Vec<u8>>,
+}
+
+impl fmt::Debug for PackageInfo {
+    /// Leaves out the data of the picture.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackageInfo")
+            .field("title", &self.title)
+            .field("system", &self.system)
+            .field("rom", &self.rom)
+            .field("video", &self.video)
+            .field("picture", &self.picture.as_ref().map(Vec::len))
+            .finish()
+    }
+}
+
 /// What [`inspect`] found in one file.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ImportReport {
@@ -243,6 +288,9 @@ pub struct ImportReport {
     pub images: Vec<FoundImage>,
     /// What was left out, and why.
     pub skipped: Vec<SkippedItem>,
+    /// For an RP9 package: what it says about its title. Its images are then
+    /// in the order in which the title uses them.
+    pub package: Option<PackageInfo>,
 }
 
 /// Examines one imported file with the default [`Limits`].
@@ -262,7 +310,10 @@ pub fn inspect(file_name: &str, data: &[u8]) -> ImportReport {
 /// 1. A file that starts with the gzip signature is decompressed (ADZ). A
 ///    file that starts with a ZIP signature is opened as an archive, and
 ///    every file in it is examined by these same rules, except that an
-///    archive inside an archive is not opened.
+///    archive inside an archive is not opened. An archive with a readable
+///    `rp9-manifest.xml` is an RP9 package: the floppy disks that the
+///    manifest names are taken, in its order, and what else is in the
+///    package is no concern of the import.
 /// 2. A file of exactly 901,120 bytes is a standard double-density disk
 ///    image. This also holds for a file that looked like gzip or ZIP in
 ///    step 1 but could not be read as such: a disk image may start with any
@@ -272,9 +323,7 @@ pub fn inspect(file_name: &str, data: &[u8]) -> ImportReport {
 ///    it can be: a file of 1,802,240 bytes is a high-density image, and a
 ///    file named `.adf`, `.adz` or `.adf.gz` has the wrong size.
 ///
-/// The file name is used for two things only: for the wording in step 4,
-/// and to leave `.rp9` packages unopened (decision D31), which would
-/// otherwise be read as the ZIP archives they are.
+/// The file name is used for the wording in step 4 only.
 ///
 /// # Safety against hostile files
 ///
@@ -341,8 +390,6 @@ impl Import<'_> {
     fn file(&mut self, name: &str, data: &[u8]) {
         if data.is_empty() {
             self.skip(name, SkipReason::Empty);
-        } else if has_extension(name, ".rp9") {
-            self.skip(name, SkipReason::Unsupported(UnsupportedFormat::Rp9));
         } else if is_gzip(data) {
             match gunzip(data, self.limits.max_image_size) {
                 Ok(unpacked) => self.unpacked(name, unpacked.data, Packing::Gzip),
@@ -354,11 +401,14 @@ impl Import<'_> {
             }
         } else if is_zip(data) {
             match ZipArchive::open(data, self.limits.max_archive_entries) {
-                Ok(archive) => {
-                    for entry in archive.entries() {
-                        self.zip_entry(&archive, entry);
+                Ok(archive) => match self.manifest(&archive) {
+                    Some(manifest) => self.package(name, &archive, manifest),
+                    None => {
+                        for entry in archive.entries() {
+                            self.zip_entry(&archive, entry);
+                        }
                     }
-                }
+                },
                 // Not ZIP after all, but exactly the size of a disk image.
                 Err(_) if data.len() == ADF_SIZE => {
                     self.image(name, name, data.to_vec(), Packing::Plain)
@@ -373,15 +423,71 @@ impl Import<'_> {
         }
     }
 
+    /// The manifest, if the archive is an RP9 package that can be read as
+    /// one.
+    fn manifest(&mut self, archive: &ZipArchive<'_>) -> Option<Manifest> {
+        let entry = find_entry(archive, MANIFEST_NAME)?;
+        read_manifest(&archive.read(entry, MAX_MANIFEST_SIZE).ok()?)
+    }
+
+    /// Takes the floppy disks of an RP9 package, and what it says about its
+    /// title. `name` is the name of the package.
+    fn package(&mut self, name: &str, archive: &ZipArchive<'_>, manifest: Manifest) {
+        let mut taken: Vec<&str> = Vec::new();
+        for floppy in &manifest.floppies {
+            let path = floppy.path.as_str();
+            match find_reference(archive, floppy) {
+                Some(entry) if taken.contains(&entry.name.as_str()) => {}
+                Some(entry) => {
+                    taken.push(&entry.name);
+                    self.zip_entry(archive, entry);
+                }
+                None => self.skip(path, SkipReason::Missing),
+            }
+        }
+        // One line for the title, however many of them there are.
+        if manifest.hard_disk {
+            self.skip(name, SkipReason::Unsupported(UnsupportedFormat::HardDisk));
+        } else if manifest.other_media || manifest.floppies.is_empty() {
+            self.skip(name, SkipReason::Unsupported(UnsupportedFormat::NoFloppy));
+        }
+        if self.report.images.is_empty() {
+            return;
+        }
+        let picture = manifest
+            .pictures
+            .iter()
+            .filter_map(|picture| find_reference(archive, picture))
+            .chain(find_entry(archive, DEFAULT_PICTURE))
+            .find_map(|entry| self.picture(archive, entry));
+        self.report.package = Some(PackageInfo {
+            title: manifest.title,
+            system: manifest.system,
+            rom: manifest.rom,
+            video: manifest.video,
+            picture,
+        });
+    }
+
+    /// Reads a picture of a package. One that cannot be read is no loss that
+    /// has to be reported.
+    fn picture(&mut self, archive: &ZipArchive<'_>, entry: &ZipEntry) -> Option<Vec<u8>> {
+        if self.has_wasted_too_much() {
+            return None;
+        }
+        let data = archive.read(entry, self.limits.max_image_size).ok();
+        let picture = data.filter(|data| is_picture(data));
+        if picture.is_none() {
+            self.waste((entry.uncompressed_size as usize).min(self.limits.max_image_size));
+        }
+        picture
+    }
+
     /// Examines one file of a ZIP archive.
     fn zip_entry(&mut self, archive: &ZipArchive<'_>, entry: &ZipEntry) {
         let name = entry.name.as_str();
         if entry.is_directory() {
             // A folder is not a file that was left out.
-            return;
-        }
-        if has_extension(name, ".rp9") {
-            self.skip(name, SkipReason::Unsupported(UnsupportedFormat::Rp9));
             return;
         }
         if entry.is_encrypted() {
@@ -498,6 +604,36 @@ impl Import<'_> {
             packing,
         });
     }
+}
+
+/// The file of an archive with this path. Capital and small letters mean the
+/// same, as on the systems that packages are made on, and so do the two kinds
+/// of slashes.
+fn find_entry<'a>(archive: &'a ZipArchive<'_>, path: &str) -> Option<&'a ZipEntry> {
+    let same = |a: u8, b: u8| {
+        a.eq_ignore_ascii_case(&b) || (matches!(a, b'/' | b'\\') && matches!(b, b'/' | b'\\'))
+    };
+    archive.entries().iter().find(|entry| {
+        entry.name.len() == path.len()
+            && entry
+                .name
+                .bytes()
+                .zip(path.bytes())
+                .all(|(a, b)| same(a, b))
+    })
+}
+
+fn find_reference<'a>(archive: &'a ZipArchive<'_>, file: &Reference) -> Option<&'a ZipEntry> {
+    if file.embedded {
+        find_entry(archive, &file.path)
+    } else {
+        None
+    }
+}
+
+/// Whether a file is a PNG or JPEG picture, by its signature.
+fn is_picture(data: &[u8]) -> bool {
+    data.starts_with(b"\x89PNG\r\n\x1A\n") || data.starts_with(b"\xFF\xD8\xFF")
 }
 
 /// The reason to give for a file that is neither a disk image nor an

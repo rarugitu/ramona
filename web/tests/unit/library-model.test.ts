@@ -440,3 +440,31 @@ test('a save disk that was only formatted holds nothing that could be lost, and 
   const { merged } = mergeGames(game('g1', 'A', [disk('d1', 'a', 'a.adf')]), game('g2', 'B', [formatted]));
   assert.deepEqual(merged.disks[1], formatted);
 });
+
+test('a package gives its game the title, the order of the disks, the machine and the picture (requirement LIB-17)', () => {
+  const picture = Uint8Array.of(1, 2, 3);
+  const packages = new Map([
+    ['Moon (Nobody, 1995, Amiga).rp9', { title: 'Moon:  Rally', setup: { machine: 'a1200', lacking: null, settings: { video: 'ntsc' as const } }, picture }],
+    ['Plain.rp9', { title: null, setup: { machine: null, lacking: 'Amiga 600', settings: {} }, picture: null }],
+  ]);
+  const files = [
+    found('Moon (Nobody, 1995, Amiga).rp9', 'b', 'Disk 2.adf'),
+    found('Moon (Nobody, 1995, Amiga).rp9', 'a', 'Disk 1.adf'),
+    found('Plain.rp9', 'c', 'c.adf'),
+  ];
+  const make = services();
+  const plan = planImport([], groupDisks(files, packages), make);
+  const [moon, plain] = plan.changed;
+  assert.deepEqual([moon?.title, moon?.machine, moon?.settings.video, moon?.groupKey], ['Moon: Rally', 'a1200', 'ntsc', null]);
+  assert.deepEqual(moon?.disks.map((disk) => disk.sha256), ['b', 'a'], 'the package has the say, not the names');
+  assert.deepEqual(moon?.picture, { kind: 'cover', setAt: '2026-05-04T10:00:00.000Z', state: null });
+  assert.deepEqual(plan.pictures, [[moon?.id, picture]]);
+  // What the package does not say is as for any other file.
+  assert.deepEqual([plain?.title, plain?.machine, plain?.picture], ['Plain', 'a500', undefined]);
+  assert.deepEqual(plain?.settings, DEFAULT_GAME_SETTINGS);
+  assert.deepEqual(plan.lines[1], { kind: 'added', title: 'Plain', disks: ['Plain.rp9: c.adf'], lacking: 'Amiga 600' });
+
+  // The same disks again: the game stays as the user has it, with no new picture.
+  const again = planImport(plan.games, groupDisks(files.slice(0, 2), packages), make);
+  assert.deepEqual([again.changed, again.pictures, again.lines[0]?.kind], [[], [], 'already']);
+});

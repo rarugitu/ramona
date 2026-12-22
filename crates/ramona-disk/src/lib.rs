@@ -1,4 +1,5 @@
-//! Reading of floppy disk image files (ADF, ADZ, ZIP archives of ADF files),
+//! Reading of floppy disk image files (ADF, ADZ, ZIP archives of ADF files,
+//! RP9 packages),
 //! the encoding of their tracks as bit streams, and the making of an empty
 //! disk.
 //!
@@ -32,6 +33,7 @@ pub mod gzip;
 mod import;
 pub mod inflate;
 pub mod mfm;
+mod rp9;
 pub mod zip;
 
 pub use adf::{ADF_HD_SIZE, ADF_SIZE, Adf, SizeClass};
@@ -39,8 +41,8 @@ pub use amigados::{BootBlock, BootBlockKind, DiskInfo, FileSystem, disk_info, vo
 pub use blank::{DiskDate, VolumeNameError, blank_data_disk};
 pub use crc32::crc32;
 pub use import::{
-    Damage, FoundImage, ImageKind, ImportReport, Limit, Limits, Packing, SkipReason, SkippedItem,
-    UnsupportedFormat, inspect, inspect_with_limits,
+    Damage, FoundImage, ImageKind, ImportReport, Limit, Limits, PackageInfo, Packing, SkipReason,
+    SkippedItem, UnsupportedFormat, inspect, inspect_with_limits,
 };
 pub use mfm::{
     DecodeError, DecodedSector, DecodedTrack, MfmTrack, SectorHeader, SectorStatus, decode_track,

@@ -136,7 +136,7 @@ export const pl: Texts = {
 
     addHeading: 'Dodaj gry',
     addHint:
-      'Upuść pliki z obrazami dyskietek albo cały folder w dowolnym miejscu tej strony albo wybierz je tutaj. Ramona czyta pliki ADF i ADZ oraz archiwa ZIP z plikami ADF w środku. Kopiuje obrazy dyskietek do pamięci tej przeglądarki i informuje, co zostało pominięte. Twoje pliki nie są zmieniane i nie będą już potrzebne.',
+      'Upuść pliki z obrazami dyskietek albo cały folder w dowolnym miejscu tej strony albo wybierz je tutaj. Ramona czyta pliki ADF i ADZ, archiwa ZIP z plikami ADF w środku oraz pakiety RP9 z grami na dyskietkach. Kopiuje obrazy dyskietek do pamięci tej przeglądarki i informuje, co zostało pominięte. Twoje pliki nie są zmieniane i nie będą już potrzebne.',
     chooseFiles: 'Wybierz pliki…',
     chooseFilesTip: 'Otwiera okno wyboru plików. Wybrane obrazy dyskietek zostają skopiowane do biblioteki w tej przeglądarce; Twoje pliki pozostają bez zmian.',
     chooseFolder: 'Wybierz folder…',
@@ -177,6 +177,7 @@ export const pl: Texts = {
     columnFile: 'Plik',
     columnReason: 'Powód',
     lineAdded: 'Nowa gra',
+    lineAddedLacking: (machine: string): string => `Nowa gra. Jej pakiet prosi o maszynę, której Ramona nie ma: ${machine}. Inną maszynę możesz wybrać w szczegółach gry.`,
     lineExtended: 'Dyskietki dodane do tej gry',
     lineAlready: 'Niczego nie zapisano ponownie',
     reason: {
@@ -490,7 +491,7 @@ export const pl: Texts = {
 
     drivesHeading: 'Stacje dyskietek',
     drivesIntro:
-      'Dyskietka pochodzi z biblioteki albo z pliku: pliku ADF lub ADZ albo archiwum ZIP, które zostaje wtedy dodane do biblioteki jak przy każdym imporcie. Możesz też upuścić plik w dowolnym miejscu tej strony: trafi do DF0. To, co maszyna zapisuje na dyskietce, jest przechowywane w tej przeglądarce i wraca razem z dyskietką; zaimportowany obraz nigdy się nie zmienia.',
+      'Dyskietka pochodzi z biblioteki albo z pliku: pliku ADF lub ADZ, archiwum ZIP albo pakietu RP9, który zostaje wtedy dodane do biblioteki jak przy każdym imporcie. Możesz też upuścić plik w dowolnym miejscu tej strony: trafi do DF0. To, co maszyna zapisuje na dyskietce, jest przechowywane w tej przeglądarce i wraca razem z dyskietką; zaimportowany obraz nigdy się nie zmienia.',
     playing: (title: string): string => `Uruchomiona gra: ${title}`,
     driveName: (drive: number): string => `DF${drive}`,
     driveEmpty: 'Brak dyskietki w stacji.',
@@ -499,7 +500,7 @@ export const pl: Texts = {
       of === 1 ? `Dyskietka gry ${title}.` : `Dyskietka ${place} z ${of} gry ${title}.`,
     driveNotConnected: 'Ta stacja nie jest podłączona do działającej maszyny. Włożona teraz dyskietka będzie w niej przy następnym uruchomieniu.',
     insert: 'Włóż dyskietkę…',
-    insertTip: 'Otwiera okno wyboru pliku: wybrany plik ADF, ADZ lub ZIP zostaje dodany do biblioteki i trafia do tej stacji.',
+    insertTip: 'Otwiera okno wyboru pliku: wybrany plik ADF, ADZ, ZIP lub RP9 zostaje dodany do biblioteki i trafia do tej stacji.',
     insertNamed: (drive: number): string => `Włóż dyskietkę do DF${drive}…`,
     reading: 'Czytanie dyskietki…',
     eject: 'Wysuń',

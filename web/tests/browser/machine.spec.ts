@@ -279,7 +279,7 @@ test('disks go into the drive from ADF, ADZ and ZIP files, and come out again', 
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Insert disk into DF0…' }).click();
   expect((await chooser).isMultiple()).toBe(false);
-  await expect(page.locator('input[data-picker="df0"]')).toHaveAttribute('accept', '.adf,.adz,.zip,.gz');
+  await expect(page.locator('input[data-picker="df0"]')).toHaveAttribute('accept', '.adf,.adz,.zip,.gz,.rp9');
 
   // A disk can be put in before the machine is switched on.
   await expect(df0.locator('.drive-disk')).toHaveText('No disk in the drive.');

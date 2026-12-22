@@ -8,6 +8,7 @@
 // (LIB-11): there is no list of titles, and nothing is looked up.
 
 import type { InspectedSkip } from '../core/disk-json.ts';
+import type { PackageSetup } from './rp9.ts';
 import { DEFAULT_SESSION_SETTINGS, readSessionSettings, type SessionSettings } from './session-settings.ts';
 
 // ---------------------------------------------------------------------------
@@ -182,7 +183,7 @@ function tidy(text: string): string {
  */
 export function parseDiskName(path: string): ParsedName {
   const stem = baseName(path)
-    .replace(/(\.(adf|adz|gz|zip))+$/i, '')
+    .replace(/(\.(adf|adz|gz|zip|rp9))+$/i, '')
     .trim();
   let rest = stem.replace(/_/g, ' ');
   let number: number | null = null;
@@ -225,11 +226,21 @@ export interface PlannedDisk {
   source: string;
 }
 
+/** What an RP9 package brings besides its disks (requirement LIB-17), ready to be used. */
+export interface FoundPackage {
+  title: string | null;
+  setup: PackageSetup;
+  /** The bytes of a picture for the game. */
+  picture: Uint8Array | null;
+}
+
 /** A game the import proposes. */
 export interface PlannedGame {
   title: string;
   groupKey: string | null;
   disks: PlannedDisk[];
+  /** Only for a game from an RP9 package. */
+  package?: FoundPackage;
 }
 
 /** Compares names so that "Disk 2" comes before "Disk 10". */
@@ -272,10 +283,13 @@ function firstTitle(...candidates: (string | null | undefined)[]): string {
  * - A name that says nothing ("disk1.adf") takes the name of its folder,
  *   then the volume name of the disk, then stays as it is.
  *
+ * - Disks from an RP9 package have the title and the order that the package
+ *   gives them, and no other disk joins them later: the package is complete.
+ *
  * The same image twice in one game is kept once. The games come in the
  * order in which their first disk was found.
  */
-export function groupDisks(found: readonly FoundDisk[]): PlannedGame[] {
+export function groupDisks(found: readonly FoundDisk[], packages: ReadonlyMap<string, FoundPackage> = new Map()): PlannedGame[] {
   interface Bucket {
     archive: boolean;
     /** The archive, or the folder, the disks came from. */
@@ -317,18 +331,20 @@ export function groupDisks(found: readonly FoundDisk[]): PlannedGame[] {
         ? firstTitle(shared?.title, container.title, volume, first.stem)
         : firstTitle(shared?.title, volume, first?.stem);
     const named = shared !== null && shared.key !== '' ? shared.key : bucket.archive ? container.key : '';
+    const disks = bucket.disks.map(({ found: disk, parsed }) => ({
+      sha256: disk.sha256,
+      name: baseName(disk.inner ?? disk.file).replace(/\.(adz|adf\.gz)$/i, '.adf'),
+      number: parsed.number,
+      source: sourceOf(disk),
+    }));
+    const from = bucket.archive ? packages.get(bucket.container) : undefined;
+    // Without a title in the package, the name of its file has it (Cloanto's KB 19-109).
+    if (from !== undefined) return { title: cleanTitle(from.title ?? '') ?? firstTitle(container.title, title), groupKey: null, disks, package: from };
     return {
       title,
       // Only a name that says something can gather disks later.
       groupKey: named === '' ? null : named,
-      disks: orderDisks(
-        bucket.disks.map(({ found: disk, parsed }) => ({
-          sha256: disk.sha256,
-          name: baseName(disk.inner ?? disk.file).replace(/\.(adz|adf\.gz)$/i, '.adf'),
-          number: parsed.number,
-          source: sourceOf(disk),
-        })),
-      ),
+      disks: orderDisks(disks),
     };
   });
 }
@@ -338,8 +354,8 @@ export function groupDisks(found: readonly FoundDisk[]): PlannedGame[] {
 
 /** One line of the import report. */
 export type ImportLine =
-  /** A new game. */
-  | { kind: 'added'; title: string; disks: string[] }
+  /** A new game. `lacking`: its package asks for this machine, which Ramona does not have. */
+  | { kind: 'added'; title: string; disks: string[]; lacking?: string }
   /** Disks that joined a game the library already had. */
   | { kind: 'extended'; title: string; disks: string[] }
   /** Disks that are in the library already, in this game: nothing was stored again. */
@@ -366,6 +382,8 @@ export interface ImportPlan {
   games: StoredGame[];
   /** The games that are new or have gained disks: these are the records to write. */
   changed: StoredGame[];
+  /** The pictures that came with new games. */
+  pictures: [gameId: string, data: Uint8Array][];
   lines: ImportLine[];
 }
 
@@ -405,6 +423,7 @@ export function planImport(existing: readonly StoredGame[], proposed: readonly P
   const games = [...existing];
   const changed = new Map<string, StoredGame>();
   const lines: ImportLine[] = [];
+  const pictures: ImportPlan['pictures'] = [];
 
   const makeDisk = (disk: PlannedDisk): GameDisk => ({
     id: services.diskId?.(disk.sha256) ?? services.newId(),
@@ -450,19 +469,26 @@ export function planImport(existing: readonly StoredGame[], proposed: readonly P
       if (known.length > 0) lines.push({ kind: 'already', title: sibling.title, disks: known.map((disk) => disk.source) });
       continue;
     }
+    const setup = plan.package?.setup;
+    const picture = plan.package?.picture ?? null;
+    const id = services.newId();
+    const addedAt = services.now().toISOString();
+    if (picture !== null) pictures.push([id, picture]);
     replace({
-      id: services.newId(),
+      id,
       title: plan.title,
       groupKey: plan.groupKey,
-      machine: services.agaMachine != null && saysAga(plan.disks.flatMap((disk) => [disk.name, disk.source])) ? services.agaMachine : DEFAULT_MACHINE,
-      settings: { ...DEFAULT_GAME_SETTINGS },
+      machine: setup?.machine != null ? setup.machine : services.agaMachine != null && saysAga(plan.disks.flatMap((disk) => [disk.name, disk.source])) ? services.agaMachine : DEFAULT_MACHINE,
+      settings: { ...DEFAULT_GAME_SETTINGS, ...setup?.settings },
       disks: plan.disks.map(makeDisk),
-      addedAt: services.now().toISOString(),
+      addedAt,
       lastPlayedAt: null,
+      ...(picture === null ? {} : { picture: { kind: 'cover', setAt: addedAt, state: null } }),
     });
-    lines.push({ kind: 'added', title: plan.title, disks: plan.disks.map((disk) => disk.source) });
+    const noMachine = setup?.lacking ?? null;
+    lines.push({ kind: 'added', title: plan.title, disks: plan.disks.map((disk) => disk.source), ...(noMachine === null ? {} : { lacking: noMachine }) });
   }
-  return { games, changed: [...changed.values()], lines };
+  return { games, changed: [...changed.values()], pictures, lines };
 }
 
 /** Counts the lines of a report. `examined` is the number of files the user supplied. */

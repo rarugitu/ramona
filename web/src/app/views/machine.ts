@@ -675,7 +675,7 @@ function driveBlock(drive: number): { element: HTMLElement; offer: (file: File) 
 
   const input = h('input', {
     type: 'file',
-    accept: '.adf,.adz,.zip,.gz',
+    accept: '.adf,.adz,.zip,.gz,.rp9',
     class: 'visually-hidden',
     'aria-label': t.insertNamed(drive),
     'aria-hidden': 'true',

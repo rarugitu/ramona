@@ -564,6 +564,15 @@ pub extern "C" fn ramona_disk_inspect_image(index: u32) -> u64 {
     with_session(|session| lend(session.inspected_image(index as usize)))
 }
 
+/// The picture that came with the RP9 package of the last
+/// `ramona_disk_inspect`, lent as a packed address and length in bytes; the
+/// length is 0 if there is none. Valid as long as the images.
+// SAFETY: the symbol name is unique, as for `ramona_init`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ramona_disk_inspect_picture() -> u64 {
+    with_session(|session| lend(session.inspected_picture()))
+}
+
 /// Frees the images of the last inspection, after the host has copied them.
 // SAFETY: the symbol name is unique, as for `ramona_init`.
 #[unsafe(no_mangle)]

@@ -12,5 +12,6 @@ mod gzip;
 mod import;
 mod inflate;
 mod mfm;
+mod rp9;
 mod vectors;
 mod zip;

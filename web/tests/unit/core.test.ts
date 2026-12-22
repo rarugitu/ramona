@@ -44,6 +44,7 @@ test('the core module imports nothing and exports the documented interface', () 
     'function ramona_disk_insert_image',
     'function ramona_disk_inspect',
     'function ramona_disk_inspect_image',
+    'function ramona_disk_inspect_picture',
     'function ramona_disk_inspect_release',
     'function ramona_disk_write_protect',
     'function ramona_free',
@@ -270,4 +271,27 @@ test('something that is not the core is refused', async () => {
   // A valid, empty module: the 8-byte header of WebAssembly and nothing else.
   const emptyModule = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
   await assert.rejects(Core.load(emptyModule), /exports no memory/);
+});
+
+test('an RP9 package is read: its disks, what it says about its title, and its picture (requirement LIB-17)', async () => {
+  const core = await Core.load(builtCore());
+  const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const picture = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
+  const manifest = (media: string): Uint8Array =>
+    text(`<?xml version="1.0"?><rp9><application><description><title>Made &amp; Up</title></description><configuration><system>a-1200</system><rom>300</rom></configuration><media>${media}</media></application></rp9>`);
+  const result = await core.inspectDisks('Made Up.rp9', storedZip([
+    { name: 'b.adf', data: diskBytes(2) },
+    { name: 'a.adf', data: diskBytes(1) },
+    { name: 'rp9-manifest.xml', data: manifest('<floppy priority="2">a.adf</floppy><floppy priority="1">b.adf</floppy>') },
+    { name: 'rp9-preview.png', data: picture },
+  ]));
+  const report = parseInspection(result.json);
+  assert.deepEqual(report.images.map((image) => image.name), ['b.adf', 'a.adf']);
+  assert.deepEqual(report.package, { title: 'Made & Up', system: 'a-1200', rom: '300', video: null });
+  assert.deepEqual([report.skipped, result.picture], [[], picture]);
+
+  const hard = await core.inspectDisks('Hard.rp9', storedZip([{ name: 'rp9-manifest.xml', data: manifest('<harddrive>x.hdf</harddrive>') }]));
+  assert.deepEqual(parseInspection(hard.json).skipped.map(({ name, format }) => [name, format]), [['Hard.rp9', 'hard-disk']]);
+  assert.equal(hard.picture, null, 'nothing of the package before is left');
+  assert.throws(() => parseInspection('{"images":[],"skipped":[],"package":7}'));
 });

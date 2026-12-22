@@ -94,7 +94,7 @@ Decided against for now:
 
 After 1.0, as optional milestones (see [section 5.3](#53-after-10-optional-milestones)):
 
-- Hard-disk content: WHDLoad packages, hard-disk images, RP9 packages.
+- Hard-disk content: WHDLoad packages, hard-disk images, RP9 packages with a hard disk.
 - More disk formats: DMS, and formats that preserve copy protection, such as IPF.
 - Local two-player, CRT shaders, audio tuning controls, drive sounds.
 - The iPad as a supported, tested platform, with touch controls.
@@ -172,7 +172,7 @@ Until 0.1 the public address serves a short project page: what Ramona is, its st
 
 The owner's instruction is that everything beyond playing classic games goes into optional milestones. Hard-disk games come first, as the owner said. The order of the others is decided when 1.0 ships (decision D43): the list is not ranked.
 
-**First: hard-disk games.** Hard-disk emulation, WHDLoad packages and import of Amiga Forever RP9 packages.
+**First: hard-disk games.** Hard-disk emulation, WHDLoad packages and import of Amiga Forever RP9 packages whose titles are on a hard disk.
 
 The others, in no particular order:
 
@@ -234,7 +234,7 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 
 | ID | Requirement | Priority | By |
 |---|---|---|---|
-| LIB-1 | Game disk images are imported with a file picker (several files at once) or by dragging files or folders onto the app. Supported: ADF, ADZ (compressed ADF) and ZIP archives containing ADF files. | Must | 0.1 |
+| LIB-1 | Game disk images are imported with a file picker (several files at once) or by dragging files or folders onto the app. Supported: ADF, ADZ (compressed ADF), ZIP archives containing ADF files, and RP9 packages with floppy disks (LIB-17). | Must | 0.1 |
 | LIB-2 | Imported files are copied into local storage. The originals are not needed again. Identical files are stored once. | Must | 0.1 |
 | LIB-3 | The import reports what was added, what was skipped and why (not a disk image, unsupported format, damaged archive). | Must | 0.1 |
 | LIB-4 | The disks of one game form a single library entry. The user can merge entries, split them and reorder disks by hand. | Must | 0.1 |
@@ -249,6 +249,7 @@ The owner's decision is own ROMs only, on the condition that the app tells users
 | LIB-13 | A new game starts on the Amiga 500 preset, or on the Amiga 1200 preset when its file name carries an AGA marker. If a game fails to start, "try another machine" offers the other presets. | Should | 1.0 |
 | LIB-15 | Favourites, and a free-text note per game, for example "F1 starts a one-player game". | Could | 1.0 |
 | LIB-16 | A cover picture chosen by the user from a local file. | Could | 1.0 |
+| LIB-17 | An RP9 package of Amiga Forever becomes one game: its floppy disks in the order of the package, and, where the package has them, its title, its machine (model, Kickstart and television standard) and its picture. A title that comes on a hard disk or a CD is left out, and the report says so (decision D74). | Should | 0.x |
 
 ### 6.5 Floppy disks
 
@@ -655,7 +656,7 @@ Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D2
 
 ## 15. Decision log
 
-The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73 on 2026-12-22.
+The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73 and D74 on 2026-12-22.
 
 | # | Topic | Decision |
 |---|---|---|
@@ -667,7 +668,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D6 | Game content | Import of the user's own files only. |
 | D7 | Kickstart ROMs | Own ROMs only. The app must tell users which files to supply, because Amiga Forever ships many files in many folders, and documentation must explain which ROM goes with which machine. |
 | D8 | Devices | The Mac is the acceptance target. The iPad is kept in mind but not required in version 1. |
-| D9 | Formats | Floppy images for version 1. WHDLoad and RP9 after version 1. |
+| D9 | Formats | Floppy images for version 1. WHDLoad and RP9 after version 1. Changed by D74 for RP9. |
 | D10 | Browsers on the Mac | Safari and the Chrome family. |
 | D11 | Main screen | Both a game library and a machine view, switchable. |
 | D12 | Comforts in version 1 | Save states and smart disk handling. Local two-player and the CRT look come later. |
@@ -689,7 +690,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D28 | Must-play list is final | The suggested list in section 13 stays as it is. Nothing is added. Closes Q1. |
 | D29 | Reference devices | No particular Mac is named as the reference device: the app runs in the browser. Closes Q2. |
 | D30 | The owner's Amiga Forever installation | It is not needed, and the edition does not matter. Users go by file name and checksum, which the ROM guide gives. Encoded ROMs are not supported in any case (D26). Closes Q4. |
-| D31 | RP9 | Everything about RP9 comes after 1.0. `.rp9` files are not accepted before then, not even as plain archives. Closes Q5. |
+| D31 | RP9 | Everything about RP9 comes after 1.0. `.rp9` files are not accepted before then, not even as plain archives. Closes Q5. Changed by D74. |
 | D32 | Polish interface | Wanted after 1.0. The interface is in English until then. Closes Q6. Changed by D68. |
 | D33 | Storage in Safari | Measure first. Nothing is decided before a test: a small test page is built in M0 and stays on the owner's Mac for two weeks. How Ramona handles Safari is chosen from what really happens. Q3 stays open until then. |
 | D34 | Self-test image | Tests only. It stays a development tool for the automated tests and is not offered to visitors. Requirement ROM-13 is dropped. Closes Q9. |
@@ -731,6 +732,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D70 | Fuller gamepad support | The owner asked for PlayStation 5 controller support. It goes through the browsers' standard gamepad layout, which every browser offers for such a controller, as for others: the overlay from the gamepad (IN-9), the mouse on the right stick (IN-10), and the controller's own button names (IN-11). Its touchpad, light bar, adaptive triggers and motion sensors are left out: browsers do not pass them to a page through that layout, Safari offers no other way, and there is no allowed source for a way around it. |
 | D71 | Deployment on hold | On 2026-12-21 the owner put deploying to the public address off, with no date. The exit items of 0.1 that need it, the repository made public, the build at the public address and the Safari storage test run there (D66), wait until it is taken up again. Next comes a container image with instructions to serve the app on one's own computer. |
 | D73 | Control profiles | The owner asked for profiles that bind the controls of a gamepad freely, up to splitting one gamepad into two joysticks (requirements IN-12 and IN-13, and Amiga keys on buttons in IN-7). A profile does not choose between "gamepad" and "joystick": to the Amiga, a simple gamepad and a joystick are the same device, a set of switches. The CD32 pad and the analogue joystick are different devices and wait until after 1.0. Profiles have their own view in the main menu, with the list, the assignments and the key mapping; "Sound, controls and picture" only chooses a profile for each port. |
+| D74 | RP9 with floppy disks | The owner asked for RP9 support before 1.0, for four things: the floppy disks, and, where a package has them, the title, the machine and the picture (requirement LIB-17). Titles on hard disks are read as soon as Ramona has hard disks, which stay after 1.0, as WHDLoad does. Changes D31. |
 
 ## 16. Glossary
 
@@ -768,7 +770,7 @@ ROMs and Amiga Forever:
 - [Amiga Forever: encoded ROMs](https://www.amigaforever.com/kb/16-128)
 - [Amiga Forever: model-specific ROM differences](https://www.amigaforever.com/kb/15-127)
 - [Amiga Forever: WHDLoad support, with the ROM file name for each Kickstart](https://www.amigaforever.com/kb/15-120)
-- [RetroPlatform: RP9 format](https://www.retroplatform.com/kb/15-122)
+- [RetroPlatform: RP9 format](https://www.retroplatform.com/kb/15-122), with the [examples of manifests](https://www.retroplatform.com/kb/19-109), the [preview images](https://www.retroplatform.com/kb/19-108) and the [XML schema](https://www.retroplatform.com/xsd/rp9.xsd)
 - [WHDLoad: requirements, with Amiga Forever's ROM file names](https://www.whdload.de/docs/en/need.html)
 - [Cloanto: legal notes, with trademark owners](https://www.amigaforever.com/legal/)
 - [AROS: download page](https://aros.sourceforge.io/download.html) and [licence](https://aros.sourceforge.io/license.html)

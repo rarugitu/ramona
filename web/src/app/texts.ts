@@ -70,7 +70,7 @@ export const en = {
 
     addHeading: 'Add games',
     addHint:
-      'Drop disk image files or a whole folder anywhere on this page, or choose them here. Ramona reads ADF and ADZ files, and ZIP archives with ADF files in them. It copies the disk images into this browser’s storage and tells you what it left out. Your own files are not changed and are not needed again.',
+      'Drop disk image files or a whole folder anywhere on this page, or choose them here. Ramona reads ADF and ADZ files, ZIP archives with ADF files in them, and RP9 packages of games on floppy disks. It copies the disk images into this browser’s storage and tells you what it left out. Your own files are not changed and are not needed again.',
     chooseFiles: 'Choose files…',
     chooseFilesTip: 'Opens a file dialog. The disk images you choose are copied into the library in this browser; your files stay as they are.',
     chooseFolder: 'Choose a folder…',
@@ -113,6 +113,7 @@ export const en = {
     columnFile: 'File',
     columnReason: 'Why',
     lineAdded: 'New game',
+    lineAddedLacking: (machine: string): string => `New game. Its package asks for this machine, which Ramona does not have: ${machine}. You can choose another machine in the details of the game.`,
     lineExtended: 'Disks added to this game',
     lineAlready: 'Nothing stored again',
     reason: {
@@ -422,7 +423,7 @@ export const en = {
 
     drivesHeading: 'Disk drives',
     drivesIntro:
-      'A disk comes from the library, or from a file: an ADF or ADZ file or a ZIP archive, which is then added to the library like any import. You can also drop a file anywhere on this page: it goes into DF0. What the machine writes to a disk is stored in this browser and comes back with the disk; the image you imported is never changed.',
+      'A disk comes from the library, or from a file: an ADF or ADZ file, a ZIP archive or an RP9 package, which is then added to the library like any import. You can also drop a file anywhere on this page: it goes into DF0. What the machine writes to a disk is stored in this browser and comes back with the disk; the image you imported is never changed.',
     playing: (title: string): string => `Playing: ${title}`,
     driveName: (drive: number): string => `DF${drive}`,
     driveEmpty: 'No disk in the drive.',
@@ -431,7 +432,7 @@ export const en = {
       of === 1 ? `The disk of ${title}.` : `Disk ${place} of ${of} of ${title}.`,
     driveNotConnected: 'This drive is not connected to the running machine. A disk put in now is there at the next start.',
     insert: 'Insert disk…',
-    insertTip: 'Opens a file dialog: the ADF, ADZ or ZIP file you choose is added to the library and goes into this drive.',
+    insertTip: 'Opens a file dialog: the ADF, ADZ, ZIP or RP9 file you choose is added to the library and goes into this drive.',
     insertNamed: (drive: number): string => `Insert disk into DF${drive}…`,
     reading: 'Reading the disk…',
     eject: 'Eject',

@@ -501,6 +501,8 @@ pub struct Session {
     /// The disk images of the last [`Session::inspect_file`], until the
     /// shell has taken them.
     inspected: Vec<FoundImage>,
+    /// The picture of the RP9 package of that inspection; empty without one.
+    inspected_picture: Vec<u8>,
     /// The image of the last [`Session::format_disk`], until the shell has
     /// taken it.
     formatted: Vec<u8>,
@@ -532,6 +534,7 @@ impl Session {
             formatted: Vec::new(),
             changes: Vec::new(),
             inspected: Vec::new(),
+            inspected_picture: Vec::new(),
             field_ended: false,
             saved: Vec::new(),
             offered: [const { None }; DRIVE_SLOTS],
@@ -1071,7 +1074,7 @@ impl Session {
 
     // ----- Looking into files -----
 
-    /// Reads a file as the user supplied it (ADF, ADZ or ZIP) and keeps the
+    /// Reads a file as the user supplied it (ADF, ADZ, ZIP or RP9) and keeps the
     /// disk images found in it for the shell to take with
     /// [`inspected_image`](Self::inspected_image). Returns a JSON document
     /// about them and about what was left out (see [`inspect_json`]).
@@ -1080,6 +1083,10 @@ impl Session {
         let report = ramona_disk::inspect(file_name, data);
         let json = inspect_json(&report);
         self.inspected = report.images;
+        self.inspected_picture = report
+            .package
+            .and_then(|package| package.picture)
+            .unwrap_or_default();
         json
     }
 
@@ -1091,10 +1098,17 @@ impl Session {
             .map_or(&[], |image| image.data.as_slice())
     }
 
+    /// The picture that came with the RP9 package of the last inspection, or
+    /// nothing.
+    pub fn inspected_picture(&self) -> &[u8] {
+        &self.inspected_picture
+    }
+
     /// Forgets the images of the last inspection, once the shell has taken
     /// them.
     pub fn release_inspection(&mut self) {
         self.inspected = Vec::new();
+        self.inspected_picture = Vec::new();
     }
 
     /// Takes the disk out of drive `drive`. Whatever was written to it and
@@ -1435,10 +1449,17 @@ fn changed_disk(image: &[u8], stored: &[u8]) -> Option<(Vec<u8>, Disk, BTreeSet<
 /// the disk starts with the characters `DOS`, and `bootable` whether its
 /// boot block also has a correct checksum.
 ///
-/// `kind` puts the reason into one of six groups: `empty`,
-/// `not-a-disk-image`, `wrong-size`, `unsupported`, `damaged` or
-/// `too-large`. `format` is `null` unless the kind is `unsupported`; then it
-/// is `dms`, `rp9`, `high-density`, `zip64`, `split-zip`, `encrypted`,
+/// For an RP9 package there is a third member, with what its manifest says in
+/// its own words; each is `null` if it says nothing:
+///
+/// ```json
+/// "package":{"title":"Game","system":"a-500","rom":"130","video":null}
+/// ```
+///
+/// `kind` puts the reason into one of seven groups: `empty`,
+/// `not-a-disk-image`, `wrong-size`, `unsupported`, `damaged`, `too-large`
+/// or `missing`. `format` is `null` unless the kind is `unsupported`; then it
+/// is `dms`, `ipf`, `hard-disk`, `no-floppy`, `high-density`, `zip64`, `split-zip`, `encrypted`,
 /// `compression-method` or `nested-archive`. `reason` is the sentence of
 /// `ramona_disk`.
 pub fn inspect_json(report: &ramona_disk::ImportReport) -> String {
@@ -1478,7 +1499,8 @@ pub fn inspect_json(report: &ramona_disk::ImportReport) -> String {
                 "unsupported",
                 Some(match format {
                     UnsupportedFormat::Dms => "dms",
-                    UnsupportedFormat::Rp9 => "rp9",
+                    UnsupportedFormat::HardDisk => "hard-disk",
+                    UnsupportedFormat::NoFloppy => "no-floppy",
                     UnsupportedFormat::Ipf => "ipf",
                     UnsupportedFormat::HighDensity => "high-density",
                     UnsupportedFormat::Zip64 => "zip64",
@@ -1490,6 +1512,7 @@ pub fn inspect_json(report: &ramona_disk::ImportReport) -> String {
             ),
             SkipReason::Damaged(_) => ("damaged", None),
             SkipReason::TooLarge(_) => ("too-large", None),
+            SkipReason::Missing => ("missing", None),
         };
         writer
             .begin_object()
@@ -1503,7 +1526,20 @@ pub fn inspect_json(report: &ramona_disk::ImportReport) -> String {
             .string(&item.reason.to_string())
             .end_object();
     }
-    writer.end_array().end_object();
+    writer.end_array();
+    if let Some(package) = &report.package {
+        writer.key("package").begin_object();
+        for (key, value) in [
+            ("title", &package.title),
+            ("system", &package.system),
+            ("rom", &package.rom),
+            ("video", &package.video),
+        ] {
+            writer.key(key).optional_string(value.as_deref());
+        }
+        writer.end_object();
+    }
+    writer.end_object();
     writer.finish()
 }
 
@@ -2683,5 +2719,28 @@ mod tests {
             );
             assert!(session.inspected_image(0).is_empty());
         }
+
+        // An RP9 package (requirement LIB-17): what it says, and its picture.
+        let picture = b"\x89PNG\r\n\x1A\nmade up";
+        let manifest = "<rp9><application><description><title>A \"Game\"</title></description>\
+            <configuration><system>a-500</system></configuration>\
+            <media><floppy>1.adf</floppy></media></application></rp9>";
+        let package = stored_zip(&[
+            ("1.adf", &first),
+            ("rp9-manifest.xml", manifest.as_bytes()),
+            ("rp9-preview.png", picture),
+        ]);
+        let json = session.inspect_file("Game.rp9", &package);
+        assert!(
+            json.ends_with(concat!(
+                r#""skipped":[],"package":{"title":"A \"Game\"","system":"a-500","#,
+                r#""rom":null,"video":null}}"#
+            )),
+            "{json}"
+        );
+        assert!(session.inspected_image(0) == first.as_slice());
+        assert_eq!(session.inspected_picture(), picture);
+        session.release_inspection();
+        assert!(session.inspected_picture().is_empty());
     }
 }

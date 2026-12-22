@@ -69,7 +69,7 @@ Adding everything does no harm.
 |---|---|---|
 | `Shared/adf` | Workbench and other system disks | Games on floppy start without them |
 | `Shared/hdf`, `Shared/dir` | Hard-disk images and folders | Ramona 1.0 runs floppy games only |
-| `Titles/Games`, `Titles/Demoscene`, `Titles/Applications` | One `.rp9` package per title | Ramona 1.0 does not read RP9 packages; support is planned afterwards |
+| `Titles/Games`, `Titles/Demoscene`, `Titles/Applications` | One `.rp9` package per title | They hold games, not ROMs. Add them on the Library view: Ramona reads those with floppy disks. Titles on a hard disk or a CD are left out |
 
 ## Which edition has which ROMs
 

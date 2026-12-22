@@ -21,7 +21,7 @@ Written, each with tests derived from the manufacturers' manuals:
 - the two 8520 interface adapters, the keyboard and the floppy drives;
 - the Amiga 500 itself, which wires them together and shares the chip bus between the processor and the chips one colour clock at a time, and the Amiga 500 Plus with its battery-backed clock;
 - a first version of the Amiga 1200 with the AGA chips, with no games tried on it yet;
-- reading of ADF, ADZ and ZIP disk files, and the MFM encoding of tracks;
+- reading of ADF, ADZ and ZIP disk files and of RP9 packages with floppy disks, and the MFM encoding of tracks;
 - identification of Kickstart ROM files by checksum;
 - the web shell: ROM setup, offline use, the ROM guide, the machine with picture, sound and input, a game library that keeps imported disks and what a game writes to them in the browser, save states with a resume point per game, and the export and import of saves in one file.
 

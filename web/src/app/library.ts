@@ -61,6 +61,7 @@ import {
   splitDisk,
   type ChosenPicture,
   type FoundDisk,
+  type FoundPackage,
   type GameDisk,
   type GameSettings,
   type ImportLine,
@@ -78,7 +79,9 @@ import { MAX_IMPORT_FILES, type CandidateFile } from './rom-import.ts';
 import { parseRoute, routeHash } from './router.ts';
 import { giveKeyboardToMachine } from './session.ts';
 import { prepareSound } from './sound.ts';
-import { coreState, machineStatuses, storedRomSha1, storeProblem } from './state.ts';
+import { packageSetup } from './rp9.ts';
+import { coreState, knownRomTable, machineStatuses, storedRomSha1, storeProblem } from './state.ts';
+import { makeCover } from './state-picture.ts';
 import { refreshStorageState, requestProtection, storageState } from './storage-status.ts';
 import { texts } from './texts.ts';
 
@@ -328,6 +331,7 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
   if (core.status !== 'ready') throw new Error(texts.library.coreNotReady);
   const from = need();
   const found: Imported[] = [];
+  const packages = new Map<string, FoundPackage>();
   const skipped: ImportLine[] = [];
   const skip = (name: string, reason: Extract<ImportLine, { kind: 'skipped' }>['reason'], sentence: string, format: string | null = null): void => {
     skipped.push({ kind: 'skipped', name, reason, format, sentence });
@@ -351,13 +355,22 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
       continue;
     }
     try {
-      const { json, images } = await core.core.inspectDisks(file.name, data);
+      const { json, images, picture } = await core.core.inspectDisks(file.name, data);
       const inspection = parseInspection(json);
       for (const item of inspection.skipped) {
         // Something inside an archive is named with the archive.
         const name = item.name === file.name ? file.name : `${file.name}: ${item.name}`;
-        const later = item.format === 'dms' || item.format === 'rp9' || item.format === 'ipf';
+        const later = item.format === 'dms' || item.format === 'hard-disk' || item.format === 'ipf';
         skip(name, item.kind, later ? `${item.reason} ${texts.library.reason.plannedLater}` : item.reason, item.format);
+      }
+      const about = inspection.package;
+      if (about !== undefined) {
+        packages.set(file.name, {
+          title: about.title,
+          setup: packageSetup(about, machineStatuses(), knownRomTable()),
+          // Drawn anew, like a picture file of the user's (requirement LIB-16).
+          picture: picture === null ? null : await makeCover(new Blob([picture])),
+        });
       }
       for (const [at, image] of inspection.images.entries()) {
         const bytes = images[at];
@@ -374,7 +387,7 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
   // A disk whose game was removed while its changes were kept gets them back.
   const inUse = new Set(games.get().flatMap((game) => game.disks.map((disk) => disk.id)));
   const kept = changeSets.get().filter((entry) => !inUse.has(entry.diskId));
-  const plan = planImport(games.get(), groupDisks(found), {
+  const plan = planImport(games.get(), groupDisks(found, packages), {
     ...planServices,
     agaMachine: machineStatuses().some(({ machine }) => machine.id === AGA_MACHINE && machine.available) ? AGA_MACHINE : null,
     diskId: (sha256) => {
@@ -383,7 +396,7 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
     },
   });
   // Also removes images that ended up in no game, which an import never leaves behind.
-  await from.changeGames({ put: plan.changed });
+  await from.changeGames({ put: plan.changed, pictures: plan.pictures });
   await reload();
   return { report: buildImportReport([...plan.lines, ...skipped], files.length, truncated), found };
 }

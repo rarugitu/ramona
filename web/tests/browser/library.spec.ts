@@ -100,7 +100,7 @@ test('the empty library says how to add games', async ({ page, baseURL }) => {
   const view = page.locator('#view-library');
   await expect(view.getByRole('heading', { name: 'No games yet' })).toBeVisible();
   await expect(view).toContainText('Ramona ships no games: add disk images of your own, with "Choose files…" above or by dropping files or a folder on this page.');
-  await expect(view).toContainText('Ramona reads ADF and ADZ files, and ZIP archives with ADF files in them.');
+  await expect(view).toContainText('Ramona reads ADF and ADZ files, ZIP archives with ADF files in them, and RP9 packages of games on floppy disks.');
   await expect(view.locator('#library-report')).toBeHidden();
   await expect(view.locator('.library-tools')).toBeHidden();
 
@@ -108,7 +108,7 @@ test('the empty library says how to add games', async ({ page, baseURL }) => {
   const chooser = page.waitForEvent('filechooser');
   await view.getByRole('button', { name: 'Choose files…' }).click();
   expect((await chooser).isMultiple()).toBe(true);
-  await expect(page.locator('input[data-picker="game-files"]')).toHaveAttribute('accept', '.adf,.adz,.zip,.gz');
+  await expect(page.locator('input[data-picker="game-files"]')).toHaveAttribute('accept', '.adf,.adz,.zip,.gz,.rp9');
 
   await expectBasicAccessibility(page);
   await expectNoSidewaysScroll(page);

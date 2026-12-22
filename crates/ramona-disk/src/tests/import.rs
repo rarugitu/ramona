@@ -212,28 +212,6 @@ fn ipf_files_are_named_as_what_they_are() {
     );
 }
 
-#[test]
-fn rp9_packages_are_not_opened() {
-    // An RP9 package is a ZIP archive. Even with a disk image inside, it is
-    // left alone.
-    let package = zip(&[ZipFile::deflated("disk.adf", &dos_disk(0, b"Inside"))]);
-    for name in ["Game.rp9", "GAME.RP9", "folder/Game.Rp9"] {
-        only_skip(
-            &inspect(name, &package),
-            name,
-            SkipReason::Unsupported(UnsupportedFormat::Rp9),
-        );
-    }
-    // Under another name the same bytes are an ordinary archive.
-    assert_eq!(image_names(&inspect("Game.zip", &package)), ["disk.adf"]);
-    // The name alone decides, also for a file that is no archive.
-    only_skip(
-        &inspect("x.rp9", b"text"),
-        "x.rp9",
-        SkipReason::Unsupported(UnsupportedFormat::Rp9),
-    );
-}
-
 // ---------------------------------------------------------------------------
 // Compressed images (ADZ)
 // ---------------------------------------------------------------------------
@@ -515,7 +493,7 @@ fn an_archive_with_disks_and_other_files() {
             ("Game/empty.adf", SkipReason::Empty),
             (
                 "Game/package.rp9",
-                SkipReason::Unsupported(UnsupportedFormat::Rp9)
+                SkipReason::Unsupported(UnsupportedFormat::NestedArchive)
             ),
             ("Game/notes.txt.gz", SkipReason::NotADiskImage),
         ]
@@ -985,7 +963,7 @@ fn every_reason_has_a_sentence() {
         }),
         SkipReason::WrongSize(SizeClass::Empty),
         SkipReason::Unsupported(UnsupportedFormat::Dms),
-        SkipReason::Unsupported(UnsupportedFormat::Rp9),
+        SkipReason::Unsupported(UnsupportedFormat::HardDisk),
         SkipReason::Unsupported(UnsupportedFormat::HighDensity),
         SkipReason::Unsupported(UnsupportedFormat::Zip64),
         SkipReason::Unsupported(UnsupportedFormat::SplitZip),
@@ -997,6 +975,8 @@ fn every_reason_has_a_sentence() {
         SkipReason::TooLarge(Limit::ImageSize),
         SkipReason::TooLarge(Limit::ArchiveEntries),
         SkipReason::TooLarge(Limit::TotalSize),
+        SkipReason::Unsupported(UnsupportedFormat::NoFloppy),
+        SkipReason::Missing,
     ];
     let mut sentences = Vec::new();
     for reason in reasons {
