@@ -103,9 +103,13 @@ After 1.0, as optional milestones (see [section 5.3](#53-after-10-optional-miles
 - Demoscene, Workbench and development use as explicit targets. They may work incidentally before then.
 - Other machines (A600, A2000, A3000, A4000, CD32, CDTV), accelerators, faster CPUs, graphics cards, networking, MIDI, printers.
 
+Nice to have, with no time set:
+
+- A timeline of automatic save points, to go back to an earlier moment of play (see [section 5.4](#54-nice-to-have-timeline-of-automatic-save-points)).
+
 Not planned:
 
-- Phones, online multiplayer, achievements, rewind, cheats.
+- Phones, online multiplayer, achievements, cheats, and exact rewind to any single picture (going back to automatic save points is a nice-to-have, decision D76).
 
 ### 3.3 Principles
 
@@ -188,6 +192,22 @@ The others, in no particular order:
 - **CD32 pad.** The seven-button pad of the CD32 as a further device for a port, for the A1200 games that read it (decision D73). How it sends its buttons has to come from an allowed source, which is still to be found.
 - **Analogue joystick.** A proportional joystick as a further device for a port, for the few games that read one (decision D73). A stick of a gamepad passes its position on directly, with a range the user can adjust. The core already models the analogue inputs of the ports.
 - **More machines.** A600, CD32 and others.
+
+### 5.4 Nice to have: timeline of automatic save points
+
+The owner would like to have this, but no time is set for it: it belongs to no stage and no milestone, and no release waits for it (decision D76). It gets requirement IDs and a stage when it is taken up.
+
+While a game runs, Ramona makes save points by itself. A bar in the overlay shows them along the time played, and the player goes back by dragging along it, without having made quick saves by hand.
+
+- **Save points.** One every 10 seconds of play, thinned out with age: one every 30 seconds after 2 minutes, and one every 2 minutes after 10 minutes. That is about 55 points for the first hour. These are starting values, to be tuned with real games. Making a point must not disturb picture or sound.
+- **Going back.** While the player drags, the game is paused and only the small pictures of the points are shown. The machine changes only on "Continue from here".
+- **Marks.** The bar marks disk swaps, writes to a disk (often a save made inside the game) and quick saves.
+- **Keeping a point.** "Keep" turns a point into an ordinary slot (SAVE-2).
+- **Later points.** When the player goes back and plays on, the points after that moment are dropped. The moment the player left stays on the bar as a marked point.
+- **Disks.** Going back takes the disks back as well, as with every save state (decision D59), so saves made inside the game after that moment are undone. The app asks once, on "Continue from here", and only if what is stored for a disk would change.
+- **After closing the game.** The timeline is still there next time, with fewer points: recent points are held in memory only, and the sparser ones are stored, up to a size limit per game. They count as saves on the storage screen (DATA-6). The export of saves (DATA-4) leaves them out, except those kept as slots.
+
+What is known of the cost: in a native build, on a synthetic test of an Amiga 500, saving a state took 0.6 ms, or 1.8 ms with ten changed disk tracks, of the 20 ms a picture lasts. A state took 176 KB, and 1.1 MB when memory held nothing that packs, so an hour needs about 60 MB at that size. An Amiga 1200 is estimated at twice that. Browsers and real games have not been measured, and that comes first if the idea is taken up.
 
 ## 6. Functional requirements
 
@@ -656,7 +676,7 @@ Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D2
 
 ## 15. Decision log
 
-The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73 and D74 on 2026-12-22.
+The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73, D74 and D76 on 2026-12-22.
 
 | # | Topic | Decision |
 |---|---|---|
@@ -733,6 +753,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D71 | Deployment on hold | On 2026-12-21 the owner put deploying to the public address off, with no date. The exit items of 0.1 that need it, the repository made public, the build at the public address and the Safari storage test run there (D66), wait until it is taken up again. Next comes a container image with instructions to serve the app on one's own computer. |
 | D73 | Control profiles | The owner asked for profiles that bind the controls of a gamepad freely, up to splitting one gamepad into two joysticks (requirements IN-12 and IN-13, and Amiga keys on buttons in IN-7). A profile does not choose between "gamepad" and "joystick": to the Amiga, a simple gamepad and a joystick are the same device, a set of switches. The CD32 pad and the analogue joystick are different devices and wait until after 1.0. Profiles have their own view in the main menu, with the list, the assignments and the key mapping; "Sound, controls and picture" only chooses a profile for each port. |
 | D74 | RP9 with floppy disks | The owner asked for RP9 support before 1.0, for four things: the floppy disks, and, where a package has them, the title, the machine and the picture (requirement LIB-17). Titles on hard disks are read as soon as Ramona has hard disks, which stay after 1.0, as WHDLoad does. Changes D31. |
+| D76 | Timeline of automatic save points | Nice to have, with no time set and not to be built yet: automatic save points on a bar, as described in section 5.4. Until now rewind was not planned at all. Exact rewind to any single picture stays unplanned. |
 
 ## 16. Glossary
 
@@ -751,6 +772,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | OCS, ECS | Original and Enhanced Chip Set: the chipsets of the Amiga 500 and of the Amiga 500 Plus and 600 |
 | PAL, NTSC | The European and American television standards: 50 and 60 pictures per second |
 | RP9 | Cloanto's package format used by Amiga Forever: an archive with disk images and a description of the machine they need |
+| Save point | A save state that Ramona would make by itself during play, for the timeline (section 5.4) |
 | Save state | A copy of the complete state of the emulated machine at one moment |
 | Shell | Everything in the app that is not the emulation core: library, machine view, settings, storage |
 | WHDLoad | A system for running floppy games from hard disk |
