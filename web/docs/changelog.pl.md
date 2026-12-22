@@ -2,9 +2,9 @@
 
 Wersje przed 1.0 są wersjami zapoznawczymi: spodziewaj się rzeczy, które nie działają, oraz zapisów stanu, których późniejsza wersja nie wczyta.
 
-## Wersja 0.0.0
+## Wersja 0.1.0
 
-Pierwsza wersja zapoznawcza. Wciąż powstaje.
+Pierwsza publiczna wersja zapoznawcza. Wypróbowano na niej dopiero kilka gier.
 
 - Amiga 500 z 256 lub 512 KB pamięci chip, do 1,5 MB pamięci slow, PAL lub NTSC i maksymalnie czterema stacjami dyskietek. Uruchamia się z ROM-u Kickstartu, który dodajesz.
 - Amiga 500 Plus z układami Enhanced Chip Set i 1 MB pamięci chip, dla Kickstartu 2.04, który dodajesz. Grę można jednym przyciskiem wypróbować na drugiej maszynie. Zegar podtrzymywany baterią pokazuje datę i godzinę twojego komputera.

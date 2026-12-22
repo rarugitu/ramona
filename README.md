@@ -2,7 +2,7 @@
 
 An Amiga emulator for your web browser. It runs entirely on your device and plays classic Amiga games: on a Mac first, on an iPad later.
 
-> **Status: early development.** The Amiga 500 starts and runs games, but only a few games have been tried so far, and the Amiga 1200 is a first version. What it will be is specified in the [product requirements](docs/PRD.md).
+> **Status: public preview.** Try it at [ramona.pieszy.dev](https://ramona.pieszy.dev/app/). The Amiga 500 starts and runs games, but only a few games have been tried so far, and the Amiga 1200 is a first version. What it will be is specified in the [product requirements](docs/PRD.md).
 
 ## What it will be
 

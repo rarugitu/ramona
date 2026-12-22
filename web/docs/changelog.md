@@ -2,9 +2,9 @@
 
 Versions before 1.0 are previews: expect things that do not work, and save states that a later version cannot load.
 
-## Version 0.0.0
+## Version 0.1.0
 
-The first preview. It is still being put together.
+The first public preview. Only a few games have been tried on it so far.
 
 - An Amiga 500 with 256 or 512 KB of chip memory, up to 1.5 MB of slow memory, PAL or NTSC, and up to four disk drives. It starts from a Kickstart ROM that you add.
 - An Amiga 500 Plus with the Enhanced Chip Set and 1 MB of chip memory, for a Kickstart 2.04 that you add. A game can be tried on the other machine with one button. Its battery-backed clock shows the date and the time of your computer.

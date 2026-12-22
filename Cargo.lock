@@ -4,22 +4,22 @@ version = 4
 
 [[package]]
 name = "ramona-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "ramona-disk",
 ]
 
 [[package]]
 name = "ramona-disk"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "ramona-rom"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "ramona-wasm"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "ramona-core",
  "ramona-disk",
