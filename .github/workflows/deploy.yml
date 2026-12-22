@@ -3,8 +3,7 @@ name: deploy
 # Publishes the static build to GitHub Pages. The site is plain files: it has
 # no server-side code and must not depend on the host (PRD, section 9).
 #
-# Started by hand only: nothing is published before version 0.1 is near
-# (PRD, decision D66).
+# Started by hand only (PRD, decision D77).
 on:
   workflow_dispatch:
 
