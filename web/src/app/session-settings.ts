@@ -9,10 +9,10 @@
 // a stored choice that the core does not offer is treated as not chosen.
 
 import type { MachineOptions, VideoStandard } from '../core/rom-json.ts';
-import { assignable, DEFAULT_CUSTOM_KEYS, JOYSTICK_LAYOUTS, readCustomKeys, type CustomKeys, type JoystickLayout } from './joystick-layouts.ts';
-import { DEFAULT_FIRE2_KEY, DEFAULT_PAD_ACTIONS, DEFAULT_PORTS, readPadActions, readPorts, type PadAction, type PortSettings } from './ports.ts';
+import { readBindings, type PadBindings } from './pad-bindings.ts';
+import { DEFAULT_KEYS, DEFAULT_PORTS, readEarlierPad, readKeySettings, readPorts, type KeySettings, type PortChoices } from './ports.ts';
 
-export interface SessionSettings extends PortSettings {
+export interface SessionSettings extends PortChoices, KeySettings {
   /** The machine gets a second disk drive, DF1. */
   secondDrive: boolean;
   /** A third one, DF2. The drives form a chain: it needs the second. */
@@ -28,17 +28,12 @@ export interface SessionSettings extends PortSettings {
   video: VideoStandard;
   /** The keys of the joystick layout move the joystick (requirement IN-5: on to begin with), if a port has one that uses them. */
   joystickKeys: boolean;
-  joystickLayout: JoystickLayout;
-  /** The user's own layout, for `custom`. */
-  joystickCustom: CustomKeys;
-  /** One more key for "up", or `null`. */
-  joystickUpKey: string | null;
-  /** The key for the second fire button (requirement IN-8), or `null`. */
-  joystickFire2Key: string | null;
-  /** What the buttons of a gamepad do, by their number in the standard layout. */
-  padActions: readonly PadAction[];
-  /** The right stick of a gamepad moves the mouse (requirement IN-10). On to begin with. */
-  padMouse: boolean;
+  /**
+   * What was changed about a gamepad before there were control profiles
+   * (requirement IN-12). It counts, like the keys above, where no profile
+   * is chosen (`control-profiles.ts`), and nothing is added to it any more.
+   */
+  padChanges: PadBindings;
   /** Requirement DISK-5: the machine runs as fast as this device can while it loads from a disk. Off to begin with. */
   fastLoading: boolean;
 }
@@ -53,29 +48,24 @@ export const DEFAULT_SESSION_SETTINGS: Readonly<SessionSettings> = {
   video: 'pal',
   ...DEFAULT_PORTS,
   joystickKeys: true,
-  joystickLayout: 'arrows-space',
-  joystickCustom: DEFAULT_CUSTOM_KEYS,
-  joystickUpKey: null,
-  joystickFire2Key: DEFAULT_FIRE2_KEY,
-  padActions: DEFAULT_PAD_ACTIONS,
-  padMouse: true,
+  ...DEFAULT_KEYS,
+  profile1: null,
+  profile2: null,
+  padChanges: {},
   fastLoading: false,
 };
 
 /** Reads stored settings. Each value is checked by itself; one that is missing or of the wrong kind gives its default. */
 export function readSessionSettings(values: Readonly<Record<string, unknown>>): SessionSettings {
   const defaults = DEFAULT_SESSION_SETTINGS;
-  const flag = (name: 'secondDrive' | 'thirdDrive' | 'fourthDrive' | 'joystickKeys' | 'padMouse' | 'fastLoading'): boolean =>
+  const flag = (name: 'secondDrive' | 'thirdDrive' | 'fourthDrive' | 'joystickKeys' | 'fastLoading'): boolean =>
     typeof values[name] === 'boolean' ? (values[name] as boolean) : defaults[name];
   const size = (value: unknown): number | null => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null);
   const kickstart = values['kickstart'];
-  const layout = values['joystickLayout'] as JoystickLayout;
-  const upKey = values['joystickUpKey'];
-  // Every version that has a second fire button stores its key, or `null`:
-  // settings without it are from an earlier version. In the same way, every
-  // version that puts the mouse on a gamepad stores whether its stick does.
-  const fire2Key = values['joystickFire2Key'];
-  const beforeMouse = values['padMouse'] === undefined;
+  // Every version that has control profiles stores which one, or `null`:
+  // settings without it are from an earlier version.
+  const earlier = values['profile2'] === undefined;
+  const profile = (value: unknown): string | null => (typeof value === 'string' && /^[\w-]{1,80}$/.test(value) ? value : null);
   return {
     secondDrive: flag('secondDrive'),
     thirdDrive: flag('thirdDrive'),
@@ -86,12 +76,10 @@ export function readSessionSettings(values: Readonly<Record<string, unknown>>): 
     video: values['video'] === 'ntsc' ? 'ntsc' : 'pal',
     ...readPorts(values),
     joystickKeys: flag('joystickKeys'),
-    joystickLayout: JOYSTICK_LAYOUTS.includes(layout) ? layout : defaults.joystickLayout,
-    joystickCustom: readCustomKeys(values['joystickCustom']),
-    joystickUpKey: typeof upKey === 'string' && assignable(upKey) ? upKey : null,
-    joystickFire2Key: fire2Key === null || (typeof fire2Key === 'string' && assignable(fire2Key)) ? fire2Key : defaults.joystickFire2Key,
-    padActions: readPadActions(values['padActions'], fire2Key === undefined, beforeMouse),
-    padMouse: flag('padMouse'),
+    ...readKeySettings(values),
+    profile1: profile(values['profile1']),
+    profile2: profile(values['profile2']),
+    padChanges: earlier ? readEarlierPad(values) : readBindings(values['padChanges']),
     fastLoading: flag('fastLoading'),
   };
 }
@@ -113,8 +101,8 @@ export function changedSession(before: SessionSettings, now: SessionSettings): P
   return Object.fromEntries(names.filter((name) => JSON.stringify(before[name]) !== JSON.stringify(now[name])).map((name) => [name, now[name]]));
 }
 
-/** What can change while a machine runs: the ports, the keys of the joystick, the buttons and the stick of a gamepad, and fast loading. */
-const CONTROLS = ['port1', 'port2', 'joystickKeys', 'joystickLayout', 'joystickCustom', 'joystickUpKey', 'joystickFire2Key', 'padActions', 'padMouse', 'fastLoading'] as const satisfies readonly (keyof SessionSettings)[];
+/** What can change while a machine runs: the ports, the keys of the joystick, what a gamepad does, and fast loading. */
+const CONTROLS = ['port1', 'port2', 'joystickKeys', 'joystickLayout', 'joystickCustom', 'joystickUpKey', 'joystickFire2Key', 'profile1', 'profile2', 'padChanges', 'fastLoading'] as const satisfies readonly (keyof SessionSettings)[];
 
 /** Those among some settings. */
 export function controlsPart(settings: Partial<SessionSettings>): Partial<SessionSettings> {

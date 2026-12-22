@@ -6,10 +6,8 @@
 // buttons 12 to 15 are the directional pad (up, down, left, right), buttons
 // 0 to 3 the four on the right side, axes 0 and 1 the left stick and axes 2
 // and 3 the right one (right and down are positive), and button 9 is the one
-// to the right of the middle, which starts or opens a menu. Any of the four
-// buttons on the right is the fire button to begin with, the two at the
-// shoulders are the second one, and the two below those are the buttons of
-// the mouse; what each button does can be changed (`ports.ts`).
+// to the right of the middle, which starts or opens a menu. What each of
+// them does comes from the assignments in `pad-bindings.ts`.
 //
 // # Ramona itself (requirement IN-9)
 //
@@ -24,12 +22,27 @@
 //
 // # The mouse (requirement IN-10)
 //
-// The right stick moves the mouse, at a speed that grows with how far it is
-// pushed: slowly for aiming, quickly across the screen.
+// A stick, the right one to begin with, moves the mouse at a speed that grows
+// with how far it is pushed: slowly for aiming, quickly across the screen.
 
 import { JOYSTICK } from './joystick-layouts.ts';
 import { MOUSE_BUTTON } from './input-map.ts';
-import { DEFAULT_PAD_ACTIONS, type PadAction, type Port } from './ports.ts';
+import {
+  keyOfAction,
+  MOUSE_SPEED_FACTOR,
+  namedPorts,
+  PAD_BUTTONS,
+  PAD_GROUPS,
+  STANDARD,
+  switchOfAction,
+  usesOwnPort,
+  type JoystickSwitchName,
+  type MouseSpeed,
+  type PadBindings,
+  type PadControl,
+  type PadDirection,
+} from './pad-bindings.ts';
+import type { Port } from './ports.ts';
 
 /** The part of the browser's `Gamepad` that is used. */
 export interface PadLike {
@@ -58,34 +71,106 @@ export function isUsable(pad: PadLike): boolean {
 /** The buttons of the standard layout that Ramona itself uses. */
 export const PAD_BUTTON = { lower: 0, right: 1, start: 9, up: 12, down: 13, left: 14, rightward: 15 } as const;
 
-/** The joystick switches that a gamepad closes. */
-export function padBits(pad: PadLike, actions: readonly PadAction[] = DEFAULT_PAD_ACTIONS): number {
-  if (!isUsable(pad)) return 0;
+/** What a gamepad does at a moment, by its assignments. */
+export interface PadOutput {
+  /** The joystick switches it closes in its own port. */
+  own: number;
+  /** Those it closes in a certain port, whichever it has (requirement IN-13). */
+  named: [number, number];
+  /** Where it pushes the mouse, from -1 to 1, and how fast that goes. */
+  mouse: { x: number; y: number; speed: number };
+  /** The buttons of the mouse that it holds. */
+  mouseButtons: number;
+  /** The keys of the Amiga keyboard that it holds, by raw key code (requirement IN-7). */
+  keys: number[];
+}
+
+/** The directions of a stick: none in its dead zone, and otherwise one, or two between the axes. */
+function stickDirections(x: number, y: number): PadDirection[] {
+  const distance = Math.hypot(x, y);
+  if (!(distance >= DEAD_ZONE)) return [];
+  const limit = distance * SECTOR;
+  const directions: PadDirection[] = [];
+  if (y < -limit) directions.push('up');
+  if (y > limit) directions.push('down');
+  if (x < -limit) directions.push('left');
+  if (x > limit) directions.push('right');
+  return directions;
+}
+
+/** A joystick cannot point both ways: a direction on a button takes the place of the opposite one. */
+const OPPOSITE: Readonly<Record<number, number>> = {
+  [JOYSTICK.up]: JOYSTICK.down,
+  [JOYSTICK.down]: JOYSTICK.up,
+  [JOYSTICK.left]: JOYSTICK.right,
+  [JOYSTICK.right]: JOYSTICK.left,
+};
+
+/** How far the directional pad pushes the mouse: about a third of the way in speed, to aim with. */
+const DPAD_PUSH = 0.6;
+
+/** Works out what a gamepad does. */
+export function padOutput(pad: PadLike, bindings: PadBindings = STANDARD): PadOutput {
+  const output: PadOutput = { own: 0, named: [0, 0], mouse: { x: 0, y: 0, speed: 1 }, mouseButtons: 0, keys: [] };
+  if (!isUsable(pad)) return output;
   const pressed = (index: number): boolean => pad.buttons[index]?.pressed === true;
-  let bits = 0;
-  if (pressed(12)) bits |= JOYSTICK.up;
-  if (pressed(13)) bits |= JOYSTICK.down;
-  if (pressed(14)) bits |= JOYSTICK.left;
-  if (pressed(15)) bits |= JOYSTICK.right;
-  if (bits === 0) {
-    // The stick counts while the directional pad is not used, so the two never fight.
-    const x = pad.axes[0] ?? 0;
-    const y = pad.axes[1] ?? 0;
-    const distance = Math.hypot(x, y);
-    if (distance >= DEAD_ZONE) {
-      const limit = distance * SECTOR;
-      if (y < -limit) bits |= JOYSTICK.up;
-      if (y > limit) bits |= JOYSTICK.down;
-      if (x < -limit) bits |= JOYSTICK.left;
-      if (x > limit) bits |= JOYSTICK.right;
+  const steer = { own: 0, port1: 0, port2: 0 };
+  const held: (string | undefined)[] = [];
+
+  for (const group of PAD_GROUPS) {
+    const first = group === 'right' ? 2 : 0;
+    const x = pad.axes[first] ?? 0;
+    const y = pad.axes[first + 1] ?? 0;
+    const directions = group === 'dpad' ? DIRECTION_BUTTONS.flatMap(([name, button]) => (pressed(button) ? [name] : [])) : stickDirections(x, y);
+    const does = bindings[group];
+    if (does === 'each') held.push(...directions.map((direction) => bindings[`${group}-${direction}`]));
+    else if (does === 'mouse') {
+      const has = (direction: PadDirection): number => (directions.includes(direction) ? 1 : 0);
+      const across = has('right') - has('left');
+      const down = has('down') - has('up');
+      const push = group !== 'dpad' ? { x, y } : across === 0 && down === 0 ? { x: 0, y: 0 } : { x: (across * DPAD_PUSH) / Math.hypot(across, down), y: (down * DPAD_PUSH) / Math.hypot(across, down) };
+      // Of several that point, the one pushed furthest.
+      if (Math.hypot(push.x, push.y) > Math.hypot(output.mouse.x, output.mouse.y)) Object.assign(output.mouse, push);
+    } else if (does === 'joystick' || does === 'port1' || does === 'port2') {
+      const target = does === 'joystick' ? 'own' : does;
+      // A stick counts while the directional pad is not used, so that two never fight over one joystick.
+      if (steer[target] === 0) for (const direction of directions) steer[target] |= JOYSTICK[direction];
     }
   }
-  actions.forEach((action, index) => {
-    if (action === 'none' || action === 'mouse-left' || action === 'mouse-right' || !pressed(index)) return;
-    // "Up" on a button is for jumping: it wins over a direction that is held down.
-    bits = action === 'up' ? (bits & ~JOYSTICK.down) | JOYSTICK.up : bits | JOYSTICK[action];
-  });
-  return bits;
+  output.own = steer.own;
+  output.named = [steer.port1, steer.port2];
+
+  for (const button of PAD_BUTTONS) if (pressed(button)) held.push(bindings[`b${button}`]);
+  const close = (bits: number, name: JoystickSwitchName): number => (bits & ~(OPPOSITE[JOYSTICK[name]] ?? 0)) | JOYSTICK[name];
+  const keys = new Set<number>();
+  for (const action of held) {
+    if (action === 'mouse-left') output.mouseButtons |= MOUSE_BUTTON.left;
+    else if (action === 'mouse-right') output.mouseButtons |= MOUSE_BUTTON.right;
+    const key = keyOfAction(action);
+    if (key !== null) keys.add(key);
+    const closes = switchOfAction(action);
+    if (closes === null) continue;
+    if (closes.port === null) output.own = close(output.own, closes.name);
+    else output.named[closes.port] = close(output.named[closes.port], closes.name);
+  }
+  output.keys = [...keys];
+  output.mouse.speed = MOUSE_SPEED_FACTOR[bindings['mouse-speed'] as MouseSpeed] ?? 1;
+  return output;
+}
+
+/** The controls that are pressed or pushed now, for a page that shows them. */
+export function pressedControls(pad: PadLike): PadControl[] {
+  if (!isUsable(pad)) return [];
+  const pressed = (index: number): boolean => pad.buttons[index]?.pressed === true;
+  const directions = {
+    dpad: DIRECTION_BUTTONS.flatMap(([name, button]) => (pressed(button) ? [name] : [])),
+    left: stickDirections(pad.axes[0] ?? 0, pad.axes[1] ?? 0),
+    right: stickDirections(pad.axes[2] ?? 0, pad.axes[3] ?? 0),
+  };
+  return [
+    ...PAD_GROUPS.flatMap((group): PadControl[] => (directions[group].length === 0 ? [] : [group, ...directions[group].map((direction): PadControl => `${group}-${direction}`)])),
+    ...PAD_BUTTONS.filter(pressed).map((button): PadControl => `b${button}`),
+  ];
 }
 
 /** How far the right stick has to be pushed to move the mouse, from 0 to 1. */
@@ -104,39 +189,14 @@ const MOUSE_MOST_MS = 100;
 /**
  * The mouse counts that the right stick at `x` and `y` makes in `ms`
  * milliseconds. Past the dead zone, the speed grows with the square of the
- * distance: small movements stay fine.
+ * distance: small movements stay fine. `speed` is the user's choice.
  */
-export function stickMouseCounts(x: number, y: number, ms: number): { dx: number; dy: number } {
+export function stickMouseCounts(x: number, y: number, ms: number, speed = 1): { dx: number; dy: number } {
   const distance = Math.hypot(x, y);
   if (!(distance > MOUSE_DEAD_ZONE) || !(ms > 0)) return { dx: 0, dy: 0 };
   const pushed = Math.min(1, (distance - MOUSE_DEAD_ZONE) / (1 - MOUSE_DEAD_ZONE));
-  const counts = (MOUSE_SPEED * pushed * pushed * Math.min(ms, MOUSE_MOST_MS)) / 1000;
+  const counts = (MOUSE_SPEED * speed * pushed * pushed * Math.min(ms, MOUSE_MOST_MS)) / 1000;
   return { dx: (counts * x) / distance, dy: (counts * y) / distance };
-}
-
-/**
- * What the gamepads do to the mouse: the right stick that is pushed
- * furthest, and the buttons of the mouse that are held on any of them.
- */
-export function readPadMouse(pads: readonly (PadLike | null)[], actions: readonly PadAction[] = DEFAULT_PAD_ACTIONS): { x: number; y: number; buttons: number } {
-  let x = 0;
-  let y = 0;
-  let buttons = 0;
-  for (const pad of pads) {
-    if (pad === null || !isUsable(pad)) continue;
-    const padX = pad.axes[2] ?? 0;
-    const padY = pad.axes[3] ?? 0;
-    if (Math.hypot(padX, padY) > Math.hypot(x, y)) {
-      x = padX;
-      y = padY;
-    }
-    actions.forEach((action, index) => {
-      if (pad.buttons[index]?.pressed !== true) return;
-      if (action === 'mouse-left') buttons |= MOUSE_BUTTON.left;
-      else if (action === 'mouse-right') buttons |= MOUSE_BUTTON.right;
-    });
-  }
-  return { x, y, buttons };
 }
 
 /** Which controllers a gamepad is one of, for the names of its buttons (requirement IN-11). */
@@ -155,7 +215,6 @@ export function padFamily(id: string): PadFamily {
 
 /** What Ramona is asked to do by a gamepad: open or leave the overlay, move in it, press, or go back. */
 export type PadCommand = 'menu' | 'up' | 'down' | 'left' | 'right' | 'press' | 'back';
-type Direction = 'up' | 'down' | 'left' | 'right';
 
 /** How long a direction is held in the overlay before it repeats, and then how often, in milliseconds. */
 export const REPEAT_DELAY_MS = 400;
@@ -164,7 +223,7 @@ export const REPEAT_EVERY_MS = 120;
 /** How far the left stick has to be pushed to move in the overlay: further than for the joystick, so that it does not wander. */
 export const MENU_STICK = 0.5;
 
-const DIRECTION_BUTTONS: readonly [Direction, number][] = [
+const DIRECTION_BUTTONS: readonly [PadDirection, number][] = [
   ['up', PAD_BUTTON.up],
   ['down', PAD_BUTTON.down],
   ['left', PAD_BUTTON.left],
@@ -182,7 +241,7 @@ interface PadState {
 }
 
 /** The direction of a stick, pushed at least `limit` from its centre, or `null`. */
-function stickDirection(x: number, y: number, limit: number): Direction | null {
+function stickDirection(x: number, y: number, limit: number): PadDirection | null {
   if (Math.hypot(x, y) < limit) return null;
   if (Math.abs(x) > Math.abs(y)) return x > 0 ? 'right' : 'left';
   return y > 0 ? 'down' : 'up';
@@ -194,7 +253,7 @@ function stickDirection(x: number, y: number, limit: number): Direction | null {
  */
 export class PadMenu {
   readonly #pads = new Map<number, PadState>();
-  #held: { direction: Direction; since: number; last: number } | null = null;
+  #held: { direction: PadDirection; since: number; last: number } | null = null;
 
   /**
    * Takes one reading of the gamepads. `open`: the overlay has the focus.
@@ -204,7 +263,7 @@ export class PadMenu {
   read(pads: readonly (PadLike | null)[], open: boolean, now: number): { commands: PadCommand[]; forMachine: (PadLike | null)[] } {
     const commands: PadCommand[] = [];
     const seen = new Set<number>();
-    let direction: Direction | null = null;
+    let direction: PadDirection | null = null;
     const forMachine = pads.map((pad, place): PadLike | null => {
       if (pad === null || !isUsable(pad)) return pad;
       const number = pad.index ?? place;
@@ -268,8 +327,10 @@ export class PadMenu {
 export interface PadSummary {
   /** Gamepads that work as the joystick. */
   usable: string[];
-  /** The port each of those plays in, or `null` for one that has none. */
-  ports: (Port | null)[];
+  /** The port each of those plays in, `both` for one that is split (requirement IN-13), or `null` for one that has none. */
+  ports: (Port | 'both' | null)[];
+  /** The kind of each of those. */
+  families: PadFamily[];
   /** Gamepads whose layout the browser does not know. */
   unknown: string[];
   /** Every gamepad that works is a PlayStation controller, so its buttons are named as it names them (requirement IN-11). */
@@ -282,26 +343,38 @@ export function padName(id: string): string {
   return name === '' ? id : name;
 }
 
-/** How gamepads are read: which ports take one, what their buttons do, and which port each had until now. */
+/** How gamepads are read: which ports take one, what they do, and which port each had until now. */
 export interface PadRules {
   /** The ports that take a gamepad, the one that gets the first gamepad in front: see `gamepadPorts`. */
   ports: readonly Port[];
-  actions?: readonly PadAction[];
+  /** What a gamepad of a kind does in its port, or in none. */
+  bindings?(family: PadFamily, port: Port | null): PadBindings;
   /** From the last reading: the port of each gamepad, by the browser's number for it. */
   before?: ReadonlyMap<number, Port>;
 }
 
+/** What all gamepads do together. */
+export interface PadsOutput {
+  /** The joystick switches they close in each port. */
+  bits: [number, number];
+  /** Where the one that pushes the mouse furthest pushes it, and the buttons of the mouse that any of them holds. */
+  mouse: { x: number; y: number; speed: number; buttons: number };
+  /** The keys of the Amiga keyboard that any of them holds. */
+  keys: number[];
+}
+
 /**
- * Reads all gamepads at once: the switches they close in each port, and
- * what is connected. If one port takes gamepads, all of them play there. If
+ * Reads all gamepads at once: what they do, and what is connected. If one port takes gamepads, all of them play there. If
  * both do, the first gamepad plays in the first of `ports` and the second in
  * the other, and each stays in its port when the other is unplugged; a
  * third one has none.
  */
-export function readPads(pads: readonly (PadLike | null)[], rules: PadRules): { bits: [number, number]; summary: PadSummary; owners: Map<number, Port> } {
-  const summary: PadSummary = { usable: [], ports: [], unknown: [], playstation: false };
+export function readPads(pads: readonly (PadLike | null)[], rules: PadRules): PadsOutput & { summary: PadSummary; owners: Map<number, Port> } {
+  const summary: PadSummary = { usable: [], ports: [], families: [], unknown: [], playstation: false };
   const bits: [number, number] = [0, 0];
   const owners = new Map<number, Port>();
+  const mouse = { x: 0, y: 0, speed: 1, buttons: 0 };
+  const keys = new Set<number>();
   const usable: { pad: PadLike; number: number }[] = [];
   pads.forEach((pad, place) => {
     if (pad === null || !pad.connected) return;
@@ -326,10 +399,21 @@ export function readPads(pads: readonly (PadLike | null)[], rules: PadRules): { 
   }
   for (const { pad, number } of usable) {
     const port = owners.get(number) ?? null;
+    const family = padFamily(pad.id);
+    const bindings = rules.bindings?.(family, port) ?? STANDARD;
+    const named = namedPorts(bindings);
+    const plays = new Set(port !== null && (named.length === 0 || usesOwnPort(bindings)) ? [port, ...named] : named);
     summary.usable.push(padName(pad.id));
-    summary.ports.push(port);
-    if (port !== null) bits[port] |= padBits(pad, rules.actions);
+    summary.ports.push(plays.size > 1 ? 'both' : ([...plays][0] ?? null));
+    summary.families.push(family);
+    const output = padOutput(pad, bindings);
+    if (port !== null) bits[port] |= output.own;
+    bits[0] |= output.named[0];
+    bits[1] |= output.named[1];
+    if (Math.hypot(output.mouse.x, output.mouse.y) > Math.hypot(mouse.x, mouse.y)) Object.assign(mouse, output.mouse);
+    mouse.buttons |= output.mouseButtons;
+    for (const key of output.keys) keys.add(key);
   }
-  summary.playstation = usable.length > 0 && usable.every(({ pad }) => padFamily(pad.id) === 'playstation');
-  return { bits, summary, owners };
+  summary.playstation = usable.length > 0 && summary.families.every((family) => family === 'playstation');
+  return { bits, mouse, keys: [...keys], summary, owners };
 }

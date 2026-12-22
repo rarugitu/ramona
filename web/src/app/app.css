@@ -1364,13 +1364,6 @@ button.strip-key[aria-pressed="true"] {
   max-width: 100%;
 }
 
-.pad-fields summary {
-  min-height: 2.75rem;
-  padding: 0.625rem 0;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .pad-buttons {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
@@ -1382,8 +1375,130 @@ button.strip-key[aria-pressed="true"] {
   margin: 0;
 }
 
+.pad-buttons .field {
+  flex-wrap: nowrap;
+}
+
 .pad-buttons .field label {
+  flex: 1 1 auto;
   font-weight: 400;
+}
+
+/* The names of some keys are long: the lists are all as wide as the usual choices need. */
+.pad-buttons .field select {
+  flex: 0 0 14rem;
+  min-width: 0;
+  width: 14rem;
+}
+
+/* The Profiles view: the list beside the profile that is open. */
+.profiles-layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 50rem) {
+  .profiles-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.profile-list h2 {
+  margin: 0.5rem 0;
+  font-size: 1.125rem;
+}
+
+.profile-list ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-list .buttons {
+  margin: 0.75rem 0 1.25rem;
+}
+
+.profile-item {
+  display: grid;
+  justify-content: start;
+  justify-items: start;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+
+.profile-item[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0.25rem 0 0 var(--accent);
+}
+
+.profile-marks {
+  color: var(--ready);
+  font-size: 0.875rem;
+}
+
+.profile-editor .panel {
+  margin-top: 0;
+}
+
+.profile-editor fieldset {
+  min-width: 0;
+  margin: 1.25rem 0 0;
+  padding: 1rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.profile-editor legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.profile-editor legend + * {
+  clear: both;
+}
+
+.profile-editor .pad-buttons + .pad-buttons {
+  margin-top: 1rem;
+}
+
+/* The part of the gamepad that is pressed now. */
+.pad-buttons .field[data-pressed="true"] {
+  border-radius: 0.5rem;
+  outline: 3px solid var(--ready);
+  outline-offset: 1px;
+}
+
+.key-map .field {
+  flex-wrap: nowrap;
+}
+
+.key-map .field label {
+  flex: 1 1 auto;
+  font-weight: 400;
+}
+
+.key-map .field select {
+  flex: 0 0 13rem;
+  min-width: 0;
+  width: 13rem;
+}
+
+.key-map .field button {
+  flex: none;
 }
 
 /* How the current game is controlled, in the overlay. */

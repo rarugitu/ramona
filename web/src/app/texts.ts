@@ -38,6 +38,7 @@ export const en = {
   nav: {
     library: 'Library',
     machine: 'Machine',
+    profiles: 'Profiles',
     roms: 'ROMs',
     storage: 'Storage',
     help: 'Help',
@@ -1007,6 +1008,69 @@ export const en = {
     goneCloseTip: 'Hides this notice. It does not bring anything back.',
   },
 
+  /** The Profiles view (IN-12). */
+  profiles: {
+    heading: 'Profiles',
+    intro: 'A profile says what a gamepad and the keyboard do in a game. Choose one for each controller port, on the Machine view or in the details of a game. A change here counts at once, in every game that uses the profile.',
+    connected: (names: readonly string[]): string => `Connected: ${names.join(', ')}. Press a button or move a stick, and its line below is marked.`,
+    notConnected: 'Connect a gamepad and press one of its buttons: what you press is then marked below.',
+    own: 'Your profiles',
+    ownNone: 'None yet. Make a new one, or copy one of those below.',
+    ready: 'From Ramona',
+    openTip: (name: string): string => `Shows the profile "${name}".`,
+    inPort: (port: number): string => `in port ${port} now`,
+    defaultMark: { keyboard: 'automatic for the keyboard', playstation: 'automatic for PlayStation', other: 'automatic for other gamepads' },
+    create: 'New profile',
+    createTip: 'Makes a profile of your own that starts like "Standard".',
+    newName: 'My profile',
+    made: (name: string): string => `"${name}" is made. Give it a name and change it as you like.`,
+    full: 'There is no room for more profiles. Delete one first.',
+    notStored: 'The browser did not store the change: it is there until Ramona is closed.',
+
+    name: 'Name',
+    nameEmpty: 'The profile needs a name.',
+    nameTaken: 'Another profile has this name. Choose a different one.',
+    readyFixed: 'This profile comes with Ramona and stays as it is. To change something, make a copy.',
+    copyReady: 'Make a copy to change',
+    copy: 'Make a copy',
+    copyTip: 'Makes a profile of your own that starts like this one.',
+    copyName: (name: string): string => `${name}, my copy`,
+    remove: 'Delete',
+    removeTip: 'Asks first, then deletes this profile.',
+    removeAsk: (name: string): string => `Delete the profile "${name}"? Games that use it get the automatic one.`,
+    removeYes: 'Delete the profile',
+    removeYesTip: 'Deletes the profile for good.',
+    removed: (name: string): string => `"${name}" is deleted.`,
+    cancel: 'Cancel',
+    cancelTip: 'Changes nothing.',
+
+    defaults: 'Automatic choice',
+    defaultsHint: 'A port that is set to "Automatic" gets this profile for:',
+    defaultFor: { keyboard: 'Keyboard', playstation: 'PlayStation controllers', other: 'Other gamepads' },
+
+    gamepad: 'Gamepad',
+    gamepadHint: '"Up" on a button is for platform games that jump with it. "Second fire" is for games that use two buttons. The start button (Options or Menu) always opens the overlay over the picture.',
+
+    joystick: 'Joystick on the keyboard',
+    joystickHint: 'These keys move the joystick and do not reach the Amiga keyboard.',
+
+    map: 'Key mapping',
+    mapHint: 'Every other key is the Amiga key in the same place. Here a key of yours can stand for a different one.',
+    mapNone: 'No key is changed.',
+    mapAdd: 'Add a key',
+    mapAddTip: 'Press this, then the key of your keyboard that is to stand for another one.',
+    mapPress: 'Press a key…',
+    mapAsk: 'Press the key of your keyboard, or Esc to leave everything as it is.',
+    mapCannot: 'This key cannot be changed. Choose another.',
+    mapThere: (key: string): string => `${key} is in the list already.`,
+    mapAdded: (key: string): string => `${key} is in the list. Choose the Amiga key it stands for.`,
+    mapKey: (key: string): string => `${key} is the Amiga key`,
+    mapRemove: 'Remove',
+    mapRemoveTip: (key: string): string => `Makes ${key} an ordinary key again.`,
+    mapRemoveNamed: (key: string): string => `Remove: ${key}`,
+    mapRemoved: (key: string): string => `${key} is an ordinary key again.`,
+  },
+
   /** What a machine is started with, on the Machine view and for each game. */
   setup: {
     kickstart: 'Kickstart',
@@ -1035,15 +1099,21 @@ export const en = {
       'While the machine reads a disk, it runs as fast as this device can. Music and animation then run too fast until it has loaded. Leave it off for a game that does not load or goes wrong with it.',
 
     portLabel: (port: number): string => `Controller port ${port}`,
-    portOption: {
-      mouse: 'Mouse',
-      joystick: 'Joystick: keys or gamepad',
-      keys: 'Joystick: keys only',
-      gamepad: 'Joystick: gamepad only',
-      none: 'Nothing',
-    },
-    portsHint:
-      'Most games want the mouse in port 1 and the joystick in port 2. There is one mouse and one set of joystick keys: if you choose what the other port has, the two change places.',
+    portOption: { mouse: 'Mouse', none: 'Nothing' },
+    portProfiles: 'Joystick or gamepad, with a profile',
+    portForced: (port: number): string => `Joystick, from the profile in port ${port}`,
+    portForcedHint: (name: string, port: number): string => `"${name}" uses both ports, so port ${port} has a joystick as well, and no mouse.`,
+    portsHint: 'Most games want the mouse in port 1 and a joystick in port 2. There is one mouse: if you choose it here and the other port has it, the two change places.',
+    playedWithLabel: (port: number): string => `Port ${port} is played with`,
+    playedWith: { joystick: 'Keyboard and gamepad', keys: 'Keyboard only', gamepad: 'Gamepad only' },
+    editProfiles: 'Open the profiles, to change what buttons and keys do',
+    editProfilesHint: 'What buttons and keys do is changed on the Profiles view.',
+    ownControls: 'Keys or buttons were changed here in an earlier version of Ramona. They still count while the profile is automatic.',
+    ownControlsKeep: 'Make a profile of them',
+    ownControlsKeepTip: 'Saves these keys and buttons as a profile of your own, and chooses it here.',
+    ownControlsForget: 'Forget them',
+    ownControlsForgetTip: 'Goes back to what the automatic profile says.',
+    ownControlsName: 'My controls',
     joystickKeys: (layout: string, mac: boolean, port: number): string =>
       `${
         {
@@ -1094,18 +1164,41 @@ export const en = {
       },
     },
 
-    padSummary: 'Buttons of the gamepad',
-    padHint:
-      'The directional pad and the left stick are the directions. "Up" on a button is for platform games that jump with it. "Second fire" is for games that use two buttons. The start button (Options or Menu) opens the overlay over the picture.',
-    padAction: { fire: 'Fire', fire2: 'Second fire', up: 'Up', 'mouse-left': 'Left mouse button', 'mouse-right': 'Right mouse button', none: 'Nothing' },
-    padMouse: 'The right stick moves the mouse',
-    padMouseHint: 'In a port with the mouse. The triggers are its buttons to begin with.',
+    padMouseSpeed: 'Speed of the mouse',
+    padMouseSpeedOption: { slow: 'Slow', normal: 'Normal', fast: 'Fast' },
+    groupAction: {
+      joystick: 'Joystick',
+      port1: 'Joystick in port 1',
+      port2: 'Joystick in port 2',
+      mouse: 'Moves the mouse',
+      each: 'Each direction on its own',
+      none: 'Nothing',
+    },
+    padActionGroup: { own: 'Joystick', port1: 'Joystick in port 1', port2: 'Joystick in port 2', mouse: 'Mouse', keys: 'Amiga keyboard' },
+    padActionPort: (name: string, port: number): string => `${name}, port ${port}`,
+    padActionKey: (legend: string): string => `Key: ${legend}`,
+    padAction: { 'mouse-left': 'Left mouse button', 'mouse-right': 'Right mouse button', none: 'Nothing' },
 
-    gamepads: (usable: readonly string[], ports: readonly (number | null)[], unknown: readonly string[]): string => {
+    profileAutomatic: (name: string): string => `Automatic: ${name}`,
+    profileReady: 'From Ramona',
+    profileOwn: 'Your own',
+    readyProfile: {
+      standard: { name: 'Standard', hint: 'Directional pad and left stick are the joystick, the four buttons fire, and the right stick is the mouse.' },
+      platform: { name: 'Platform games', hint: 'The lower button is "up", to jump with. The buttons beside it fire, and the upper one is the second fire button.' },
+      mouse: { name: 'Mouse games', hint: 'Both sticks move the mouse. The lower and the right button are its buttons, as the triggers are.' },
+      pinball: {
+        name: 'Pinball on the keyboard',
+        hint: 'Shoulder buttons and triggers are the two Shift keys, the directions are the cursor keys, and the lower button is the space bar. Games differ: the help of the game says which keys it wants.',
+      },
+      split: { name: 'Two joysticks in one gamepad', hint: 'The left half is the joystick in port 1, the right half the one in port 2.' },
+    },
+
+    gamepads: (usable: readonly string[], ports: readonly (number | 'both' | null)[], unknown: readonly string[]): string => {
       if (usable.length > 0) {
         const names = `${usable.length === 1 ? 'Gamepad' : 'Gamepads'} connected: ${usable.join(', ')}.`;
         const places = usable.map((name, index) => {
           const port = ports[index] ?? null;
+          if (port === 'both') return `${name} is the joystick in both ports.`;
           return port === null ? `${name} is in no port.` : `${name} is the joystick in port ${port + 1}.`;
         });
         return [names, ...places].join(' ');
@@ -1122,7 +1215,9 @@ export const en = {
     or: ' or ',
     directions: 'Directions',
     diagonals: 'Diagonals',
-    padDirections: 'directional pad or left stick of the gamepad',
+    padGroup: { dpad: 'directional pad', left: 'left stick', right: 'right stick' },
+    padGroupDirection: (group: string, direction: 'up' | 'down' | 'left' | 'right'): string => `${group} ${direction}`,
+    ofPad: (names: string): string => `${names} of the gamepad`,
     /** By their number in the browsers' standard layout. */
     padButton: [
       'lower button (A or cross)',
@@ -1133,10 +1228,17 @@ export const en = {
       'right shoulder button',
       'left trigger',
       'right trigger',
+      'View, Share or Create button',
+      'start button (Options or Menu)',
+      'left stick, pressed in',
+      'right stick, pressed in',
     ] as readonly string[],
     /** The same, as a PlayStation controller names them (requirement IN-11). */
-    padButtonPlayStation: ['cross ✕', 'circle ○', 'square □', 'triangle △', 'L1', 'R1', 'L2', 'R2'] as readonly string[],
-    padStick: 'right stick of the gamepad',
+    padButtonPlayStation: ['cross ✕', 'circle ○', 'square □', 'triangle △', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3'] as readonly string[],
+    profile: (name: string): string => `Profile: ${name}.`,
+    profileOwnControls: (name: string): string => `${name}, with earlier changes`,
+    keyNothing: 'Nothing',
+    padKeysHeading: 'Amiga keys on the gamepad',
     padMenuHeading: 'Gamepad and the overlay',
     /** Requirement IN-9: how a gamepad works the overlay. */
     padMenu: (start: string, press: string, back: string) =>
@@ -1170,7 +1272,7 @@ export const en = {
       ] as const,
     does: 'On the Amiga',
     with: 'You use',
-    change: 'To change this, open "Settings". A game of the library remembers it.',
+    change: 'To choose another profile, open "Settings". What a profile does is changed on the Profiles view.',
     mapHeading: 'Keyboard map',
   },
 

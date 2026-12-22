@@ -288,7 +288,7 @@ async function buildHelpPage(
     idPrefix: `guide-${prefix}`,
     ...idsOf(originalHeadings),
     resolveLink: (href) => {
-      const view = /^view:(library|machine|roms|storage|help)$/.exec(href)?.[1];
+      const view = /^view:(library|machine|profiles|roms|storage|help)$/.exec(href)?.[1];
       if (view !== undefined) return { href: `#/${view}`, external: false };
       if (href.startsWith('#')) {
         if (!known.includes(href.slice(1))) fail(`web/docs/${file} links to ${href}, which Help does not have.`);

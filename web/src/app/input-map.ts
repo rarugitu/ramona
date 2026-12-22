@@ -164,7 +164,7 @@ export class EscapeGuard {
 
 /** Which keys are down in the machine, and what each keyboard event changes about that. */
 export class KeyboardInput {
-  readonly #codes: ReadonlyMap<string, number>;
+  #codes: ReadonlyMap<string, number | null>;
   readonly #capsLockPerEvent: boolean;
   /** The keys that are down in the machine: the event's `code`, and the raw key code sent for it. */
   readonly #held = new Map<string, number>();
@@ -173,8 +173,8 @@ export class KeyboardInput {
   #layout: JoystickKeys;
   #joystickKeys: boolean;
 
-  /** `codes` is the core's table: from the `code` of a keyboard event to a raw key code. */
-  constructor(codes: ReadonlyMap<string, number>, options: KeyboardOptions = {}) {
+  /** `codes` is the core's table, with the changes of a control profile: from the `code` of a keyboard event to a raw key code, or to `null` for a key that does nothing. */
+  constructor(codes: ReadonlyMap<string, number | null>, options: KeyboardOptions = {}) {
     this.#codes = codes;
     this.#joystickKeys = options.joystickKeys ?? true;
     this.#layout = options.layout ?? JOYSTICK_KEYS;
@@ -217,6 +217,18 @@ export class KeyboardInput {
     return effects;
   }
 
+  /** Changes what the keys stand for. A key that is down and now stands for another one is let go. */
+  setCodes(codes: ReadonlyMap<string, number | null>): KeyEffect[] {
+    this.#codes = codes;
+    const effects: KeyEffect[] = [];
+    for (const [code, raw] of [...this.#held]) {
+      if (codes.get(code) === raw) continue;
+      this.#held.delete(code);
+      effects.push({ type: 'key', raw, down: false });
+    }
+    return effects;
+  }
+
   #capsLock(): KeyResult {
     // One press of the key. The Amiga's keyboard works the lock out itself
     // and tells the computer only when its light changes.
@@ -252,6 +264,7 @@ export class KeyboardInput {
     }
     const raw = this.#codes.get(event.code);
     if (raw === undefined) return NOT_OURS;
+    if (raw === null) return NOTHING;
     if (raw === CAPS_LOCK) return event.repeat === true ? NOTHING : this.#capsLock();
     // The browser repeats a key that is held; the Amiga does that itself.
     if (this.#held.has(event.code)) return NOTHING;

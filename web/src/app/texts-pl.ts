@@ -106,6 +106,7 @@ export const pl: Texts = {
   nav: {
     library: 'Biblioteka',
     machine: 'Maszyna',
+    profiles: 'Profile',
     roms: 'ROM-y',
     storage: 'Dane',
     help: 'Pomoc',
@@ -1084,6 +1085,68 @@ export const pl: Texts = {
     goneCloseTip: 'Ukrywa tę informację. Niczego nie przywraca.',
   },
 
+  profiles: {
+    heading: 'Profile',
+    intro: 'Profil mówi, co robią w grze gamepad i klawiatura. Wybierz go dla każdego portu kontrolera w widoku Maszyna albo w szczegółach gry. Zmiana tutaj działa od razu, w każdej grze, która używa profilu.',
+    connected: (names: readonly string[]): string => `Podłączono: ${names.join(', ')}. Naciśnij przycisk lub porusz gałką, a jej wiersz poniżej się zaznaczy.`,
+    notConnected: 'Podłącz gamepad i naciśnij jeden z jego przycisków: to, co naciskasz, będzie zaznaczone poniżej.',
+    own: 'Twoje profile',
+    ownNone: 'Jeszcze żadnego. Utwórz nowy albo skopiuj jeden z poniższych.',
+    ready: 'Z Ramony',
+    openTip: (name: string): string => `Pokazuje profil „${name}”.`,
+    inPort: (port: number): string => `teraz w porcie ${port}`,
+    defaultMark: { keyboard: 'automatyczny dla klawiatury', playstation: 'automatyczny dla PlayStation', other: 'automatyczny dla innych gamepadów' },
+    create: 'Nowy profil',
+    createTip: 'Tworzy twój własny profil, na początku taki jak „Standardowy”.',
+    newName: 'Mój profil',
+    made: (name: string): string => `Profil „${name}” jest utworzony. Nadaj mu nazwę i zmień go według uznania.`,
+    full: 'Nie ma miejsca na więcej profili. Najpierw usuń któryś.',
+    notStored: 'Przeglądarka nie zapisała zmiany: zniknie po zamknięciu Ramony.',
+
+    name: 'Nazwa',
+    nameEmpty: 'Profil musi mieć nazwę.',
+    nameTaken: 'Inny profil ma już tę nazwę. Wybierz inną.',
+    readyFixed: 'Ten profil jest częścią Ramony i pozostaje taki, jaki jest. Aby coś zmienić, zrób kopię.',
+    copyReady: 'Zrób kopię do zmiany',
+    copy: 'Zrób kopię',
+    copyTip: 'Tworzy twój własny profil, na początku taki jak ten.',
+    copyName: (name: string): string => `${name}, moja kopia`,
+    remove: 'Usuń',
+    removeTip: 'Najpierw pyta, a potem usuwa ten profil.',
+    removeAsk: (name: string): string => `Usunąć profil „${name}”? Gry, które go używają, dostaną profil automatyczny.`,
+    removeYes: 'Usuń profil',
+    removeYesTip: 'Usuwa profil na dobre.',
+    removed: (name: string): string => `Profil „${name}” jest usunięty.`,
+    cancel: 'Anuluj',
+    cancelTip: 'Niczego nie zmienia.',
+
+    defaults: 'Wybór automatyczny',
+    defaultsHint: 'Port ustawiony na „Automatycznie” dostaje ten profil dla:',
+    defaultFor: { keyboard: 'Klawiatury', playstation: 'Kontrolerów PlayStation', other: 'Innych gamepadów' },
+
+    gamepad: 'Gamepad',
+    gamepadHint: '„W górę” na przycisku jest dla gier platformowych, w których się nim skacze. „Drugi ogień” jest dla gier, które używają dwóch przycisków. Przycisk start (Options lub Menu) zawsze otwiera nakładkę na obraz.',
+
+    joystick: 'Joystick na klawiaturze',
+    joystickHint: 'Te klawisze poruszają joystickiem i nie trafiają do klawiatury Amigi.',
+
+    map: 'Mapowanie klawiszy',
+    mapHint: 'Każdy inny klawisz to klawisz Amigi w tym samym miejscu. Tutaj twój klawisz może zastąpić inny.',
+    mapNone: 'Żaden klawisz nie jest zmieniony.',
+    mapAdd: 'Dodaj klawisz',
+    mapAddTip: 'Naciśnij ten przycisk, a potem klawisz swojej klawiatury, który ma zastąpić inny.',
+    mapPress: 'Naciśnij klawisz…',
+    mapAsk: 'Naciśnij klawisz swojej klawiatury albo Esc, aby niczego nie zmieniać.',
+    mapCannot: 'Tego klawisza nie można zmienić. Wybierz inny.',
+    mapThere: (key: string): string => `${key} jest już na liście.`,
+    mapAdded: (key: string): string => `${key} jest na liście. Wybierz klawisz Amigi, który ma zastąpić.`,
+    mapKey: (key: string): string => `${key} to klawisz Amigi`,
+    mapRemove: 'Usuń',
+    mapRemoveTip: (key: string): string => `${key} będzie znów zwykłym klawiszem.`,
+    mapRemoveNamed: (key: string): string => `Usuń: ${key}`,
+    mapRemoved: (key: string): string => `${key} jest znów zwykłym klawiszem.`,
+  },
+
   setup: {
     kickstart: 'Kickstart',
     kickstartAutomatic: (using: string | null): string => (using === null ? 'Automatycznie' : `Automatycznie: ${using}`),
@@ -1117,15 +1180,21 @@ export const pl: Texts = {
       'Gdy maszyna czyta dyskietkę, działa tak szybko, jak pozwala to urządzenie. Muzyka i animacja są wtedy za szybkie, dopóki wczytywanie się nie skończy. Wyłącz to dla gry, która się z tym nie wczytuje albo działa źle.',
 
     portLabel: (port: number): string => `Port kontrolera ${port}`,
-    portOption: {
-      mouse: 'Mysz',
-      joystick: 'Joystick: klawisze lub gamepad',
-      keys: 'Joystick: tylko klawisze',
-      gamepad: 'Joystick: tylko gamepad',
-      none: 'Nic',
-    },
-    portsHint:
-      'Większość gier chce myszy w porcie 1 i joysticka w porcie 2. Jest jedna mysz i jeden zestaw klawiszy joysticka: jeśli wybierzesz to, co ma drugi port, porty zamienią się ustawieniami.',
+    portOption: { mouse: 'Mysz', none: 'Nic' },
+    portProfiles: 'Joystick lub gamepad, z profilem',
+    portForced: (port: number): string => `Joystick, z profilu w porcie ${port}`,
+    portForcedHint: (name: string, port: number): string => `„${name}” używa obu portów, więc w porcie ${port} też jest joystick, a nie mysz.`,
+    portsHint: 'Większość gier chce myszy w porcie 1 i joysticka w porcie 2. Mysz jest jedna: jeśli wybierzesz ją tutaj, a ma ją drugi port, porty zamienią się miejscami.',
+    playedWithLabel: (port: number): string => `W porcie ${port} gra się przez`,
+    playedWith: { joystick: 'Klawiaturę i gamepad', keys: 'Tylko klawiaturę', gamepad: 'Tylko gamepad' },
+    editProfiles: 'Otwórz profile, aby zmienić działanie przycisków i klawiszy',
+    editProfilesHint: 'Działanie przycisków i klawiszy zmienia się w widoku Profile.',
+    ownControls: 'We wcześniejszej wersji Ramony zmieniono tu klawisze lub przyciski. Nadal działają, gdy profil jest automatyczny.',
+    ownControlsKeep: 'Zrób z nich profil',
+    ownControlsKeepTip: 'Zapisuje te klawisze i przyciski jako twój własny profil i wybiera go tutaj.',
+    ownControlsForget: 'Zapomnij je',
+    ownControlsForgetTip: 'Wraca do tego, co mówi profil automatyczny.',
+    ownControlsName: 'Moje sterowanie',
     joystickKeys: (layout: string, mac: boolean, port: number): string =>
       `${
         {
@@ -1176,18 +1245,41 @@ export const pl: Texts = {
       },
     },
 
-    padSummary: 'Przyciski gamepada',
-    padHint:
-      'Krzyżak i lewa gałka to kierunki. „W górę” na przycisku jest dla gier platformowych, w których się nim skacze. „Drugi ogień” jest dla gier, które używają dwóch przycisków. Przycisk start (Options lub Menu) otwiera nakładkę na obraz.',
-    padAction: { fire: 'Ogień', fire2: 'Drugi ogień', up: 'W górę', 'mouse-left': 'Lewy przycisk myszy', 'mouse-right': 'Prawy przycisk myszy', none: 'Nic' },
-    padMouse: 'Prawa gałka porusza myszą',
-    padMouseHint: 'W porcie z myszą. Na początku jej przyciskami są spusty.',
+    padMouseSpeed: 'Szybkość myszy',
+    padMouseSpeedOption: { slow: 'Wolna', normal: 'Zwykła', fast: 'Szybka' },
+    groupAction: {
+      joystick: 'Joystick',
+      port1: 'Joystick w porcie 1',
+      port2: 'Joystick w porcie 2',
+      mouse: 'Porusza myszą',
+      each: 'Każdy kierunek osobno',
+      none: 'Nic',
+    },
+    padActionGroup: { own: 'Joystick', port1: 'Joystick w porcie 1', port2: 'Joystick w porcie 2', mouse: 'Mysz', keys: 'Klawiatura Amigi' },
+    padActionPort: (name: string, port: number): string => `${name}, port ${port}`,
+    padActionKey: (legend: string): string => `Klawisz: ${legend}`,
+    padAction: { 'mouse-left': 'Lewy przycisk myszy', 'mouse-right': 'Prawy przycisk myszy', none: 'Nic' },
 
-    gamepads: (usable: readonly string[], ports: readonly (number | null)[], unknown: readonly string[]): string => {
+    profileAutomatic: (name: string): string => `Automatycznie: ${name}`,
+    profileReady: 'Z Ramony',
+    profileOwn: 'Twoje własne',
+    readyProfile: {
+      standard: { name: 'Standardowy', hint: 'Krzyżak i lewa gałka to joystick, cztery przyciski to ogień, a prawa gałka to mysz.' },
+      platform: { name: 'Gry platformowe', hint: 'Dolny przycisk to „w górę”, czyli skok. Przyciski obok niego to ogień, a górny to drugi ogień.' },
+      mouse: { name: 'Gry na mysz', hint: 'Obie gałki poruszają myszą. Dolny i prawy przycisk to jej przyciski, tak jak spusty.' },
+      pinball: {
+        name: 'Pinball na klawiaturze',
+        hint: 'Przyciski na ramionach i spusty to dwa klawisze Shift, kierunki to klawisze kursora, a dolny przycisk to spacja. Gry się różnią: pomoc gry mówi, jakich klawiszy używa.',
+      },
+      split: { name: 'Dwa joysticki w jednym gamepadzie', hint: 'Lewa połowa to joystick w porcie 1, a prawa to joystick w porcie 2.' },
+    },
+
+    gamepads: (usable: readonly string[], ports: readonly (number | 'both' | null)[], unknown: readonly string[]): string => {
       if (usable.length > 0) {
         const names = `${usable.length === 1 ? 'Podłączony gamepad' : 'Podłączone gamepady'}: ${usable.join(', ')}.`;
         const places = usable.map((name, index) => {
           const port = ports[index] ?? null;
+          if (port === 'both') return `${name} jest joystickiem w obu portach.`;
           return port === null ? `${name} nie jest w żadnym porcie.` : `${name} jest joystickiem w porcie ${port + 1}.`;
         });
         return [names, ...places].join(' ');
@@ -1203,7 +1295,9 @@ export const pl: Texts = {
     or: ' lub ',
     directions: 'Kierunki',
     diagonals: 'Skosy',
-    padDirections: 'krzyżak lub lewa gałka gamepada',
+    padGroup: { dpad: 'krzyżak', left: 'lewa gałka', right: 'prawa gałka' },
+    padGroupDirection: (group: string, direction: 'up' | 'down' | 'left' | 'right'): string => `${group} ${{ up: 'w górę', down: 'w dół', left: 'w lewo', right: 'w prawo' }[direction]}`,
+    ofPad: (names: string): string => `${names} gamepada`,
     padButton: [
       'dolny przycisk (A lub krzyżyk)',
       'prawy przycisk (B lub kółko)',
@@ -1213,9 +1307,16 @@ export const pl: Texts = {
       'prawy przycisk na ramieniu',
       'lewy spust',
       'prawy spust',
+      'przycisk View, Share lub Create',
+      'przycisk start (Options lub Menu)',
+      'wciśnięta lewa gałka',
+      'wciśnięta prawa gałka',
     ] as readonly string[],
-    padButtonPlayStation: ['krzyżyk ✕', 'kółko ○', 'kwadrat □', 'trójkąt △', 'L1', 'R1', 'L2', 'R2'] as readonly string[],
-    padStick: 'prawa gałka gamepada',
+    padButtonPlayStation: ['krzyżyk ✕', 'kółko ○', 'kwadrat □', 'trójkąt △', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3'] as readonly string[],
+    profile: (name: string): string => `Profil: ${name}.`,
+    profileOwnControls: (name: string): string => `${name}, z wcześniejszymi zmianami`,
+    keyNothing: 'Nic',
+    padKeysHeading: 'Klawisze Amigi na gamepadzie',
     padMenuHeading: 'Gamepad i nakładka',
     padMenu: (start: string, press: string, back: string) =>
       [
@@ -1248,7 +1349,7 @@ export const pl: Texts = {
       ] as const,
     does: 'Na Amidze',
     with: 'Używasz',
-    change: 'Aby to zmienić, otwórz „Ustawienia”. Gra z biblioteki to zapamięta.',
+    change: 'Inny profil wybiera się w „Ustawieniach”. Działanie profilu zmienia się w widoku Profile.',
     mapHeading: 'Mapa klawiatury',
   },
 

@@ -10,7 +10,7 @@ import { diskBytes } from '../disks.ts';
 import { LONG_FIELD_COLOUR, SHORT_FIELD_COLOUR, testRomColour, WINDOW_COLOUR } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, openApp, watchErrors, watchRequests } from './helpers.ts';
-import { screenshots } from './library-helpers.ts';
+import { makeProfile, screenshots } from './library-helpers.ts';
 import { expectPicture, MOD, openMachineWithTestRom, pictureColour, startMachine, statusNumber } from './machine-helpers.ts';
 
 const overlay = (page: Page): Locator => page.locator('.overlay');
@@ -459,7 +459,10 @@ test('on a Mac the keys have the names and the uses they have there', async ({ p
   const view = page.locator('#view-machine');
   await expect(view).toContainText('Control+Option+K gives it back to the page');
   await expect(view).not.toContainText(/Ctrl\+Alt|Control\+Alt/);
-  await view.getByLabel('Joystick keys', { exact: true }).selectOption({ label: 'Arrow keys, right Control or right Option fires' });
+  const profile = await makeProfile(page, 'Mac');
+  await profile.getByLabel('Joystick keys', { exact: true }).selectOption({ label: 'Arrow keys, right Control or right Option fires' });
+  await page.goto('app/#/machine');
+  await view.getByLabel('Controller port 2', { exact: true }).selectOption({ label: 'Mac' });
   await startMachine(page);
   await expectPicture(page, testRomColour());
   await page.keyboard.down('AltRight');
@@ -482,8 +485,12 @@ test('the joystick keys can be changed, also to keys of the user’s own, and ar
   await expect(status(page)).toHaveAttribute('data-phase', 'running');
   await expectPicture(page, testRomColour());
   const view = page.locator('#view-machine');
-  const layout = view.getByLabel('Joystick keys', { exact: true });
+  const port = view.getByLabel('Controller port 2', { exact: true });
+  const profile = await makeProfile(page, 'Letters');
+  const layout = profile.getByLabel('Joystick keys', { exact: true });
   await layout.selectOption('wasd-space');
+  await page.goto('app/#/machine');
+  await port.selectOption({ label: 'Letters' });
   await expect(view.getByRole('checkbox', { name: 'W, A, S, D and space bar are the joystick in port 2' })).toBeChecked();
   await screen(page).focus();
   await page.keyboard.down('KeyD');
@@ -492,19 +499,22 @@ test('the joystick keys can be changed, also to keys of the user’s own, and ar
   await page.keyboard.press('ArrowRight');
   await expectPicture(page, wentUp(0x4e), 'the arrow key is a key of the Amiga');
 
+  // A change of the profile counts at once, in the game that is on.
+  await page.goto('app/#/profiles');
   await layout.selectOption('custom');
-  await view.getByRole('button', { name: 'Right: Right arrow' }).click();
-  await expect(view.getByRole('button', { name: 'Right: press a key…' })).toBeFocused();
+  await profile.getByRole('button', { name: 'Right: Right arrow' }).click();
+  await expect(profile.getByRole('button', { name: 'Right: press a key…' })).toBeFocused();
   await page.keyboard.press('KeyL');
-  await expect(view.getByRole('button', { name: 'Right: L', exact: true })).toBeVisible();
+  await expect(profile.getByRole('button', { name: 'Right: L', exact: true })).toBeVisible();
   // The space bar can be given away and taken back without pressing the button by itself.
-  await view.getByRole('button', { name: 'Fire: Space bar' }).click();
+  await profile.getByRole('button', { name: 'Fire: Space bar' }).click();
   await page.keyboard.press('Escape');
-  await expect(view.getByRole('button', { name: 'Fire: Space bar' })).toBeVisible();
-  await view.getByRole('button', { name: 'Up: Up arrow' }).click();
+  await expect(profile.getByRole('button', { name: 'Fire: Space bar' })).toBeVisible();
+  await profile.getByRole('button', { name: 'Up: Up arrow' }).click();
   await page.keyboard.press('Space');
-  await expect(view.getByRole('button', { name: 'Up: Space bar' })).toBeVisible();
-  await expect(view.getByRole('button', { name: 'Fire: Up arrow' })).toBeVisible();
+  await expect(profile.getByRole('button', { name: 'Up: Space bar' })).toBeVisible();
+  await expect(profile.getByRole('button', { name: 'Fire: Up arrow' })).toBeVisible();
+  await page.goto('app/#/machine');
   await screen(page).focus();
   await page.keyboard.down('KeyL');
   await expectPicture(page, testRomColour({ right: true, lastKey: 0xce }), 'L steers right');
@@ -514,12 +524,11 @@ test('the joystick keys can be changed, also to keys of the user’s own, and ar
   await page.getByRole('button', { name: 'Quit to the library', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
   await page.goto(page.url().replace(/#.*/, '#/machine'));
-  await layout.selectOption('numpad');
+  await port.selectOption('mouse');
   await page.goto(page.url().replace(/#.*/, '#/library'));
   await page.reload();
   await page.getByRole('button', { name: 'Details of Lone Star' }).click();
-  await expect(page.locator('#library-games').getByLabel('Joystick keys', { exact: true })).toHaveValue('custom');
-  await expect(page.locator('#library-games').getByRole('button', { name: 'Right: L', exact: true })).toBeVisible();
+  await expect(page.locator('#library-games').getByLabel('Controller port 2', { exact: true }).locator('option:checked')).toHaveText('Letters');
 });
 
 test('a gamepad is the joystick as soon as it is connected, also during a game', async ({ page, installHooks, coreFacts }, testInfo) => {

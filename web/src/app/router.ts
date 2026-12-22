@@ -2,7 +2,7 @@
 // `#/help/aros-rom`: that needs nothing from the host and works in any
 // folder (constraint A2 in PRD section 9).
 
-export const VIEWS = ['library', 'machine', 'roms', 'storage', 'help'] as const;
+export const VIEWS = ['library', 'machine', 'profiles', 'roms', 'storage', 'help'] as const;
 export type ViewName = (typeof VIEWS)[number];
 
 export interface Route {

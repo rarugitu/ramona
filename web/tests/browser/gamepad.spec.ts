@@ -9,7 +9,7 @@ import type { Locator, Page } from '@playwright/test';
 import { bothPortsColour, secondFireColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, watchErrors } from './helpers.ts';
-import { overlayButton, screenshots } from './library-helpers.ts';
+import { makeProfile, overlayButton, screenshots } from './library-helpers.ts';
 import { expectPicture, openMachineWithTestRom, pictureColour, startMachine } from './machine-helpers.ts';
 import { connectPad, flickStick, installPads, MADE_UP_PADS, nextPictures, padId, pressPad, pushStick, tapPad } from './pad-helpers.ts';
 
@@ -134,15 +134,16 @@ test('the right stick moves the mouse and the left trigger is its left button, n
   const again = await moved('the game has the stick again');
 
   // Without the stick as the mouse.
-  const pads = view.locator('.pad-fields').first();
-  await pads.locator('summary').click();
-  const stick = pads.getByRole('checkbox', { name: 'The right stick moves the mouse' });
-  await expect(stick).toBeChecked();
-  await stick.uncheck();
+  const pads = await makeProfile(page, 'No mouse');
+  const stick = pads.getByLabel('Right stick', { exact: true });
+  await expect(stick).toHaveValue('mouse');
+  await stick.selectOption('none');
+  await expect(pads.getByLabel('Left trigger', { exact: true })).toHaveValue('mouse-left');
+  await page.goto('app/#/machine');
+  await view.getByLabel('Controller port 2', { exact: true }).selectOption({ label: 'No mouse' });
   await pushStick(page, 0, 1, 1, 0.6);
   await expectStill(page, again, 'the stick is not the mouse');
   await pushStick(page, 0, 1, 0, 0);
-  await expect(pads.getByLabel('Left trigger', { exact: true })).toHaveValue('mouse-left');
   await expectBasicAccessibility(page);
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);
@@ -169,12 +170,13 @@ test('a PlayStation controller: its buttons go by its own names, and R2 is the r
   await expectPicture(page, secondFireColour(false, false));
 
   // The settings name the buttons as the controller does.
-  const pads = view.locator('.pad-fields').first();
-  await pads.locator('summary').click();
+  await page.goto('app/#/profiles');
+  const pads = page.locator('#view-profiles .profile-editor');
   await expect(pads.getByLabel('Cross ✕', { exact: true })).toHaveValue('fire');
   await expect(pads.getByLabel('L1', { exact: true })).toHaveValue('fire2');
   await expect(pads.getByLabel('R2', { exact: true })).toHaveValue('mouse-right');
-  await screenshots(page, 'machine-playstation-buttons', pads);
+  await screenshots(page, 'profiles-playstation-buttons', pads);
+  await page.goto('app/#/machine');
 
   // So does the panel of the controls, which says how the overlay is worked.
   await tapPad(page, 0, OPTIONS);

@@ -88,20 +88,32 @@ If a file looks like a Kickstart ROM and Ramona does not know it, the report on 
 
 ## Controls
 
-- The mouse is in port 1 and the joystick in port 2, both at once. "Controller port 1" and "Controller port 2" under "Sound, controls and picture" change that: each port can have the mouse, the keys, a gamepad, both as one joystick, or nothing.
+- The mouse is in port 1 and the joystick in port 2, both at once. "Controller port 1" and "Controller port 2" under "Sound, controls and picture" change that: each port can have the mouse, nothing, or a joystick with a profile. "Port 2 is played with" says whether that joystick is the keyboard, a gamepad, or both.
 - Click the picture to play with the mouse. Esc gives the mouse back, and does not reach the game then. To send Esc to the game all the same, use its shortcut in the [keyboard map](#keyboard) or the button "Esc" of "Show Amiga keys below the picture". A game that needs no mouse can have "Nothing" in port 1: then the picture does not take the mouse at all.
-- The joystick is on the arrow keys with the space bar as the fire button. Other layouts, and keys of your own choice, are under "Sound, controls and picture" on the Machine view.
-- A gamepad is the joystick too. Connect it and press one of its buttons: browsers report a gamepad only then. "Buttons of the gamepad" says what each button does.
+- The joystick is on the arrow keys with the space bar as the fire button. Other layouts, and keys of your own choice, are in a profile.
+- A gamepad is the joystick too. Connect it and press one of its buttons: browsers report a gamepad only then.
+- A profile says what a gamepad and the keyboard do. "Automatic" suits most games. There are ready ones for platform games, for games played with the mouse, for pinball games on the keyboard, and for two joysticks in one gamepad. You make your own on the [Profiles view](view:profiles).
 - Many games jump with "up". "One more key for up" puts it on a key of your choice, and a button of the gamepad can be "up" as well.
 - Some games use a second fire button. It is on the End key and on the two shoulder buttons of a gamepad. If your keyboard has no End key, or another key is handier, "Key for the second fire button" changes it. The four buttons on the right of a gamepad all stay the ordinary fire button.
-- A gamepad moves the mouse too: the right stick is the pointer, the left trigger the left mouse button and the right trigger the right one. "The right stick moves the mouse" under "Buttons of the gamepad" switches the stick off for games that need no mouse.
+- A gamepad moves the mouse too: the right stick is the pointer, the left trigger the left mouse button and the right trigger the right one. In a profile of your own you can set "Right stick" to "Nothing" for games that need no mouse, and "Speed of the mouse" makes the pointer slower or faster.
 - You can play without the keyboard. The start button of a gamepad (Options on a PlayStation controller, Menu or Start on others) opens the overlay. The directional pad or the left stick then moves from button to button, the lower button (A or cross) chooses, and the right button (B or circle) goes back, as Esc does. The start button leads back to the game. While the overlay has the gamepad, the game gets none of its buttons.
-- A PlayStation controller works in every browser through the standard layout. With one connected, Ramona names its buttons as the controller does: cross, circle, square, triangle, L1, R1, L2 and R2. Its touchpad, light bar and motion sensors are not used: browsers do not pass them to a page.
+- A PlayStation controller works in every browser through the standard layout. With one connected, Ramona names its buttons as the controller does: cross, circle, square, triangle, L1, R1, L2, R2, Create, L3 and R3. Its touchpad, light bar and motion sensors are not used: browsers do not pass them to a page.
 - A game remembers its controls. "Controls" in the overlay shows how the game you play is controlled now.
 - During play, move the pointer to the lower part of the picture, or touch the picture, for the overlay with pause, saves, disks and settings.
 - The lights below the picture show which disk drive is working, in full screen too.
 
 The [keyboard map and the shortcuts](#keyboard) have a section of their own.
+
+## Profiles
+
+The [Profiles view](view:profiles) lists your profiles and the ones that come with Ramona. Those of Ramona stay as they are: "Make a copy to change" gives you one of your own. "New profile" starts like "Standard". Every change is stored at once and counts in every game that uses the profile, also in the one that is on.
+
+- **Gamepad:** each button, the directional pad and both sticks can be the joystick, the mouse, a key of the Amiga such as F1, or nothing. "Each direction on its own" turns the directional pad or a stick into four buttons. Press something on the gamepad and its line is marked.
+- **Joystick on the keyboard:** the keys that are the joystick, one more key for "up", and the key for the second fire button.
+- **Key mapping:** "Add a key", press a key of your keyboard, and choose the Amiga key it stands for. "Nothing" switches the key off.
+- **Automatic choice:** a profile can be the one that "Automatic" means for the keyboard, for PlayStation controllers or for other gamepads.
+
+Choose the profile for "Controller port 1" and "Controller port 2" on the Machine view, or in the details of a game, which then remembers it. "Two joysticks in one gamepad" uses both ports, so the mouse is not connected then.
 
 ## Troubleshooting
 

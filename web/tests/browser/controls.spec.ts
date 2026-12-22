@@ -6,7 +6,7 @@ import { diskBytes } from '../disks.ts';
 import { bothPortsColour, secondFireColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, watchErrors } from './helpers.ts';
-import { addGames, game, openDetails, overlayButton, screenshots } from './library-helpers.ts';
+import { addGames, makeProfile, openDetails, overlayButton, screenshots } from './library-helpers.ts';
 import { expectPicture, MOD, openMachineWithTestRom, startMachine } from './machine-helpers.ts';
 import { connectPad, installPads, MADE_UP_PADS, pressPad } from './pad-helpers.ts';
 
@@ -19,13 +19,19 @@ test('two play at once: one with the keys and one with a gamepad, or with two ga
   const port1 = view.getByLabel('Controller port 1', { exact: true });
   const port2 = view.getByLabel('Controller port 2', { exact: true });
   await expect(port1).toHaveValue('mouse');
-  await expect(port2).toHaveValue('joystick');
+  await expect(port2).toHaveValue('automatic');
+  const with1 = view.getByLabel('Port 1 is played with', { exact: true });
+  const with2 = view.getByLabel('Port 2 is played with', { exact: true });
+  await expect(with1).toBeHidden();
+  await expect(with2).toHaveValue('joystick');
   await startMachine(page);
   await expectPicture(page, bothPortsColour({}));
 
   // The keys go to port 1 and leave port 2 to the gamepad.
-  await port2.selectOption('gamepad');
-  await port1.selectOption('keys');
+  await port1.selectOption('automatic');
+  await expect(with1).toHaveValue('gamepad');
+  await with1.selectOption('keys');
+  await expect(with2).toHaveValue('gamepad');
   await expect(view.getByRole('checkbox', { name: 'Arrow keys and space bar are the joystick in port 1' })).toBeChecked();
   await connectPad(page, 0, true);
   const note = view.locator('.gamepad-note');
@@ -44,8 +50,8 @@ test('two play at once: one with the keys and one with a gamepad, or with two ga
   await expectPicture(page, bothPortsColour({}));
 
   // Two gamepads: the first in port 2, the second in port 1. The keys are the Amiga's again.
-  await port1.selectOption('gamepad');
-  await expect(view.getByLabel('Joystick keys', { exact: true })).toBeHidden();
+  await with1.selectOption('gamepad');
+  await expect(view.getByRole('checkbox', { name: /joystick in port/ })).toBeHidden();
   await connectPad(page, 1, true);
   await expect(note).toContainText('One is the joystick in port 2. Two is the joystick in port 1.');
   await pressPad(page, 0, 14, true);
@@ -62,7 +68,8 @@ test('two play at once: one with the keys and one with a gamepad, or with two ga
   // What the other port has changes places with it.
   await port1.selectOption('mouse');
   await port2.selectOption('mouse');
-  await expect(port1).toHaveValue('gamepad');
+  await expect(port1).toHaveValue('automatic');
+  await expect(with1).toHaveValue('gamepad');
   expect(errors).toEqual([]);
 });
 
@@ -76,22 +83,21 @@ test('"up" on a key and on a button of the gamepad, kept for the game, and the c
     { name: 'Jumper.adf', bytes: diskBytes(5) },
     { name: 'Lone Star.adf', bytes: diskBytes(3) },
   ]);
-  // Set up in the details of the game, with the keyboard.
-  const card = await openDetails(page, 'Jumper');
-  await card.getByRole('button', { name: 'One more key for up: none' }).focus();
+  // A profile, made with the keyboard, and chosen in the details of the game.
+  const profile = await makeProfile(page, 'Jump');
+  await profile.getByRole('button', { name: 'One more key for up: none' }).focus();
   await page.keyboard.press('Enter');
-  await expect(card.getByRole('button', { name: 'One more key for up: press a key…' })).toBeFocused();
+  await expect(profile.getByRole('button', { name: 'One more key for up: press a key…' })).toBeFocused();
   // A key the joystick has already is refused; another one is taken.
   await page.keyboard.press('Space');
-  await expect(card.locator('.joystick-fields')).toContainText('Space bar is a key of the joystick already.');
+  await expect(profile).toContainText('Space bar is a key of the joystick already.');
   await page.keyboard.press('KeyX');
-  const upKey = card.getByRole('button', { name: 'One more key for up: X', exact: true });
-  await expect(upKey).toBeFocused();
-  await card.getByText('Buttons of the gamepad').click();
-  await card.getByLabel('Lower button (A or cross)').selectOption('up');
-  // The card was drawn anew, and the group is still open.
-  await expect(card.getByLabel('Lower button (A or cross)')).toHaveValue('up');
-  await expect(card.getByLabel('Lower button (A or cross)')).toBeVisible();
+  await expect(profile.getByRole('button', { name: 'One more key for up: X', exact: true })).toBeFocused();
+  await profile.getByLabel('Lower button (A or cross)').selectOption('up');
+  await page.goto('app/#/library');
+  const card = await openDetails(page, 'Jumper');
+  await card.getByLabel('Controller port 2', { exact: true }).selectOption({ label: 'Jump' });
+  await expect(card.getByLabel('Controller port 2', { exact: true }).locator('option:checked')).toHaveText('Jump');
   await screenshots(page, 'library-controls', card.locator('.joystick-fields'));
   await expectBasicAccessibility(page);
   await expectNoSidewaysScroll(page);
@@ -133,11 +139,8 @@ test('"up" on a key and on a button of the gamepad, kept for the game, and the c
   await page.getByRole('button', { name: 'Quit to the library', exact: true }).click();
   await expect(page.locator('#view-library')).toBeVisible();
   await page.reload();
-  await expect((await openDetails(page, 'Lone Star')).getByRole('button', { name: 'One more key for up: none' })).toBeVisible();
-  const again = await openDetails(page, 'Jumper');
-  await again.getByRole('button', { name: 'Remove it: the key added for up' }).click();
-  await expect(again.getByRole('button', { name: 'One more key for up: none' })).toBeVisible();
-  await expect(game(page, 'Jumper').locator('select').first()).toBeVisible();
+  await expect((await openDetails(page, 'Lone Star')).getByLabel('Controller port 2', { exact: true })).toHaveValue('automatic');
+  await expect((await openDetails(page, 'Jumper')).getByLabel('Controller port 2', { exact: true }).locator('option:checked')).toHaveText('Jump');
   expect(errors).toEqual([]);
 });
 
@@ -152,7 +155,6 @@ test('the second fire button: a key and the shoulder buttons, in both ports, kep
     { name: 'Lone Star.adf', bytes: diskBytes(3) },
   ]);
   const card = await openDetails(page, 'Two Buttons');
-  await expect(card.getByRole('button', { name: 'Key for the second fire button: End', exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'Play Two Buttons' }).click();
   await expectPicture(page, secondFireColour(false, false));
 
@@ -171,7 +173,7 @@ test('the second fire button: a key and the shoulder buttons, in both ports, kep
     await expectPicture(page, secondFireColour(false, false));
   }
 
-  // The panel names both; another key is chosen on the Machine view.
+  // The panel names both; another key is chosen on the Profiles view.
   const view = page.locator('#view-machine');
   await page.keyboard.press('Control+Alt+KeyO');
   await overlayButton(page, 'Controls').click();
@@ -179,15 +181,19 @@ test('the second fire button: a key and the shoulder buttons, in both ports, kep
   await expect(second).toContainText('End or left shoulder button');
   await screenshots(page, 'overlay-second-fire', page.locator('.controls-sheet'));
   await page.keyboard.press('Escape');
-  const key = view.locator('.joystick-fields').first().getByRole('button', { name: /^Key for the second fire button/ });
+  const profile = await makeProfile(page, 'Two');
+  const key = profile.getByRole('button', { name: /^Key for the second fire button/ });
+  await expect(key).toHaveText('Key for the second fire button: End');
   await key.click();
   await page.keyboard.press('Space');
-  await expect(view.locator('.joystick-fields').first()).toContainText('Space bar is a key of the joystick already.');
+  await expect(profile).toContainText('Space bar is a key of the joystick already.');
   await page.keyboard.press('KeyC');
   await expect(key).toHaveText('Key for the second fire button: C');
 
   // Port 1, with the keys.
-  await view.getByLabel('Controller port 1', { exact: true }).selectOption('keys');
+  await page.goto('app/#/machine');
+  await view.getByLabel('Controller port 1', { exact: true }).selectOption({ label: 'Two' });
+  await view.getByLabel('Port 1 is played with', { exact: true }).selectOption('keys');
   await page.locator('.screen').focus();
   await page.keyboard.down('KeyC');
   await expectPicture(page, secondFireColour(true, false), 'port 1');
@@ -198,12 +204,12 @@ test('the second fire button: a key and the shoulder buttons, in both ports, kep
   await page.getByRole('button', { name: 'Quit to the library', exact: true }).click();
   await expect(page.locator('#view-library')).toBeVisible();
   await page.reload();
-  await expect((await openDetails(page, 'Lone Star')).getByRole('button', { name: 'Key for the second fire button: End' })).toBeVisible();
-  const again = await openDetails(page, 'Two Buttons');
-  await expect(again.getByRole('button', { name: 'Key for the second fire button: C' })).toBeVisible();
-  await screenshots(page, 'library-second-fire', again.locator('.joystick-fields'));
-  await again.getByRole('button', { name: 'Remove it: the key for the second fire button' }).click();
-  await expect(again.getByRole('button', { name: 'Key for the second fire button: none' })).toBeVisible();
+  await expect((await openDetails(page, 'Lone Star')).getByLabel('Controller port 1', { exact: true })).toHaveValue('mouse');
+  await expect((await openDetails(page, 'Two Buttons')).getByLabel('Port 1 is played with', { exact: true })).toHaveValue('keys');
+  await page.goto('app/#/profiles');
+  await profile.locator('.profile-list').getByRole('button', { name: 'Two' }).first().click();
+  await profile.getByRole('button', { name: 'Remove it: the key for the second fire button' }).click();
+  await expect(profile.getByRole('button', { name: 'Key for the second fire button: none' })).toBeVisible();
   await expectBasicAccessibility(page);
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);

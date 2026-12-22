@@ -88,20 +88,32 @@ Jeśli plik wygląda jak ROM Kickstartu, a Ramona go nie zna, raport w widoku [R
 
 ## Sterowanie
 
-- Mysz jest w porcie 1, a joystick w porcie 2, oba jednocześnie. Zmieniają to „Port kontrolera 1” i „Port kontrolera 2” w sekcji „Dźwięk, sterowanie i obraz”: w każdym porcie może być mysz, klawisze, gamepad, klawisze i gamepad jako jeden joystick albo nic.
+- Mysz jest w porcie 1, a joystick w porcie 2, oba jednocześnie. Zmieniają to „Port kontrolera 1” i „Port kontrolera 2” w sekcji „Dźwięk, sterowanie i obraz”: w każdym porcie może być mysz, nic albo joystick z profilem. „W porcie 2 gra się przez” mówi, czy tym joystickiem jest klawiatura, gamepad, czy oba naraz.
 - Kliknij obraz, aby grać myszą. Esc oddaje mysz i wtedy nie trafia do gry. Aby mimo to wysłać Esc do gry, użyj jego skrótu z [mapy klawiatury](#keyboard) albo przycisku „Esc” z „Pokaż klawisze Amigi pod obrazem”. Gra, która nie potrzebuje myszy, może mieć w porcie 1 ustawione „Nic”: wtedy obraz w ogóle nie przejmuje myszy.
-- Joystick jest na klawiszach strzałek, a spacja jest przyciskiem ognia. Inne układy oraz wybrane przez ciebie klawisze są w sekcji „Dźwięk, sterowanie i obraz” w widoku Maszyna.
-- Gamepad również jest joystickiem. Podłącz go i naciśnij jeden z jego przycisków: przeglądarki zgłaszają gamepad dopiero wtedy. „Przyciski gamepada” mówią, co robi każdy przycisk.
+- Joystick jest na klawiszach strzałek, a spacja jest przyciskiem ognia. Inne układy oraz wybrane przez ciebie klawisze są w profilu.
+- Gamepad również jest joystickiem. Podłącz go i naciśnij jeden z jego przycisków: przeglądarki zgłaszają gamepad dopiero wtedy.
+- Profil mówi, co robią gamepad i klawiatura. „Automatycznie” pasuje do większości gier. Gotowe profile są dla gier platformowych, gier na mysz, pinballi na klawiaturze i dla dwóch joysticków w jednym gamepadzie. Własne robi się w widoku [Profile](view:profiles).
 - W wielu grach skacze się „w górę”. „Dodatkowy klawisz w górę” przypisuje ten kierunek do wybranego klawisza, a „w górę” może być też przyciskiem gamepada.
 - Niektóre gry używają drugiego przycisku ognia. Jest on na klawiszu End i na dwóch przyciskach ramion gamepada. Jeśli twoja klawiatura nie ma klawisza End albo inny klawisz jest wygodniejszy, możesz to zmienić w „Klawisz drugiego przycisku ognia”. Cztery przyciski po prawej stronie gamepada pozostają zwykłym przyciskiem ognia.
-- Gamepad porusza też myszą: prawa gałka to wskaźnik, lewy spust to lewy przycisk myszy, a prawy spust prawy. „Prawa gałka porusza myszą” w „Przyciskach gamepada” wyłącza gałkę w grach, które nie potrzebują myszy.
+- Gamepad porusza też myszą: prawa gałka to wskaźnik, lewy spust to lewy przycisk myszy, a prawy spust prawy. We własnym profilu możesz ustawić „Prawa gałka” na „Nic” dla gier, które nie potrzebują myszy, a „Szybkość myszy” zwalnia lub przyspiesza wskaźnik.
 - Można grać bez klawiatury. Przycisk start gamepada (Options na kontrolerze PlayStation, Menu lub Start na innych) otwiera nakładkę. Krzyżak lub lewa gałka przechodzą wtedy od przycisku do przycisku, dolny przycisk (A lub krzyżyk) wybiera, a prawy (B lub kółko) cofa, jak Esc. Przycisk start prowadzi z powrotem do gry. Gdy nakładka ma gamepad, gra nie dostaje żadnego z jego przycisków.
-- Kontroler PlayStation działa w każdej przeglądarce przez standardowy układ. Gdy jest podłączony, Ramona nazywa jego przyciski tak jak on: krzyżyk, kółko, kwadrat, trójkąt, L1, R1, L2 i R2. Jego panel dotykowy, pasek świetlny i czujniki ruchu nie są używane: przeglądarki nie przekazują ich stronie.
+- Kontroler PlayStation działa w każdej przeglądarce przez standardowy układ. Gdy jest podłączony, Ramona nazywa jego przyciski tak jak on: krzyżyk, kółko, kwadrat, trójkąt, L1, R1, L2, R2, Create, L3 i R3. Jego panel dotykowy, pasek świetlny i czujniki ruchu nie są używane: przeglądarki nie przekazują ich stronie.
 - Gra pamięta swoje sterowanie. „Sterowanie” w nakładce pokazuje, jak teraz steruje się grą, w którą grasz.
 - W trakcie gry przesuń wskaźnik do dolnej części obrazu albo dotknij obrazu, aby otworzyć nakładkę z pauzą, zapisami, dyskietkami i ustawieniami.
 - Diody pod obrazem pokazują, która stacja dyskietek pracuje, także na pełnym ekranie.
 
 [Mapa klawiatury i skróty](#keyboard) mają własną sekcję.
+
+## Profile
+
+Widok [Profile](view:profiles) pokazuje twoje profile i te, które są w Ramonie. Profile z Ramony pozostają takie, jakie są: „Zrób kopię do zmiany” daje ci własny. „Nowy profil” jest na początku taki jak „Standardowy”. Każda zmiana zapisuje się od razu i działa w każdej grze, która używa profilu, także w tej, która jest włączona.
+
+- **Gamepad:** każdy przycisk, krzyżak i obie gałki mogą być joystickiem, myszą, klawiszem Amigi, na przykład F1, albo niczym. „Każdy kierunek osobno” zamienia krzyżak lub gałkę w cztery przyciski. Naciśnij coś na gamepadzie, a jego wiersz się zaznaczy.
+- **Joystick na klawiaturze:** klawisze, które są joystickiem, dodatkowy klawisz w górę i klawisz drugiego przycisku ognia.
+- **Mapowanie klawiszy:** „Dodaj klawisz”, naciśnij klawisz swojej klawiatury i wybierz klawisz Amigi, który ma zastąpić. „Nic” wyłącza klawisz.
+- **Wybór automatyczny:** profil może być tym, co „Automatycznie” oznacza dla klawiatury, kontrolerów PlayStation albo innych gamepadów.
+
+Profil dla „Portu kontrolera 1” i „Portu kontrolera 2” wybierz w widoku Maszyna albo w szczegółach gry, która go wtedy pamięta. „Dwa joysticki w jednym gamepadzie” używa obu portów, więc mysz nie jest wtedy podłączona.
 
 ## Rozwiązywanie problemów
 

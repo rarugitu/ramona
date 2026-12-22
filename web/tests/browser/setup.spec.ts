@@ -6,7 +6,7 @@ import { diskBytes } from '../disks.ts';
 import { testRomColour } from '../test-rom.ts';
 import { expect, test } from './fixtures.ts';
 import { expectBasicAccessibility, expectNoSidewaysScroll, watchErrors } from './helpers.ts';
-import { addGames, game, openDetails, screenshots } from './library-helpers.ts';
+import { makeProfile, addGames, game, openDetails, screenshots } from './library-helpers.ts';
 import { expectPicture, openMachineWithTestRom } from './machine-helpers.ts';
 
 const PAIR = [
@@ -27,16 +27,20 @@ test('a running game is changed on the Machine view and in the library, and neit
   await expect(machine.getByLabel('Slow memory', { exact: true })).toBeDisabled();
   await expect(machine).toContainText('For Pair it can be changed in its details in the library as well');
 
+  const profile = await makeProfile(page, 'Numbers');
+  await profile.getByLabel('Joystick keys', { exact: true }).selectOption('numpad');
+  await page.goto('app/#/machine');
+
   // Changed here: the game has it.
-  await machine.getByLabel('Joystick keys', { exact: true }).selectOption('wasd-space');
+  await machine.getByLabel('Controller port 2', { exact: true }).selectOption('platform');
   // Changed in the library while the machine runs: the controls follow at once, the drives with the next start.
   await page.goto('app/#/library');
   const card = await openDetails(page, 'Pair');
-  await expect(card.getByLabel('Joystick keys', { exact: true })).toHaveValue('wasd-space');
-  await card.getByLabel('Joystick keys', { exact: true }).selectOption('numpad');
+  await expect(card.getByLabel('Controller port 2', { exact: true })).toHaveValue('platform');
+  await card.getByLabel('Controller port 2', { exact: true }).selectOption({ label: 'Numbers' });
   await card.getByRole('checkbox', { name: 'Second disk drive (DF1)' }).check();
   await page.goto('app/#/machine');
-  await expect(machine.getByLabel('Joystick keys', { exact: true })).toHaveValue('numpad');
+  await expect(machine.getByLabel('Controller port 2', { exact: true }).locator('option:checked')).toHaveText('Numbers');
   await page.locator('.screen').focus();
   await page.keyboard.down('Numpad6');
   await expectPicture(page, testRomColour({ right: true }));
@@ -67,7 +71,7 @@ test('the setup of the Machine view becomes a library entry with disks of its ow
   const machine = page.locator('#view-machine');
   await machine.getByLabel('Slow memory', { exact: true }).selectOption('0');
   await machine.getByRole('checkbox', { name: 'Second disk drive (DF1)' }).check();
-  await machine.getByLabel('Controller port 1', { exact: true }).selectOption('gamepad');
+  await machine.getByLabel('Controller port 1', { exact: true }).selectOption('platform');
   const drive = (number: number) => page.locator(`.drive[data-drive="${number}"]`);
   const insert = async (number: number, disk: string): Promise<void> => {
     await drive(number).locator('.drive-library select').selectOption({ label: disk });
@@ -97,7 +101,8 @@ test('the setup of the Machine view becomes a library entry with disks of its ow
   const card = await openDetails(page, 'Pair, two drives');
   await expect(card.getByLabel('Slow memory', { exact: true })).toHaveValue('0');
   await expect(card.getByRole('checkbox', { name: 'Start with disk 2 in DF1' })).toBeChecked();
-  await expect(card.getByLabel('Controller port 1', { exact: true })).toHaveValue('gamepad');
+  await expect(card.getByLabel('Controller port 1', { exact: true })).toHaveValue('platform');
+  await expect(card.getByLabel('Port 1 is played with', { exact: true })).toHaveValue('gamepad');
   const disks = card.locator('.game-disk');
   await expect(disks).toHaveCount(2);
   await expect(disks.nth(0).locator('.game-disk-name')).toHaveText('Disk 1: Pair (Disk 2 of 2).adf');

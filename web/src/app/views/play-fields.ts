@@ -1,19 +1,30 @@
 // The controls for what a machine is started and played with, used where
 // these settings are shown: the Machine view, the overlay over the picture,
-// and the details of a game in the library (requirements ADV-1, IN-4 and
+// and the details of a game in the library (requirements ADV-1, IN-7 and
 // LIB-9).
 
-import { gamepads } from '../input.ts';
-import { padButtonNames } from '../controls.ts';
-import { connect, deviceIn, gamepadPorts, joystickKeysOf, keysPort, mousePort, PAD_ACTIONS, PORT_DEVICES, PORTS, type PadAction, type PortDevice } from '../ports.ts';
+import {
+  changeProfiles,
+  chosenProfile,
+  controlProfiles,
+  freeName,
+  hasOwnControls,
+  ownControlsAsProfile,
+  resolveControls,
+  shownFamily,
+  withProfile,
+} from '../control-profiles.ts';
+import { automaticName, portProfileName } from '../controls.ts';
 import { button, h, setChildren, uniqueId } from '../dom.ts';
-import { assignable, assignKey, JOYSTICK_LAYOUTS, JOYSTICK_SWITCHES, type JoystickLayout, type JoystickSwitch } from '../joystick-layouts.ts';
-import { isMac, keyName } from '../keyboard-layout.ts';
+import { gamepads } from '../input.ts';
+import { isMac } from '../keyboard-layout.ts';
 import { chosenKickstart, kickstartChoices, kickstartFor, type MachineStatus } from '../machines.ts';
+import { READY_PROFILE_IDS } from '../pad-bindings.ts';
 import { changePlaySettings, playSettings, SCALINGS, type Scaling } from '../play-settings.ts';
+import { connect, connectProfile, DEFAULT_KEYS, deviceIn, keysPort, PORTS, profileIn, usesGamepad, usesKeys, type Port, type PortDevice } from '../ports.ts';
 import type { SessionSettings } from '../session-settings.ts';
 import { texts } from '../texts.ts';
-import { checkbox } from './common.ts';
+import { checkbox, field, viewLink } from './common.ts';
 
 const t = texts.setup;
 
@@ -33,17 +44,6 @@ export interface Fields {
   element: HTMLElement;
   /** Shows the values as they are now. */
   refresh(): void;
-}
-
-function field(label: string, control: HTMLElement, hint?: HTMLElement): HTMLElement {
-  const id = uniqueId('field');
-  control.id = id;
-  if (hint !== undefined) {
-    // Two fields may share a hint.
-    if (hint.id === '') hint.id = `${id}-hint`;
-    control.setAttribute('aria-describedby', hint.id);
-  }
-  return h('p', { class: 'field' }, h('label', { for: id }, label), control);
 }
 
 /** Fills a select with options, only when they differ from those it has. */
@@ -153,89 +153,26 @@ export function startRom(status: MachineStatus | null, settings: SessionSettings
   return status === null || !status.machine.available ? null : kickstartFor(status, settings.kickstart);
 }
 
-/** Which sources have the buttons of the gamepad open: a place that is drawn anew opens them again. */
-const padOpen = new Set<string>();
+/** Tells the fields that are on the page that the control profiles or the gamepads are others now. */
+const PROFILES_CHANGED = 'ramona-profiles-changed';
+const tellFields = (): void => document.querySelectorAll('.joystick-fields').forEach((element) => element.dispatchEvent(new Event(PROFILES_CHANGED)));
+controlProfiles.watch(tellFields);
+gamepads.watch(tellFields);
 
-/** A key that goes with every layout: a button that asks for it, and one that takes it away. */
-function extraKey(
-  source: Omit<FieldSource, 'status' | 'locked'>,
-  keyed: <T extends HTMLElement>(element: T, name: string) => T,
-  mac: boolean,
-  does: 'up' | 'fire2',
-  key: string,
-  setting: 'joystickUpKey' | 'joystickFire2Key',
-): Fields {
-  const words = t.extraKey[does];
-  const said = h('p', { class: 'hint', role: 'status' });
-  let asking = false;
-  const control = keyed(
-    button(
-      '',
-      words.tip,
-      () => {
-        asking = true;
-        said.textContent = t.customAsk(t.switchName[does]);
-        control.focus();
-        refresh();
-      },
-      { class: 'secondary' },
-    ),
-    key,
-  );
-  control.addEventListener('keydown', (event) => {
-    if (!asking || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.code !== 'Escape' && !assignable(event.code)) return;
-    if (event.code === 'Escape') said.textContent = '';
-    else if (event.code in joystickKeysOf({ ...source.get(), [setting]: null }, mac)) {
-      said.textContent = t.extraKeyTaken(keyName(event.code, mac));
-      return;
-    } else {
-      said.textContent = t.customSet(words.name, keyName(event.code, mac));
-      source.change({ [setting]: event.code });
-    }
-    asking = false;
-    refresh();
-  });
-  control.addEventListener('keyup', (event) => {
-    if (asking || (event.code === source.get()[setting] && said.textContent !== '')) event.preventDefault();
-  });
-  control.addEventListener('blur', () => {
-    if (!asking) return;
-    asking = false;
-    said.textContent = '';
-    refresh();
-  });
-  const remove = keyed(
-    button(
-      t.extraKeyRemove,
-      words.removeTip,
-      () => {
-        control.focus();
-        source.change({ [setting]: null });
-        said.textContent = words.removed;
-        refresh();
-      },
-      { class: 'secondary', 'aria-label': words.removeNamed },
-    ),
-    `${key}-remove`,
-  );
-  const refresh = (): void => {
-    const code = source.get()[setting];
-    control.textContent = asking ? t.customPress(words.name) : t.customKey(words.name, code === null ? t.extraKeyNone : keyName(code, mac));
-    remove.hidden = code === null;
-  };
-  return { element: h('div', { class: 'joystick-custom' }, h('p', { class: 'buttons' }, control, remove), h('p', { class: 'hint' }, words.hint(mac)), said), refresh };
-}
+const isJoystick = (device: PortDevice): boolean => usesKeys(device) || usesGamepad(device);
+
+/** The value of a port's list for the default profile. */
+const AUTOMATIC = 'automatic';
+/** What a joystick can be played with. */
+const PLAYED_WITH: readonly PortDevice[] = ['joystick', 'keys', 'gamepad'];
 
 /**
- * What is in the two controller ports (requirement IN-7); the joystick
- * keys: on or off, which layout, a layout of the user's own, one more key
- * for "up" and the one of the second fire button; and what the buttons of a
- * gamepad do.
+ * What is in the two controller ports (requirement IN-7): the mouse,
+ * nothing, or a joystick with a control profile (IN-12) and what it is
+ * played with. The profiles themselves are made on their own view
+ * (`profiles.ts`). `links`: a link leads there.
  */
-export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): Fields {
+export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>, links = true): Fields {
   const keyed = <T extends HTMLElement>(element: T, name: string): T => {
     element.dataset['key'] = `${source.key}:${name}`;
     return element;
@@ -243,145 +180,97 @@ export function joystickFields(source: Omit<FieldSource, 'status' | 'locked'>): 
   const mac = isMac();
   const portsHint = h('p', { class: 'hint' }, t.portsHint);
   const ports = PORTS.map((port) => {
-    const select = keyed(h('select', {}, ...PORT_DEVICES.map((value) => h('option', { value }, t.portOption[value]))), `port${port + 1}`);
-    select.addEventListener('change', () => source.change(connect(source.get(), port, select.value as PortDevice)));
-    return { port, select, row: field(t.portLabel(port + 1), select, portsHint) };
+    const select = keyed(h('select', {}), `port${port + 1}`);
+    select.addEventListener('change', () => {
+      const { value } = select;
+      const now = source.get();
+      source.change(value === 'mouse' || value === 'none' ? connect(now, port, value) : connectProfile(now, port, value === AUTOMATIC ? null : value));
+      refresh();
+    });
+    const played = keyed(h('select', {}, ...PLAYED_WITH.map((value) => h('option', { value }, t.playedWith[value as 'joystick' | 'keys' | 'gamepad']))), `port${port + 1}-with`);
+    played.addEventListener('change', () => {
+      source.change(connect(source.get(), port, played.value as PortDevice));
+      refresh();
+    });
+    return { port, select, row: field(t.portLabel(port + 1), select, portsHint), played, playedRow: field(t.playedWithLabel(port + 1), played) };
   });
+  const forcedHint = h('p', { class: 'hint port-forced' });
+
   const on = checkbox('', (checked) => source.change({ joystickKeys: checked }));
   keyed(on.input, 'joystick');
   const label = on.row.querySelector('span');
+  const onHint = h('p', { class: 'hint' }, texts.machine.joystickHint);
 
-  const layout = keyed(
-    h('select', {}, ...JOYSTICK_LAYOUTS.map((value) => h('option', { value }, t.layoutOption(value, mac)))),
-    'layout',
-  );
-  layout.addEventListener('change', () => source.change({ joystickLayout: layout.value as JoystickLayout }));
-
-  // Keys of the user's own: press the button, then the key.
-  const said = h('p', { class: 'hint', role: 'status' });
-  let asking: JoystickSwitch | null = null;
-  const keys = JOYSTICK_SWITCHES.map((name) => {
-    const control = keyed(
-      button(
-        '',
-        t.customKeyTip(t.switchName[name]),
-        () => {
-          asking = name;
-          said.textContent = t.customAsk(t.switchName[name]);
-          // Not every browser gives the focus to a button that is clicked.
-          control.focus();
-          refresh();
-        },
-        { class: 'secondary' },
-      ),
-      `custom-${name}`,
-    );
-    control.addEventListener('keydown', (event) => {
-      if (asking !== name || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.code === 'Escape') {
-        asking = null;
-        said.textContent = '';
-        refresh();
-        return;
-      }
-      if (!assignable(event.code)) return;
-      asking = null;
-      said.textContent = t.customSet(t.switchName[name], keyName(event.code, mac));
-      const custom = assignKey(source.get().joystickCustom, name, event.code);
-      source.change({ joystickCustom: custom });
+  // Keys and buttons that were changed before there were profiles.
+  const earlier = (part: Partial<SessionSettings>): void => source.change({ ...DEFAULT_KEYS, padChanges: {}, ...part });
+  const keep = keyed(
+    button(t.ownControlsKeep, t.ownControlsKeepTip, () => {
+      const settings = source.get();
+      const set = controlProfiles.get();
+      const profile = ownControlsAsProfile(settings, set, shownFamily(gamepads.get()), freeName(set, t.ownControlsName));
+      changeProfiles((now) => withProfile(now, profile));
+      const forPort = (port: Port): string | null => (chosenProfile(settings, set, port) === null && isJoystick(deviceIn(settings, port)) ? profile.id : profileIn(settings, port));
+      earlier({ profile1: forPort(0), profile2: forPort(1) });
+      ports[1]?.select.focus();
       refresh();
-    });
-    // Letting go of the key that was just assigned must not press the button again.
-    control.addEventListener('keyup', (event) => {
-      if (event.code === source.get().joystickCustom[name] && said.textContent !== '') event.preventDefault();
-    });
-    control.addEventListener('blur', () => {
-      if (asking !== name) return;
-      asking = null;
-      said.textContent = '';
+    }, { class: 'secondary' }),
+    'own-keep',
+  );
+  const forget = keyed(
+    button(t.ownControlsForget, t.ownControlsForgetTip, () => {
+      earlier({});
+      ports[1]?.select.focus();
       refresh();
-    });
-    return { name, control };
-  });
-  const custom = h(
-    'div',
-    { class: 'joystick-custom' },
-    h('p', { class: 'hint' }, t.customHint),
-    h('p', { class: 'buttons' }, ...keys.map((entry) => entry.control)),
-    said,
+    }, { class: 'secondary' }),
+    'own-forget',
   );
+  const own = h('div', { class: 'own-controls' }, h('p', { class: 'hint' }, t.ownControls), h('p', { class: 'buttons' }, keep, forget));
+  const edit = links ? h('p', {}, viewLink('profiles', t.editProfiles, undefined, 'plain')) : h('p', { class: 'hint' }, t.editProfilesHint);
 
-  // Keys beside the layout, with any layout: one more for "up", and the one of the second fire button.
-  const extraKeys = [extraKey(source, keyed, mac, 'up', 'up-key', 'joystickUpKey'), extraKey(source, keyed, mac, 'fire2', 'fire2-key', 'joystickFire2Key')];
-  const keyFields = h(
-    'div',
-    {},
-    on.row,
-    field(t.layout, layout),
-    custom,
-    ...extraKeys.map((entry) => entry.element),
-  );
-
-  // The buttons of a gamepad, named as the gamepads that are there name them (requirement IN-11).
-  const buttonName = (index: number): string => {
-    const name = padButtonNames(gamepads.get())[index] ?? '';
-    return name.charAt(0).toUpperCase() + name.slice(1);
-  };
-  const padButtons = source.get().padActions.map((_, index) => {
-    const select = keyed(h('select', {}, ...PAD_ACTIONS.map((value) => h('option', { value }, t.padAction[value]))), `pad${index}`);
-    select.addEventListener('change', () => source.change({ padActions: source.get().padActions.map((action, place) => (place === index ? (select.value as PadAction) : action)) }));
-    const row = field(buttonName(index), select);
-    return { select, row, label: row.querySelector('label') };
-  });
-  // Requirement IN-10: the right stick is the mouse.
-  const stickMouse = checkbox(t.padMouse, (checked) => source.change({ padMouse: checked }));
-  keyed(stickMouse.input, 'pad-mouse');
-  const stickHint = h('p', { class: 'hint', id: uniqueId('pad-mouse') }, t.padMouseHint);
-  stickMouse.input.setAttribute('aria-describedby', stickHint.id);
-  const padFields = h(
-    'details',
-    { class: 'pad-fields' },
-    keyed(h('summary', {}, t.padSummary), 'pad'),
-    h('p', { class: 'hint' }, t.padHint),
-    h('div', { class: 'pad-buttons' }, ...padButtons.map((entry) => entry.row)),
-    stickMouse.row,
-    stickHint,
-  );
-  padFields.open = padOpen.has(source.key);
-  padFields.addEventListener('toggle', () => {
-    // A place that was drawn anew is gone from the page: what it says about itself counts no more.
-    if (!padFields.isConnected) return;
-    if (padFields.open) padOpen.add(source.key);
-    else padOpen.delete(source.key);
-  });
-
+  let listed = '';
   const refresh = (): void => {
     const settings = source.get();
-    for (const { port, select } of ports) select.value = deviceIn(settings, port);
-    const keysIn = keysPort(settings);
-    keyFields.hidden = keysIn === null;
-    // A gamepad is of use with a port that takes one, or with the mouse.
-    padFields.hidden = gamepadPorts(settings).length === 0 && mousePort(settings) === null;
-    padButtons.forEach(({ select, label }, index) => {
-      select.value = settings.padActions[index] ?? 'none';
-      const name = buttonName(index);
-      if (label !== null && label.textContent !== name) label.textContent = name;
-    });
-    stickMouse.input.checked = settings.padMouse;
-    on.input.checked = settings.joystickKeys;
-    if (label !== null) label.textContent = t.joystickKeys(settings.joystickLayout, mac, (keysIn ?? 1) + 1);
-    layout.value = settings.joystickLayout;
-    custom.hidden = settings.joystickLayout !== 'custom';
-    for (const entry of extraKeys) entry.refresh();
-    for (const { name, control } of keys) {
-      control.textContent =
-        asking === name ? t.customPress(t.switchName[name]) : t.customKey(t.switchName[name], keyName(settings.joystickCustom[name], mac));
+    const set = controlProfiles.get();
+    const pads = gamepads.get();
+    const active = resolveControls(settings, set, pads.families);
+    const automatic = automaticName(settings, set, pads);
+    const names = JSON.stringify([automatic, active.forced, set.own.map((profile) => [profile.id, profile.name])]);
+    for (const { port, select, played, playedRow } of ports) {
+      const forced = active.forced === port;
+      if (names !== listed) {
+        const option = (value: string, text: string): HTMLElement => h('option', { value }, text);
+        select.replaceChildren(
+          ...(forced ? [option('forced', t.portForced(port === 0 ? 2 : 1))] : []),
+          option('mouse', t.portOption.mouse),
+          option('none', t.portOption.none),
+          h('optgroup', { label: t.portProfiles }, option(AUTOMATIC, t.profileAutomatic(automatic))),
+          ...(set.own.length === 0 ? [] : [h('optgroup', { label: t.profileOwn }, ...set.own.map((profile) => option(profile.id, profile.name)))]),
+          h('optgroup', { label: t.profileReady }, ...READY_PROFILE_IDS.map((id) => option(id, t.readyProfile[id].name))),
+        );
+      }
+      const device = deviceIn(settings, port);
+      select.value = forced ? 'forced' : isJoystick(device) ? (chosenProfile(settings, set, port)?.id ?? AUTOMATIC) : device;
+      select.disabled = forced;
+      played.value = device;
+      playedRow.hidden = forced || !isJoystick(device);
     }
+    listed = names;
+    forcedHint.hidden = active.forced === null;
+    if (active.forced !== null) {
+      const from: Port = active.forced === 0 ? 1 : 0;
+      forcedHint.textContent = t.portForcedHint(portProfileName(settings, set, from, pads), active.forced + 1);
+    }
+    const keysIn = keysPort(active.ports);
+    on.row.hidden = keysIn === null;
+    onHint.hidden = keysIn === null;
+    on.input.checked = settings.joystickKeys;
+    if (label !== null) label.textContent = t.joystickKeys(active.keys.joystickLayout, mac, (keysIn ?? 1) + 1);
+    own.hidden = !hasOwnControls(settings) || !PORTS.some((port) => isJoystick(deviceIn(settings, port)) && chosenProfile(settings, set, port) === null);
   };
   refresh();
-  return { element: h('div', { class: 'joystick-fields' }, ...ports.map((entry) => entry.row), portsHint, keyFields, padFields), refresh };
+  const element = h('div', { class: 'joystick-fields' }, ...ports.flatMap((entry) => [entry.row, entry.playedRow]), portsHint, forcedHint, on.row, onHint, own, edit);
+  element.addEventListener(PROFILES_CHANGED, refresh);
+  return { element, refresh };
 }
 
 /** Fast loading (requirement DISK-5): for the settings of a session, and for a game. */
@@ -400,15 +289,16 @@ export function fastLoadingField(source: Omit<FieldSource, 'status' | 'locked'>)
 /**
  * Sound, loading, joystick and picture: the play settings that can be changed while a
  * machine runs. `dispose` ends the updates, for a place that comes and goes.
+ * `links`: links to other views are of use here.
  */
-export function playControls(): { element: HTMLElement; dispose: () => void } {
+export function playControls(links = true): { element: HTMLElement; dispose: () => void } {
   const m = texts.machine;
   const volume = h('input', { type: 'range', min: '0', max: '100', step: '1' });
   volume.addEventListener('input', () => changePlaySettings({ volume: Number(volume.value) / 100 }));
   const mute = checkbox(m.mute, (checked) => changePlaySettings({ muted: checked }));
   const source = { key: uniqueId('play'), get: () => playSettings.get(), change: changePlaySettings };
   const fast = fastLoadingField(source);
-  const joystick = joystickFields(source);
+  const joystick = joystickFields(source, links);
   const pads = h('p', { class: 'hint gamepad-note', role: 'status' });
   const scaling = h('select', {}, ...SCALINGS.map((value) => h('option', { value }, m.scalingOption[value])));
   scaling.addEventListener('change', () => changePlaySettings({ scaling: scaling.value as Scaling }));
@@ -443,7 +333,6 @@ export function playControls(): { element: HTMLElement; dispose: () => void } {
       mute.row,
       fast.element,
       joystick.element,
-      h('p', { class: 'hint' }, m.joystickHint),
       pads,
       field(m.scaling, scaling),
       border.row,

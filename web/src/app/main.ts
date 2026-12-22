@@ -23,6 +23,7 @@ import { goneNotice } from './views/data-notices.ts';
 import { helpView } from './views/help.ts';
 import { libraryView } from './views/library.ts';
 import { machineView, offerDroppedDisk } from './views/machine.ts';
+import { profilesView } from './views/profiles.ts';
 import { romsView } from './views/roms.ts';
 import { updateNoticeBar } from './views/update-notice.ts';
 import { offlineMessage, storageView } from './views/storage.ts';
@@ -188,7 +189,7 @@ function start(): void {
   log('info', `Ramona ${APP_VERSION} started.`);
   const { main, links } = buildFrame(root);
   const views = new Map<ViewName, View>();
-  for (const view of [libraryView(), machineView(), romsView(), storageView(), helpView()]) {
+  for (const view of [libraryView(), machineView(), profilesView(), romsView(), storageView(), helpView()]) {
     views.set(view.name, view);
     view.element.hidden = true;
     main.append(view.element);

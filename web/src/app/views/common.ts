@@ -1,6 +1,6 @@
 // Pieces that several views share.
 
-import { append, h, type Child } from '../dom.ts';
+import { append, h, uniqueId, type Child } from '../dom.ts';
 import type { MachineStatus } from '../machines.ts';
 import { routeHash, type ViewName } from '../router.ts';
 import { coreState, machineList, machineStatuses, storedRoms } from '../state.ts';
@@ -152,4 +152,16 @@ export function checkbox(label: string, onChange: (checked: boolean) => void): {
   const input = h('input', { type: 'checkbox' });
   input.addEventListener('change', () => onChange(input.checked));
   return { row: h('label', { class: 'check' }, input, h('span', {}, label)), input };
+}
+
+/** A control with its label, and with a hint that belongs to it. */
+export function field(label: string, control: HTMLElement, hint?: HTMLElement): HTMLElement {
+  const id = uniqueId('field');
+  control.id = id;
+  if (hint !== undefined) {
+    // Two fields may share a hint.
+    if (hint.id === '') hint.id = `${id}-hint`;
+    control.setAttribute('aria-describedby', hint.id);
+  }
+  return h('p', { class: 'field' }, h('label', { for: id }, label), control);
 }

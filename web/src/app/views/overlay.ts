@@ -141,7 +141,7 @@ export function overlayView(host: OverlayHost): Overlay {
     slots: slotsPanel,
     disks: disksPanel,
     settings: () => {
-      const controls = playControls();
+      const controls = playControls(false);
       return { element: h('div', { class: 'overlay-sheet' }, controls.element), dispose: controls.dispose };
     },
     keys: () => {

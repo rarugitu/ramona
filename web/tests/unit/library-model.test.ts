@@ -378,10 +378,9 @@ test('a game that an earlier version stored gets the settings that came later', 
   const before = { joystickLayout: 'numpad', joystickUpKey: 'KeyX', padActions: pads, spreadDisks: true };
   const read = readGameSettings(before);
   assert.deepEqual([read.joystickLayout, read.joystickUpKey, read.joystickFire2Key, read.fastLoading], ['numpad', 'KeyX', 'End', false]);
-  assert.deepEqual(read.padActions, DEFAULT_SESSION_SETTINGS.padActions);
+  assert.deepEqual([read.profile1, read.profile2, read.padChanges], [null, null, {}]);
   // What the user chose stays; the triggers that did nothing then are the mouse's buttons now, as in a new setup.
-  assert.deepEqual(readGameSettings({ ...before, padActions: ['up', ...pads.slice(1)] }).padActions, ['up', ...pads.slice(1, 6), 'mouse-left', 'mouse-right']);
-  assert.equal(read.padMouse, true);
+  assert.deepEqual(readGameSettings({ ...before, padActions: ['up', ...pads.slice(1)] }).padChanges, { b0: 'up', b4: 'none', b5: 'none' });
 });
 
 test('the picture the user chose stays with the target of a merge, or comes from the source if the target has none', () => {

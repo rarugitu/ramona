@@ -14,6 +14,7 @@ import {
 const VIEWS = [
   { link: 'Library', heading: 'Library', hash: '#/library' },
   { link: 'Machine', heading: 'Machine', hash: '#/machine' },
+  { link: 'Profiles', heading: 'Profiles', hash: '#/profiles' },
   { link: 'ROMs', heading: 'Kickstart ROMs', hash: '#/roms' },
   { link: 'Storage', heading: 'Storage', hash: '#/storage' },
   { link: 'Help', heading: 'Help', hash: '#/help' },

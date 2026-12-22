@@ -6,7 +6,8 @@
 // in one port at a time. Gamepads there can be more of: with two connected
 // and both ports set to take one, each port gets its own.
 
-import { JOYSTICK, layoutKeys, type CustomKeys, type JoystickKeys, type JoystickLayout } from './joystick-layouts.ts';
+import { assignable, DEFAULT_CUSTOM_KEYS, JOYSTICK, JOYSTICK_LAYOUTS, layoutKeys, readCustomKeys, type CustomKeys, type JoystickKeys, type JoystickLayout } from './joystick-layouts.ts';
+import type { PadBindings } from './pad-bindings.ts';
 
 /**
  * - `mouse`: the user's mouse;
@@ -49,15 +50,37 @@ function conflict(a: PortDevice, b: PortDevice): boolean {
   return (a === 'mouse' && b === 'mouse') || (usesKeys(a) && usesKeys(b));
 }
 
+/** The ports with the control profile that the joystick in each of them has (requirement IN-12). */
+export interface PortChoices extends PortSettings {
+  /** The profile in the port marked 1, or `null`: the default for what is played with. */
+  profile1: string | null;
+  profile2: string | null;
+}
+
+export function profileIn(settings: PortChoices, port: Port): string | null {
+  return port === 0 ? settings.profile1 : settings.profile2;
+}
+
 /**
- * Connects a device to a port. If the other port has the mouse or the keys
- * that the device needs, it gets what this port had: the two change places.
+ * Connects a device to a port. There is one mouse: if the other port has
+ * it, that port gets what this one had, with its profile. And there is one
+ * set of joystick keys: if the other port has them, it keeps its gamepad only.
  */
-export function connect(settings: PortSettings, port: Port, device: PortDevice): PortSettings {
+export function connect(settings: PortChoices, port: Port, device: PortDevice, profile: string | null = profileIn(settings, port)): PortChoices {
   const other: Port = port === 0 ? 1 : 0;
-  const there = deviceIn(settings, other);
-  const moved = conflict(device, there) ? deviceIn(settings, port) : there;
-  return port === 0 ? { port1: device, port2: moved } : { port1: moved, port2: device };
+  let there = { device: deviceIn(settings, other), profile: profileIn(settings, other) };
+  if (device === 'mouse' && there.device === 'mouse') there = { device: deviceIn(settings, port), profile: profileIn(settings, port) };
+  else if (conflict(device, there.device)) there = { ...there, device: 'gamepad' };
+  const [first, second] = port === 0 ? [{ device, profile }, there] : [there, { device, profile }];
+  return { port1: first.device, profile1: first.profile, port2: second.device, profile2: second.profile };
+}
+
+/** Puts a joystick with this profile into a port. It is played as before, or with all that the other port leaves. */
+export function connectProfile(settings: PortChoices, port: Port, profile: string | null): PortChoices {
+  const now = deviceIn(settings, port);
+  const other = deviceIn(settings, port === 0 ? 1 : 0);
+  const device = usesKeys(now) || usesGamepad(now) ? now : usesKeys(other) ? 'gamepad' : 'joystick';
+  return connect(settings, port, device, profile);
 }
 
 /** Reads stored settings. A pair that cannot be, or a value that is none, gives the defaults. */
@@ -116,49 +139,65 @@ export function joystickKeysOf(settings: KeySettings, mac = false): JoystickKeys
   return keys;
 }
 
+/** Requirement IN-4: what the keys are to begin with. */
+export const DEFAULT_KEYS: KeySettings = {
+  joystickLayout: 'arrows-space',
+  joystickCustom: DEFAULT_CUSTOM_KEYS,
+  joystickUpKey: null,
+  joystickFire2Key: DEFAULT_FIRE2_KEY,
+};
+
+/** The keys alone, out of a larger set of settings. */
+export function keySettingsOf(settings: KeySettings): KeySettings {
+  const { joystickLayout, joystickCustom, joystickUpKey, joystickFire2Key } = settings;
+  return { joystickLayout, joystickCustom, joystickUpKey, joystickFire2Key };
+}
+
+/** Reads stored keys. Each value is checked by itself. */
+export function readKeySettings(values: Readonly<Record<string, unknown>>): KeySettings {
+  const layout = values['joystickLayout'] as JoystickLayout;
+  const upKey = values['joystickUpKey'];
+  const fire2Key = values['joystickFire2Key'];
+  return {
+    joystickLayout: JOYSTICK_LAYOUTS.includes(layout) ? layout : DEFAULT_KEYS.joystickLayout,
+    joystickCustom: readCustomKeys(values['joystickCustom']),
+    joystickUpKey: typeof upKey === 'string' && assignable(upKey) ? upKey : null,
+    joystickFire2Key: fire2Key === null || (typeof fire2Key === 'string' && assignable(fire2Key)) ? fire2Key : DEFAULT_KEYS.joystickFire2Key,
+  };
+}
+
 // ---------------------------------------------------------------------------
-// The buttons of a gamepad
+// The buttons of a gamepad, as versions before the control profiles stored them
 
-/** What a button of the gamepad does: a switch of the joystick, a button of the mouse (requirement IN-10), or nothing. */
-export type PadAction = 'fire' | 'fire2' | 'up' | 'mouse-left' | 'mouse-right' | 'none';
-export const PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire2', 'up', 'mouse-left', 'mouse-right', 'none'];
+/** What a button could do then. */
+type EarlierAction = 'fire' | 'fire2' | 'up' | 'mouse-left' | 'mouse-right' | 'none';
+const EARLIER_ACTIONS: readonly EarlierAction[] = ['fire', 'fire2', 'up', 'mouse-left', 'mouse-right', 'none'];
+/** How many buttons could be assigned: the first eight of the browsers' standard layout. */
+const EARLIER_BUTTONS = 8;
 
-/**
- * The first eight buttons of the browsers' standard layout (W3C, "Gamepad",
- * section "Remapping"): four on the right side, two at the shoulders and
- * the two below those.
- */
-export const PAD_BUTTONS = 8;
+/** What they did unless the user chose otherwise. */
+const USUAL_ACTIONS: readonly EarlierAction[] = ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'mouse-left', 'mouse-right'];
 
-/**
- * The four buttons on the right fire: a joystick of the time has one button
- * (requirement IN-6), and most games know no other. The second fire button
- * (IN-8) is on the two shoulder buttons, which did nothing before: a game
- * with one button loses none of its four, and the index finger of either
- * hand reaches the second one while a thumb is on the first. The two
- * triggers below them are the left and the right button of the mouse
- * (IN-10), which the right stick moves.
- */
-export const DEFAULT_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'fire2', 'fire2', 'mouse-left', 'mouse-right'];
+/** What they did before there was a second fire button. */
+const FIRST_ACTIONS: readonly EarlierAction[] = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
 
-/** What the buttons did to begin with before there was a second fire button. */
-const EARLIER_PAD_ACTIONS: readonly PadAction[] = ['fire', 'fire', 'fire', 'fire', 'none', 'none', 'none', 'none'];
-
-/** What the triggers do in a new setup, which they did not before the mouse was on the gamepad. */
-const MOUSE_TRIGGERS: Readonly<Record<number, PadAction>> = { 6: 'mouse-left', 7: 'mouse-right' };
+/** What the triggers got when the mouse came to the gamepad (requirement IN-10): they did nothing before. */
+const MOUSE_TRIGGERS: Readonly<Record<number, EarlierAction>> = { 6: 'mouse-left', 7: 'mouse-right' };
 
 /**
- * Reads what is stored about the buttons. `earlier` says that the settings
- * were stored before there was a second fire button, and `beforeMouse`
- * that they were stored before the gamepad had the mouse: buttons that
- * were never changed then get what a new setup has. Back then, the
- * triggers did nothing unless the user chose otherwise. What the user chose
- * stays, then and now.
+ * What the user had changed about a gamepad in a version before the control
+ * profiles (requirement IN-12), as changes of the standard profile. Settings
+ * from before the second fire button, and from before the gamepad had the
+ * mouse, are told by the values they lack: buttons that were never changed
+ * then do what they do in the standard profile. What the user chose stays.
  */
-export function readPadActions(value: unknown, earlier = false, beforeMouse = earlier): readonly PadAction[] {
-  if (earlier && JSON.stringify(value) === JSON.stringify(EARLIER_PAD_ACTIONS)) return DEFAULT_PAD_ACTIONS;
-  if (!Array.isArray(value) || value.length !== PAD_BUTTONS) return DEFAULT_PAD_ACTIONS;
-  if (!value.every((entry) => PAD_ACTIONS.includes(entry as PadAction))) return DEFAULT_PAD_ACTIONS;
-  const actions = value as PadAction[];
-  return beforeMouse ? actions.map((action, index) => (action === 'none' ? (MOUSE_TRIGGERS[index] ?? action) : action)) : actions;
+export function readEarlierPad(values: Readonly<Record<string, unknown>>): PadBindings {
+  const beforeSecondFire = values['joystickFire2Key'] === undefined;
+  const beforeMouse = values['padMouse'] === undefined;
+  const stick: PadBindings = values['padMouse'] === false ? { right: 'none' } : {};
+  const stored = values['padActions'];
+  if (beforeSecondFire && JSON.stringify(stored) === JSON.stringify(FIRST_ACTIONS)) return stick;
+  if (!Array.isArray(stored) || stored.length !== EARLIER_BUTTONS || !stored.every((entry) => EARLIER_ACTIONS.includes(entry as EarlierAction))) return stick;
+  const actions = (stored as EarlierAction[]).map((action, index) => (beforeMouse && action === 'none' ? (MOUSE_TRIGGERS[index] ?? action) : action));
+  return { ...stick, ...Object.fromEntries(actions.flatMap((action, index) => (action === USUAL_ACTIONS[index] ? [] : [[`b${index}`, action]]))) };
 }

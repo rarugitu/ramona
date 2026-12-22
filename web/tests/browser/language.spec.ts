@@ -10,8 +10,8 @@ import { expectBasicAccessibility, openApp, watchErrors } from './helpers.ts';
 import { addGames, game } from './library-helpers.ts';
 import { expectPicture, openMachineWithTestRom } from './machine-helpers.ts';
 
-const POLISH_VIEWS = ['Biblioteka', 'Maszyna', 'ROM-y', 'Dane', 'Pomoc'];
-const ENGLISH_VIEWS = ['Library', 'Machine', 'ROMs', 'Storage', 'Help'];
+const POLISH_VIEWS = ['Biblioteka', 'Maszyna', 'Profile', 'ROM-y', 'Dane', 'Pomoc'];
+const ENGLISH_VIEWS = ['Library', 'Machine', 'Profiles', 'ROMs', 'Storage', 'Help'];
 const LONE = { name: 'Lone Star.adf', bytes: diskBytes(3) };
 
 test.describe('in a browser that prefers Polish', () => {

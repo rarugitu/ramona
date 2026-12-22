@@ -10,10 +10,10 @@ import {
   MOUSE_DEAD_ZONE,
   MOUSE_SPEED,
   PadMenu,
-  padBits,
   padFamily,
   padName,
-  readPadMouse,
+  padOutput,
+  pressedControls,
   readPads,
   REPEAT_DELAY_MS,
   REPEAT_EVERY_MS,
@@ -22,6 +22,16 @@ import {
 } from '../../src/app/gamepad.ts';
 import { MOUSE_BUTTON } from '../../src/app/input-map.ts';
 import { JOYSTICK } from '../../src/app/joystick-layouts.ts';
+import { READY_PROFILES, STANDARD, type PadBindings } from '../../src/app/pad-bindings.ts';
+
+/** The switches a gamepad closes in its own port. */
+const padBits = (pad: PadLike, bindings?: PadBindings): number => padOutput(pad, bindings).own;
+
+/** What gamepads together do to the mouse. */
+function readPadMouse(pads: readonly (PadLike | null)[], bindings: PadBindings = STANDARD): { x: number; y: number; buttons: number } {
+  const { x, y, buttons } = readPads(pads, { ports: [1], bindings: () => bindings }).mouse;
+  return { x, y, buttons };
+}
 
 function pad(pressed: number[] = [], axes: number[] = [0, 0, 0, 0], change: Partial<PadLike> = {}): PadLike {
   return {
@@ -81,8 +91,8 @@ test('a gamepad the browser cannot lay out, or that is gone, does nothing', () =
   // All gamepads play in the one port that takes them.
   const { bits, summary } = readPads([null, pad([12]), pad([0], [0, 0], { id: 'Other' }), pad([13], [0, 0], { mapping: '', id: 'Wheel' }), pad([13], [0, 0], { connected: false })], { ports: [1] });
   assert.deepEqual(bits, [0, JOYSTICK.up | JOYSTICK.fire]);
-  assert.deepEqual(summary, { usable: ['Test Pad', 'Other'], ports: [1, 1], unknown: ['Wheel'], playstation: false });
-  assert.deepEqual(readPads([], { ports: [1] }), { bits: [0, 0], summary: { usable: [], ports: [], unknown: [], playstation: false }, owners: new Map() });
+  assert.deepEqual(summary, { usable: ['Test Pad', 'Other'], ports: [1, 1], families: ['other', 'other'], unknown: ['Wheel'], playstation: false });
+  assert.deepEqual(readPads([], { ports: [1] }), { bits: [0, 0], mouse: { x: 0, y: 0, speed: 1, buttons: 0 }, keys: [], summary: { usable: [], ports: [], families: [], unknown: [], playstation: false }, owners: new Map() });
   assert.equal(padName('054c-0ce6-Wireless Controller'), 'Wireless Controller');
   assert.equal(padName('()'), '()');
 });
@@ -96,20 +106,64 @@ test('two gamepads get a port each, and keep it when one is unplugged (requireme
   assert.deepEqual(both.summary.ports, [1, 0, null]);
   // The first is pulled out: the second stays where it is, and the third takes the free port.
   const left = readPads([null, two, three], { ports: [1, 0], before: both.owners });
-  assert.deepEqual(left.summary, { usable: ['Two', 'Three'], ports: [0, 1], unknown: [], playstation: false });
+  assert.deepEqual(left.summary, { usable: ['Two', 'Three'], ports: [0, 1], families: ['other', 'other'], unknown: [], playstation: false });
   assert.deepEqual(left.bits, [JOYSTICK.down, JOYSTICK.fire]);
   // A port nobody is to have any more is given up.
   assert.deepEqual(readPads([null, two], { ports: [1], before: both.owners }).summary.ports, [1]);
-  assert.deepEqual(readPads([one], { ports: [] }), { bits: [0, 0], summary: { usable: ['One'], ports: [null], unknown: [], playstation: false }, owners: new Map() });
+  assert.deepEqual(readPads([one], { ports: [] }), { bits: [0, 0], mouse: { x: 0, y: 0, speed: 1, buttons: 0 }, keys: [], summary: { usable: ['One'], ports: [null], families: ['other'], unknown: [], playstation: false }, owners: new Map() });
 });
 
 test('the buttons of a gamepad do what the user chose, and "up" on a button wins over a held "down"', () => {
-  const actions = ['up', 'fire', 'none', 'none', 'none', 'fire', 'none', 'none'] as const;
+  const actions: PadBindings = { ...STANDARD, b0: 'up', b2: 'none', b5: 'fire' };
   assert.equal(padBits(pad([0]), actions), JOYSTICK.up);
   assert.equal(padBits(pad([2]), actions), 0);
   assert.equal(padBits(pad([5]), actions), JOYSTICK.fire);
   assert.equal(padBits(pad([0, 1, 15]), actions), JOYSTICK.up | JOYSTICK.fire | JOYSTICK.right);
   assert.equal(padBits(pad([0, 13]), actions), JOYSTICK.up);
+});
+
+test('keys of the Amiga, the mouse and single directions can be on any part of a gamepad (requirements IN-7 and IN-12)', () => {
+  const bindings: PadBindings = { ...STANDARD, dpad: 'each', 'dpad-up': 'key-80', 'dpad-left': 'left', 'dpad-right': 'fire2', left: 'mouse', right: 'joystick', b0: 'key-64', b10: 'key-64', b8: 'mouse-right' };
+  const keys = padOutput(pad([12, 0, 10]), bindings);
+  assert.deepEqual(keys.keys, [80, 64], 'a key that two buttons hold is held once');
+  assert.equal(keys.own, 0);
+  assert.equal(padBits(pad([14]), bindings), JOYSTICK.left);
+  assert.equal(padBits(pad([15]), bindings), JOYSTICK.fire2);
+  // A direction on a button takes the place of the opposite one of the stick.
+  assert.equal(padBits(pad([14], [0, 0, 1, 0]), bindings), JOYSTICK.left);
+  assert.equal(padBits(pad([], [0, 0, 0, 1]), bindings), JOYSTICK.down);
+  assert.deepEqual(padOutput(pad([8], [0.5, 0]), bindings).mouse, { x: 0.5, y: 0, speed: 1 });
+  assert.equal(padOutput(pad([8]), bindings).mouseButtons, MOUSE_BUTTON.right);
+  // The directional pad as the mouse: a steady push, no faster on a diagonal.
+  const aim = { ...STANDARD, dpad: 'mouse', 'mouse-speed': 'fast' };
+  const straight = padOutput(pad([15]), aim).mouse;
+  const diagonal = padOutput(pad([13, 15]), aim).mouse;
+  assert.ok(straight.x > 0.5 && straight.y === 0 && straight.speed === 2);
+  assert.ok(Math.abs(Math.hypot(diagonal.x, diagonal.y) - straight.x) < 1e-9);
+  assert.equal(padOutput(pad([12, 13]), aim).mouse.y, 0);
+  // The start button is the overlay's, whatever is stored for it.
+  assert.deepEqual(padOutput(pad([9]), { ...bindings, b9: 'key-80' }).keys, []);
+  // The keys of all gamepads together.
+  assert.deepEqual(readPads([pad([0]), pad([12])], { ports: [1], bindings: () => bindings }).keys.sort(), [64, 80]);
+});
+
+test('what is pressed on a gamepad is told by the parts of it', () => {
+  assert.deepEqual(pressedControls(pad([0, 9, 10, 12], [0, 0, 1, 0])), ['dpad', 'dpad-up', 'right', 'right-right', 'b0', 'b10']);
+  assert.deepEqual(pressedControls(pad([], [DEAD_ZONE / 2, 0])), []);
+  assert.deepEqual(pressedControls(pad([0], undefined, { mapping: '' })), []);
+});
+
+test('one gamepad is two joysticks (requirement IN-13)', () => {
+  const split = READY_PROFILES.split;
+  const both = readPads([pad([4, 5], [-1, 0, 0, -1])], { ports: [1, 0], bindings: () => split });
+  assert.deepEqual(both.bits, [JOYSTICK.left | JOYSTICK.fire, JOYSTICK.up | JOYSTICK.fire]);
+  assert.deepEqual(both.summary.ports, ['both']);
+  assert.deepEqual([...both.owners], [[0, 1]]);
+  assert.deepEqual(both.mouse, { x: 0, y: 0, speed: 1, buttons: 0 });
+  // Another gamepad plays beside it in the other port, with the profile of that port.
+  const two = readPads([pad([], undefined, { index: 0 }), pad([12], undefined, { index: 1, id: 'Two' })], { ports: [1, 0], bindings: (_family, port) => (port === 1 ? split : STANDARD) });
+  assert.deepEqual(two.summary.ports, ['both', 0]);
+  assert.deepEqual(two.bits, [JOYSTICK.up, 0]);
 });
 
 test('the right stick moves the mouse faster the further it is pushed, and not at all in its dead zone (requirement IN-10)', () => {
@@ -132,6 +186,7 @@ test('the right stick moves the mouse faster the further it is pushed, and not a
   // Half way out of the dead zone is a quarter of the speed: fine aiming.
   const half = stickMouseCounts(MOUSE_DEAD_ZONE + (1 - MOUSE_DEAD_ZONE) / 2, 0, 50);
   assert.ok(Math.abs(half.dx - MOUSE_SPEED / 80) < 1e-9);
+  assert.ok(Math.abs(stickMouseCounts(1, 0, 50, 0.5).dx - MOUSE_SPEED / 40) < 1e-9, 'the slow mouse');
   // A stick pushed past its edge goes no faster.
   assert.deepEqual(stickMouseCounts(1.2, 0, 50), right);
 });
@@ -147,7 +202,7 @@ test('the gamepads move the mouse with the stick pushed furthest, and hold the b
   assert.equal(readPadMouse([pad([7])]).buttons, MOUSE_BUTTON.right);
   assert.equal(readPadMouse([pad([6]), pad([7])]).buttons, MOUSE_BUTTON.left | MOUSE_BUTTON.right);
   // Or whichever buttons the user chose; the fire buttons are not the mouse's.
-  const actions = ['mouse-left', 'fire', 'none', 'none', 'none', 'none', 'none', 'none'] as const;
+  const actions: PadBindings = { ...STANDARD, b0: 'mouse-left', b6: 'none', b7: 'none' };
   assert.equal(readPadMouse([pad([0])], actions).buttons, MOUSE_BUTTON.left);
   assert.equal(readPadMouse([pad([1, 6, 7])], actions).buttons, 0);
   assert.equal(padBits(pad([0]), actions), 0);
