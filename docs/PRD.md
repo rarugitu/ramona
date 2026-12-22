@@ -186,6 +186,7 @@ The others, in no particular order:
 - **Workbench and applications.** Hard-disk images, exchanging files with the host.
 - **Development tools.** Run an executable directly, debugger, serial log.
 - **CD32 pad.** The seven-button pad of the CD32 as a further device for a port, for the A1200 games that read it (decision D73). How it sends its buttons has to come from an allowed source, which is still to be found.
+- **Analogue joystick.** A proportional joystick as a further device for a port, for the few games that read one (decision D73). A stick of a gamepad passes its position on directly, with a range the user can adjust. The core already models the analogue inputs of the ports.
 - **More machines.** A600, CD32 and others.
 
 ## 6. Functional requirements
@@ -729,7 +730,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D69 | Faster on request | The owner asked for the machine at twice and four times its speed, because some games load for a long time (requirement PLAY-10). It is a choice for the machine that is on: every start is at the speed of the real machine (MACH-5), and nothing keeps the choice. Above 1× there is no sound, as the owner chose. The emulated machine stays as built: all of it runs faster against real time, not only its processor, so constraint C7 holds. Fast loading (DISK-5) stays the automatic option for each game. |
 | D70 | Fuller gamepad support | The owner asked for PlayStation 5 controller support. It goes through the browsers' standard gamepad layout, which every browser offers for such a controller, as for others: the overlay from the gamepad (IN-9), the mouse on the right stick (IN-10), and the controller's own button names (IN-11). Its touchpad, light bar, adaptive triggers and motion sensors are left out: browsers do not pass them to a page through that layout, Safari offers no other way, and there is no allowed source for a way around it. |
 | D71 | Deployment on hold | On 2026-12-21 the owner put deploying to the public address off, with no date. The exit items of 0.1 that need it, the repository made public, the build at the public address and the Safari storage test run there (D66), wait until it is taken up again. Next comes a container image with instructions to serve the app on one's own computer. |
-| D73 | Control profiles | The owner asked for profiles that bind the controls of a gamepad freely, up to splitting one gamepad into two joysticks (requirements IN-12 and IN-13, and Amiga keys on buttons in IN-7). A profile does not choose between "gamepad" and "joystick": to the Amiga, a simple gamepad and a joystick are the same device, a set of switches. The CD32 pad is a different device and waits until after 1.0. |
+| D73 | Control profiles | The owner asked for profiles that bind the controls of a gamepad freely, up to splitting one gamepad into two joysticks (requirements IN-12 and IN-13, and Amiga keys on buttons in IN-7). A profile does not choose between "gamepad" and "joystick": to the Amiga, a simple gamepad and a joystick are the same device, a set of switches. The CD32 pad and the analogue joystick are different devices and wait until after 1.0. |
 
 ## 16. Glossary
 
