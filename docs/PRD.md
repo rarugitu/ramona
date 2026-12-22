@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Product** | Ramona: an Amiga emulator for your web browser |
-| **Status** | Draft 1, reviewed with the owner: assumptions and risks have been gone through, and three questions are open (Q3, Q14, Q15) |
+| **Status** | Draft 1, reviewed with the owner: assumptions and risks have been gone through, and five questions are open (Q3, Q14, Q15, Q16, Q17) |
 | **Date** | 2026-12-18 |
 | **Owner** | Repository owner (see `.github/CODEOWNERS`) |
-| **Companion documents** | [ROM guide](rom-guide.md) · [Contributing and clean-room policy](../CONTRIBUTING.md) |
+| **Companion documents** | [ROM guide](rom-guide.md) · [Hard disks on the Amiga 1200](hard-disks.md) · [Contributing and clean-room policy](../CONTRIBUTING.md) |
 
 This document records what Ramona is, who it is for, what version 1.0 must do and in what order it gets there. It was produced from a question-and-answer session with the owner on 2026-12-18. Every decision from that session is listed in [section 15](#15-decision-log). The assumptions made while writing it were put to the owner as well and are settled. The open questions are in [section 14](#14-assumptions-and-open-questions).
 
@@ -177,6 +177,13 @@ Until 0.1 the public address serves a short project page: what Ramona is, its st
 The owner's instruction is that everything beyond playing classic games goes into optional milestones. Hard-disk games come first, as the owner said. The order of the others is decided when 1.0 ships (decision D43): the list is not ranked.
 
 **First: hard-disk games.** Hard-disk emulation, WHDLoad packages and import of Amiga Forever RP9 packages whose titles are on a hard disk.
+
+How this could be done on the Amiga 1200 with the allowed sources alone is worked out in [Hard disks on the Amiga 1200](hard-disks.md) (decision D75). In short:
+
+- **How the disk is connected.** The recommended way is an expansion board of our own, with a boot ROM written for this project: Commodore's published manuals describe everything it needs. The IDE port of the real machine would let Kickstart's own driver do the work, but no allowed source has been found for the addresses and interrupt registers of its gate array (question Q17, risk R14).
+- **Precondition.** Fast memory for the Amiga 1200 (MACH-7, in 1.0). It is needed by many WHDLoad games, and shares its mechanism, autoconfig, with the board.
+- **Order.** The board with the native runner first, then storage and import of HDF files, then RP9 packages, then WHDLoad packages.
+- **Done when** a hard-disk image of the owner's starts from the library, what is written to it is kept, an RP9 package with a hard disk starts with one click, and an agreed list of WHDLoad games plays correctly.
 
 The others, in no particular order:
 
@@ -609,6 +616,7 @@ Nothing is measured automatically, so these are checked by hand at each release.
 | R11 | **Save states break between versions** while the core changes quickly. | Version numbers in every state (C5). Best effort with honest messages during 0.x, a firm promise from 1.0 (SAVE-5, decision D56). In-game saves as the long-lived form (SAVE-6). |
 | R12 | **One maintainer.** Progress depends on one person's time. | Strict scope: the family list. Written decisions and policies so that others, and AI assistants, can help safely. Outside code is accepted for everything except the emulation core; reports and results measured on real Amigas are welcome from anyone (decision D57). |
 | R13 | **Keyboard conflicts.** The browser and macOS keep some keys for themselves. | Substitutes for every such key (IN-2). |
+| R14 | **Sources for the Amiga 1200's IDE port are missing.** The schematics show the wiring, but not the addresses and registers of the gate array. What describes them is mostly off limits: Commodore's internal specification (decision D65) and source code that the clean-room rule excludes. Concerns only the hard-disk milestone after 1.0. | A board of our own instead, which needs none of these facts ([Hard disks on the Amiga 1200](hard-disks.md)). The IDE port is added only if a published book, prose research of known origin or a measurement gives the facts. |
 
 ## 13. Family must-play list
 
@@ -671,12 +679,13 @@ None are left to confirm. The assumptions made while this document was written w
 | Q14 | If exact emulation of the Amiga 1200 does not reach full speed, which gives way: speed or exactness? The owner chooses when the first Amiga 1200 benchmarks exist (decision D51). | M3 |
 | Q15 | Should a real Amiga be bought or borrowed to confirm the results of test programs? The owner has none (decision D50). | M2 |
 | Q16 | Should Kickstart 3.1 revision 40.071 also be accepted for the Amiga 1200? The owner decides when the Amiga 1200 works. | M3 |
+| Q17 | How is the hard disk of the Amiga 1200 connected: by an expansion board of our own, or by the IDE port of the real machine? The recommendation is the board, since the IDE port lacks allowed sources ([Hard disks on the Amiga 1200](hard-disks.md), risk R14). | The hard-disk milestone, after 1.0 |
 
 Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, Q9 by D34, Q10 by D35, Q11 by D36, and Q12 by D24.
 
 ## 15. Decision log
 
-The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73, D74 and D76 on 2026-12-22.
+The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73 to D76 on 2026-12-22.
 
 | # | Topic | Decision |
 |---|---|---|
@@ -753,6 +762,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D71 | Deployment on hold | On 2026-12-21 the owner put deploying to the public address off, with no date. The exit items of 0.1 that need it, the repository made public, the build at the public address and the Safari storage test run there (D66), wait until it is taken up again. Next comes a container image with instructions to serve the app on one's own computer. |
 | D73 | Control profiles | The owner asked for profiles that bind the controls of a gamepad freely, up to splitting one gamepad into two joysticks (requirements IN-12 and IN-13, and Amiga keys on buttons in IN-7). A profile does not choose between "gamepad" and "joystick": to the Amiga, a simple gamepad and a joystick are the same device, a set of switches. The CD32 pad and the analogue joystick are different devices and wait until after 1.0. Profiles have their own view in the main menu, with the list, the assignments and the key mapping; "Sound, controls and picture" only chooses a profile for each port. |
 | D74 | RP9 with floppy disks | The owner asked for RP9 support before 1.0, for four things: the floppy disks, and, where a package has them, the title, the machine and the picture (requirement LIB-17). Titles on hard disks are read as soon as Ramona has hard disks, which stay after 1.0, as WHDLoad does. Changes D31. |
+| D75 | Plan for hard disks | Hard disks stay after 1.0. Until then only the documents are worked on: how hard disks could be done on the Amiga 1200, from the allowed sources only. The result is [Hard disks on the Amiga 1200](hard-disks.md); its choices are proposals (question Q17). |
 | D76 | Timeline of automatic save points | Nice to have, with no time set and not to be built yet: automatic save points on a bar, as described in section 5.4. Until now rewind was not planned at all. Exact rewind to any single picture stays unplanned. |
 
 ## 16. Glossary
@@ -762,15 +772,18 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | ADF | Amiga Disk File: a plain image of a floppy disk, 880 KB for a standard disk |
 | ADZ | An ADF compressed with gzip |
 | AGA | Advanced Graphics Architecture: the chipset of the Amiga 1200 and 4000 |
+| Autoconfig | The way an Amiga finds its expansion boards after a reset and gives each an address |
 | AROS | An open-source re-implementation of the Amiga operating system, including a replacement for Kickstart |
 | Chip, slow and fast memory | The three kinds of Amiga memory: shared with the custom chips, the A500's expansion, and memory for the processor alone |
 | Clean room | Writing software without reference to existing implementations, so that nothing can be carried over from them |
 | DMS | DiskMasher: an old compressed format for floppy images |
-| HDF | Hard Disk File: an image of an Amiga hard disk |
+| HDF | Hard Disk File: an image of an Amiga hard disk, or of one partition of it |
+| IDE | The connection for hard disks inside the Amiga 1200, standardised as ATA |
 | IPF | Interchangeable Preservation Format: a disk image format that keeps copy protection intact |
 | Kickstart | The Amiga's built-in system software, held in a ROM chip |
 | OCS, ECS | Original and Enhanced Chip Set: the chipsets of the Amiga 500 and of the Amiga 500 Plus and 600 |
 | PAL, NTSC | The European and American television standards: 50 and 60 pictures per second |
+| RDB | Rigid Disk Block: the block near the start of an Amiga hard disk from which the list of its partitions is found |
 | RP9 | Cloanto's package format used by Amiga Forever: an archive with disk images and a description of the machine they need |
 | Save point | A save state that Ramona would make by itself during play, for the timeline (section 5.4) |
 | Save state | A copy of the complete state of the emulated machine at one moment |
@@ -794,11 +807,17 @@ ROMs and Amiga Forever:
 - [Amiga Forever: WHDLoad support, with the ROM file name for each Kickstart](https://www.amigaforever.com/kb/15-120)
 - [RetroPlatform: RP9 format](https://www.retroplatform.com/kb/15-122), with the [examples of manifests](https://www.retroplatform.com/kb/19-109), the [preview images](https://www.retroplatform.com/kb/19-108) and the [XML schema](https://www.retroplatform.com/xsd/rp9.xsd)
 - [WHDLoad: requirements, with Amiga Forever's ROM file names](https://www.whdload.de/docs/en/need.html)
+- [WHDLoad: options](https://www.whdload.de/docs/en/opt.html)
 - [Cloanto: legal notes, with trademark owners](https://www.amigaforever.com/legal/)
 - [AROS: download page](https://aros.sourceforge.io/download.html) and [licence](https://aros.sourceforge.io/license.html)
 - [AROS manual on Wikibooks: 68k support](https://en.wikibooks.org/wiki/Aros/Platforms/68k_support)
 - [Wikipedia: AROS Research Operating System](https://en.wikipedia.org/wiki/AROS_Research_Operating_System)
 - [Wikipedia: AROS Public License](https://en.wikipedia.org/wiki/AROS_Public_License)
+
+Hard disks (the full list is in [Hard disks on the Amiga 1200](hard-disks.md#sources)):
+
+- [AmigaOS documentation wiki: expansion library](https://wiki.amigaos.net/wiki/Expansion_Library)
+- [AmigaOS documentation wiki: SCSI device](https://wiki.amigaos.net/wiki/SCSI_Device)
 
 Browser platform:
 

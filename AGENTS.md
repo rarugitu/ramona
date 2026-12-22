@@ -29,4 +29,5 @@ Ramona is a fresh-start, clean-room project. The full policy is in [CONTRIBUTING
 
 - [docs/PRD.md](docs/PRD.md): what the product is, the release plan, and every decision made so far. Read it before proposing scope or design.
 - [docs/rom-guide.md](docs/rom-guide.md): which Kickstart ROM goes with which machine, and how Amiga Forever names its files.
+- [docs/hard-disks.md](docs/hard-disks.md): the plan for hard disks on the Amiga 1200, after 1.0, with what the allowed sources cover and what is missing.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the clean-room policy in full.

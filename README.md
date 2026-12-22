@@ -63,6 +63,7 @@ It runs the given number of frames, prints the state of the machine and writes t
 |---|---|
 | [Product requirements](docs/PRD.md) | What Ramona is, who it is for, the release plan, requirements, risks and decisions |
 | [ROM guide](docs/rom-guide.md) | Which Kickstart ROM goes with which machine, and where to find the files in Amiga Forever |
+| [Hard disks on the Amiga 1200](docs/hard-disks.md) | A plan for after 1.0: how hard disks could be done from the allowed sources |
 | [Contributing](CONTRIBUTING.md) | The clean-room policy and the rules for contributions |
 | [Instructions for AI agents](AGENTS.md) | The same rules, addressed to AI tools working in this repository |
 
