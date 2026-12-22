@@ -111,8 +111,13 @@ test('the machine runs at twice and four times its speed, from the button, the s
   await expect(page.getByRole('textbox', { name: 'Diagnostics text' })).toHaveValue(/^Machine: running; .*; sped up to 2 times a real machine;/m);
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Machine' }).click();
 
-  // Four times, with the shortcut from the machine itself.
-  await page.locator('.screen').focus();
+  // Four times, with the shortcut from the machine itself. The view changes
+  // a moment after the click and moves the focus to its heading, so the
+  // screen takes the focus only once it is shown.
+  const screen = page.locator('.screen');
+  await expect(screen).toBeVisible();
+  await screen.focus();
+  await expect(screen).toBeFocused();
   before = await measurement(page);
   await page.keyboard.press('Control+Alt+KeyT');
   await expect(status).toHaveAttribute('data-speed-factor', '4');
