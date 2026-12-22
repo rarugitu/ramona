@@ -212,7 +212,11 @@ A save state is made by the core (`crates/ramona-wasm`, exports `ramona_state_*`
 
 The browser looks for a newer version when the app is opened. A page that stays open looks again every hour, and after ten minutes when it comes back into sight or the network returns (`src/app/update-state.ts`, `offline.ts`). A newer version is stored beside the running one. A bar below the header then offers "Update now", which is switched off while a machine is on; a machine that is on in another window is noticed by a Web Lock. Otherwise the newer version starts the next time the app is opened. After an update the bar says so once.
 
-[docs/changelog.md](docs/changelog.md) is the "What's new" page. The build stops if it has no section for the version that is built, so a new version needs its section first. [docs/notices.md](docs/notices.md) names the third-party parts of the core, with the licence texts in `docs/licences/`; check it when the Rust toolchain changes. The list comes from `share/doc/rust/COPYRIGHT-library.html` of the toolchain and from the source paths that the built core contains.
+[docs/changelog.md](docs/changelog.md) is the "What's new" page. The build stops if it has no section for the version that is built, so a new version needs its section first.
+
+**A new version.** Before a deployment, raise the version in `Cargo.toml`, `Cargo.lock`, `web/package.json` and `web/package-lock.json`, and describe it in `docs/changelog.md` and `docs/changelog.pl.md`. The `deploy` workflow stops if that version was already deployed from another commit, and tags the commit it deploys, for example `v0.1.0` (`tools/release_version.py`). What the numbers mean is in section 5.2 of the [product requirements](../docs/PRD.md).
+
+[docs/notices.md](docs/notices.md) names the third-party parts of the core, with the licence texts in `docs/licences/`; check it when the Rust toolchain changes. The list comes from `share/doc/rust/COPYRIGHT-library.html` of the toolchain and from the source paths that the built core contains.
 
 ## Browsers for the tests
 

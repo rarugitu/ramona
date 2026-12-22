@@ -3,7 +3,8 @@ name: deploy
 # Publishes the static build to GitHub Pages. The site is plain files: it has
 # no server-side code and must not depend on the host (PRD, section 9).
 #
-# Started by hand only (PRD, decision D77).
+# Started by hand only (PRD, decision D77). Each version is deployed from one
+# commit, which gets the version as its tag (PRD, decision D78).
 on:
   workflow_dispatch:
 
@@ -23,6 +24,8 @@ jobs:
     steps:
       # This repository uses SHA-256 object names, which version 4 cannot fetch.
       - uses: actions/checkout@v7
+      - name: The version is new, or was deployed from this commit
+        run: python3 tools/release_version.py check
       - name: Rust toolchain
         run: rustup show
       - uses: actions/setup-node@v4
@@ -50,3 +53,13 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  tag:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag the deployed commit with its version
+        run: python3 tools/release_version.py tag
