@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Product** | Ramona: an Amiga emulator for your web browser |
-| **Status** | Draft 1, reviewed with the owner: assumptions and risks have been gone through, and five questions are open (Q3, Q14, Q15, Q16, Q17) |
+| **Status** | Draft 1, reviewed with the owner: assumptions and risks have been gone through, and six questions are open (Q3, Q14, Q15, Q16, Q17, Q18) |
 | **Date** | 2026-12-18 |
 | **Owner** | Repository owner (see `.github/CODEOWNERS`) |
 | **Companion documents** | [ROM guide](rom-guide.md) · [Hard disks on the Amiga 1200](hard-disks.md) · [Contributing and clean-room policy](../CONTRIBUTING.md) |
@@ -69,7 +69,7 @@ Ramona is not trying to out-feature existing emulators. Its reasons to exist are
 
 | ID | Goal |
 |---|---|
-| G1 | **Play.** Every title on the family must-play list plays correctly (see [section 11](#11-definition-of-done-and-success-measures)) in Safari and in Chrome on a Mac: A500 titles by 0.1, A1200 titles by 1.0. |
+| G1 | **Play.** Every title on the family must-play list plays correctly (see [section 11](#11-definition-of-done-and-success-measures)) in Safari and in Chrome on a Mac: A500 titles by 0.9, A1200 titles by 1.0. |
 | G2 | **Offline.** After the first load and the import of the user's files, every feature works with no network connection. |
 | G3 | **Local only.** User files and data never leave the device unless the user exports them. Nothing is measured or reported. |
 | G4 | **Own files, easily.** The app ships no ROM and no game, and an Amiga Forever owner gets from first visit to first game in minutes, guided only by the app. |
@@ -163,14 +163,23 @@ No calendar dates are set. Stages are ordered by exit criteria.
 | **M0 Foundations** | No | Repository structure; Rust core crate with a native test runner; web shell skeleton; continuous integration with licence checks; clean-room policy in force; ROM identification data; deployment pipeline to GitHub Pages; a storage test page for Safari (decision D33) | CI is green; policy and ROM guide are in the repository (decision D66) |
 | **M1 A500 first light** | No | 68000 CPU, memory map, CIAs, the OCS chipset far enough to produce a picture | CPU passes instruction-level test vectors; Kickstart 1.3 boots to its "insert disk" screen in the browser at full speed |
 | **M2 A500 first game** | No | Floppy drive and disk controller, blitter, copper, sprites, audio, keyboard, mouse, joystick | One family-list title is playable from start to finish with sound |
-| **0.1 A500 Preview** | Yes | All A500 family-list titles; the essential shell: ROM setup, game import, library, machine view, manual disk swap, kept disk writes, offline use, storage status | All A500 titles on the family list play correctly in Safari and Chrome; every requirement marked 0.1 is met; the repository is public and the build is deployed at the public address; the two-week Safari storage test, run at that address, is finished and Q3 is decided (decision D66) |
-| **0.x A500 Complete** | Yes, one or more releases | Save states and resume, saves export and import, complete smart disk handling, gamepads, installation guidance, complete help, A500 Plus preset, hardening | Every requirement marked 0.x is met; no known bug that loses data |
+| **0.1 Public preview** | Yes | The app as it stands on 2026-12-22, labelled as a preview: the Amiga 500 and 500 Plus, a first version of the Amiga 1200, and the shell with library, saves, controls and offline use | The repository is public, CI is green and the build is deployed at the public address (decision D78) |
+| **0.2, 0.3 and so on** | Yes, as many as needed | New features, and more titles of the family list that are confirmed to play correctly | What is new is described in the app |
+| **0.9 A500 Complete** | Yes | All A500 family-list titles; what is still missing of the requirements marked 0.1 and 0.x | All A500 titles on the family list play correctly in Safari and Chrome; every requirement marked 0.1 or 0.x is met; no known bug that loses data; the two-week Safari storage test, run at the public address, is finished and Q3 is decided (decision D78) |
 | **M3 A1200 first light** | No; may overlap 0.x | 68EC020 CPU, AGA chipset, A1200 board logic | CPU passes 68020 test vectors; Kickstart 3.1 boots to its "insert disk" screen at full speed |
 | **1.0** | Yes | Amiga 1200 preset; all A1200 family-list titles; everything marked 1.0 | The whole family list plays correctly in both browsers; every Must requirement is met; the save-state compatibility promise (SAVE-5) starts |
 
-### 5.2 What "public" means before 0.1
+### 5.2 The public address and version numbers
 
-Until 0.1 the public address serves a short project page: what Ramona is, its status, and links to the repository and the ROM guide. Test pages, such as the Safari storage test, sit under their own paths (decision D44). From 0.1 the address serves the app, labelled as a preview until 1.0.
+The public address serves a short project page: what Ramona is, its status, and links to the app, the repository and the ROM guide. The app is under `/app/` and is labelled as a preview until 1.0. Test pages, such as the Safari storage test, sit under their own paths (decision D44). When the app itself takes the address is open (question Q18).
+
+Every deployed version has a number of its own (decision D78):
+
+- **The last number** rises for corrections: 0.1.1.
+- **The middle number** rises for new features: 0.2.0. It also marks the stage 0.9.
+- **1.0.0** is the stage 1.0.
+
+A version is deployed from one commit, which is tagged with it, for example `v0.1.0`.
 
 ### 5.3 After 1.0: optional milestones
 
@@ -221,7 +230,7 @@ What is known of the cost: in a native build, on a synthetic test of an Amiga 50
 ### 6.1 Conventions
 
 - **Priority.** *Must*: the stage cannot ship without it. *Should*: expected, and may slip only with the owner's agreement. *Could*: welcome if cheap.
-- **By.** The stage in which the requirement has to be present: `M0`, `0.1`, `0.x` or `1.0`.
+- **By.** The stage in which the requirement has to be present: `M0`, `0.1`, `0.x` or `1.0`. What is marked `0.1` or `0.x` is met by 0.9 at the latest (decision D78).
 - Requirements describe behaviour, not implementation.
 - IDs are not reused. A requirement that was dropped leaves a gap in the numbering.
 
@@ -583,7 +592,7 @@ In each tier-1 browser on a Mac with Apple silicon (decision D37), with the orig
 5. Disk swapping works, and what the game saves to disk is still there after the app is restarted.
 6. From the release that introduces save states: a state saved at three different points restores correctly each time.
 
-How much is played (decision D46): each title is played to the full depth once, in one browser, before the first release that includes it. For every later release each title is rechecked for about 15 minutes in each tier-1 browser.
+How much is played (decision D46): each title is played to the full depth once, in one browser: the A500 titles before 0.9, the A1200 titles before 1.0 (decision D78). For every release after that each title is rechecked for about 15 minutes in each tier-1 browser.
 
 ### 11.2 Success measures
 
@@ -591,7 +600,7 @@ Nothing is measured automatically, so these are checked by hand at each release.
 
 | Measure | Target |
 |---|---|
-| Family list | 100% plays correctly: A500 titles at 0.1, all titles at 1.0. A title without a working plain disk image does not count (decision D53) |
+| Family list | 100% plays correctly: A500 titles at 0.9, all titles at 1.0. A title without a working plain disk image does not count (decision D53) |
 | Offline | With networking off: start the app, play, save, quit, start again, continue |
 | Setup | An Amiga Forever owner gets from first visit to a running game in at most 5 minutes, using only what the app tells them |
 | Ease | A family member starts a game unaided in at most three clicks after opening the app |
@@ -620,7 +629,7 @@ Nothing is measured automatically, so these are checked by hand at each release.
 
 ## 13. Family must-play list
 
-The owner asked for a starter list and kept it as it is (decision D28). These twenty well-known titles are the release gate: the A500 titles for 0.1, and all titles for 1.0. A title for which no working plain disk image exists stays on the list, marked as waiting for a better disk format, and does not block a release (decision D53).
+The owner asked for a starter list and kept it as it is (decision D28). These twenty well-known titles are the release gate: the A500 titles for 0.9, and all titles for 1.0. A title for which no working plain disk image exists stays on the list, marked as waiting for a better disk format, and does not block a release (decision D53).
 
 Each title needs disk images that the owner has the right to use, in plain ADF form (see risk R7). The "Machine" and "Controls" columns are to be checked against the actual images.
 
@@ -675,17 +684,18 @@ None are left to confirm. The assumptions made while this document was written w
 
 | ID | Question | Needed by |
 |---|---|---|
-| Q3 | How should Ramona handle Safari's storage rules? The choice is made after a two-week test on the owner's Mac (decision D33). The test shows whether a normal tab is granted persistent storage, whether its data survives seven days of Safari use without a visit, and whether an app in the Dock keeps its data. The candidates are: ask for the Dock before the first import, warn only, or require the Dock. | 0.1 |
+| Q3 | How should Ramona handle Safari's storage rules? The choice is made after a two-week test on the owner's Mac (decision D33). The test shows whether a normal tab is granted persistent storage, whether its data survives seven days of Safari use without a visit, and whether an app in the Dock keeps its data. The candidates are: ask for the Dock before the first import, warn only, or require the Dock. | 0.9 |
 | Q14 | If exact emulation of the Amiga 1200 does not reach full speed, which gives way: speed or exactness? The owner chooses when the first Amiga 1200 benchmarks exist (decision D51). | M3 |
 | Q15 | Should a real Amiga be bought or borrowed to confirm the results of test programs? The owner has none (decision D50). | M2 |
 | Q16 | Should Kickstart 3.1 revision 40.071 also be accepted for the Amiga 1200? The owner decides when the Amiga 1200 works. | M3 |
 | Q17 | How is the hard disk of the Amiga 1200 connected: by an expansion board of our own, or by the IDE port of the real machine? The recommendation is the board, since the IDE port lacks allowed sources ([Hard disks on the Amiga 1200](hard-disks.md), risk R14). | The hard-disk milestone, after 1.0 |
+| Q18 | When does the app itself take the public address, instead of the project page with the app under `/app/`? | 0.9 |
 
 Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, Q9 by D34, Q10 by D35, Q11 by D36, and Q12 by D24.
 
 ## 15. Decision log
 
-The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73 to D77 on 2026-12-22.
+The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 and D67 on 2026-12-20, and D73 to D78 on 2026-12-22.
 
 | # | Topic | Decision |
 |---|---|---|
@@ -732,9 +742,9 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D41 | DMS | After 1.0, with the other disk formats. Version 1 reads ADF, ADZ and ZIP. Requirement LIB-14 is dropped. Settles A6. |
 | D42 | Gamepads | In 0.x, as planned. The first preview is played with keyboard and mouse. Settles A7. |
 | D43 | Order after 1.0 | Decided after 1.0. Only "hard-disk games first" is fixed. The other optional milestones are an unordered list, ranked when 1.0 ships. Settles A8. |
-| D44 | Address before 0.1 | A short project page. Test pages sit under their own paths. Settles A9. |
+| D44 | Address before 0.1 | A short project page. Test pages sit under their own paths. Settles A9. Changed by D78: the page stays after 0.1. |
 | D45 | Performance targets | Guides, revised at M2: they are measured then, and corrected numbers are put to the owner to confirm. Settles A10. |
-| D46 | Depth of game testing | To the end once, then short checks. Each title is played to the end, or for one hour, once, in one browser, before the first release that includes it. Later releases recheck each title for about 15 minutes in each browser. Settles A11. |
+| D46 | Depth of game testing | To the end once, then short checks. Each title is played to the end, or for one hour, once, in one browser, before the first release that includes it. Later releases recheck each title for about 15 minutes in each browser. Settles A11. The releases are named by D78. |
 | D47 | Kickstart for the Amiga 1200 | 3.1 is the default and 3.0 is accepted. Settles A12. |
 | D48 | Product name | Ramona stays. The precaution of being ready to change it remains (risk R8). Settles A13. |
 | D49 | Size of the job | The plan stays: 1.0 means both machines, however long it takes. The Amiga 500 releases stay available in the meantime. Response to risk R1. |
@@ -754,7 +764,7 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D63 | Sources of disk facts | Facts about the disk format are cited from manuals and books instead of Wikipedia where those give them. |
 | D64 | Abacus books | The two published books "Amiga Disk Drives Inside and Out" (1988) and "Amiga Intern" (1992) stay as sources for facts. Their program listings are not used. |
 | D65 | Internal documents | Commodore's internal documents, such as unpublished chip specifications, are not used. The Amiga 1200 is built from published sources only. |
-| D66 | Publishing and M0 | M0 ends without publishing. The repository is private for now, and deployment is started by hand. Making the repository public, deploying to the public address and the Safari storage test (decision D33) come before 0.1 instead. The test runs at the public address, because a browser keeps the data of each address apart. Changed by D77: the repository is public. |
+| D66 | Publishing and M0 | M0 ends without publishing. The repository is private for now, and deployment is started by hand. Making the repository public, deploying to the public address and the Safari storage test (decision D33) come before 0.1 instead. The test runs at the public address, because a browser keeps the data of each address apart. Changed by D77: the repository is public. Changed by D78: the storage test comes before 0.9. |
 | D67 | AROS ROM | Recognising it is not worked on for now. Requirement ROM-14 stays planned for 1.0, and the documents say that this version does not recognise it. |
 | D68 | Polish interface now | The owner asked for the interface, Help and the project page in Polish now, with the language taken from the browser and a switch, together with keycaps for key combinations and Help pages about the Amiga itself (requirements DOC-5 to DOC-7). Replaces the timing of D32. |
 | D69 | Faster on request | The owner asked for the machine at twice and four times its speed, because some games load for a long time (requirement PLAY-10). It is a choice for the machine that is on: every start is at the speed of the real machine (MACH-5), and nothing keeps the choice. Above 1× there is no sound, as the owner chose. The emulated machine stays as built: all of it runs faster against real time, not only its processor, so constraint C7 holds. Fast loading (DISK-5) stays the automatic option for each game. |
@@ -764,7 +774,8 @@ The owner made decisions D1 to D57 on 2026-12-18, D58 to D65 on 2026-12-19, D66 
 | D74 | RP9 with floppy disks | The owner asked for RP9 support before 1.0, for four things: the floppy disks, and, where a package has them, the title, the machine and the picture (requirement LIB-17). Titles on hard disks are read as soon as Ramona has hard disks, which stay after 1.0, as WHDLoad does. Changes D31. |
 | D75 | Plan for hard disks | Hard disks stay after 1.0. Until then only the documents are worked on: how hard disks could be done on the Amiga 1200, from the allowed sources only. The result is [Hard disks on the Amiga 1200](hard-disks.md); its choices are proposals (question Q17). |
 | D76 | Timeline of automatic save points | Nice to have, with no time set and not to be built yet: automatic save points on a bar, as described in section 5.4. Until now rewind was not planned at all. Exact rewind to any single picture stays unplanned. |
-| D77 | Hosted by GitHub | GitHub Pages hosts the app at `ramona.pieszy.dev` (D16, D55). The workflow `deploy` puts it there and is started by hand. Deployment is no longer on hold, and the repository is public since 2026-12-22. The container image named in D71 is dropped. Of the exit items of 0.1, the build at the public address and the Safari storage test run there (D66) are still to be done. Changes D66 and replaces D71. |
+| D77 | Hosted by GitHub | GitHub Pages hosts the app at `ramona.pieszy.dev` (D16, D55). The workflow `deploy` puts it there and is started by hand. Deployment is no longer on hold, and the repository is public since 2026-12-22. The container image named in D71 is dropped. Of the exit items of 0.1, the build at the public address and the Safari storage test run there (D66) are still to be done. Changes D66 and replaces D71. Changed by D78. |
+| D78 | Version numbers, and 0.1 now | The app is released as 0.1.0, a public preview, although only a few games have been tried: most of what is planned for 1.0 is built, and the site is public. What was the gate of 0.1, the A500 titles of the family list, the requirements and the Safari storage test, becomes the gate of 0.9. The gate of 1.0 stays. Every deployed version has a number of its own, as described in section 5.2. The first build has been at the public address since 2026-12-22. The project page stays there for now (question Q18). Changes D44, D46, D66 and D77. |
 
 ## 16. Glossary
 
