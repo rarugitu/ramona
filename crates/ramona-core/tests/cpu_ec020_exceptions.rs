@@ -646,3 +646,48 @@ fn a_bus_error_at_any_operand_cycle_leaves_no_trace() {
         }
     }
 }
+
+/// The address error handler runs, although the interrupt that led to it is
+/// still requested, and can put the vector right.
+#[test]
+fn an_interrupt_with_an_odd_vector_is_an_address_error() {
+    for status in [0x0000, 0x2000, 0x2300, S | M] {
+        let mut m = Machine20::new(&[moveq(7, 0), nop()].concat());
+        m.cpu.set_sr(status);
+        let start = m.cpu.a(7);
+        m.bus.set_long(29 * 4, 0x2001);
+        m.bus.set_words(handler(3), &[nop(), nop(), rte()].concat());
+        m.bus.level = 5;
+        m.step();
+        let sp = if status & S == 0 { SSP } else { start } - 92;
+        assert_frame(&m, sp, 0xB, 3, status, PROGRAM);
+        assert_eq!(m.cpu.interrupt_mask(), 5);
+        assert_eq!(m.bus.long(sp + 0x24), 0x2001 + 2, "stage B");
+        // The handler gets to work, and its stack stays where it is.
+        m.steps(2);
+        assert_eq!((m.cpu.pc(), m.cpu.ssp()), (handler(3) + 4, sp));
+        // With the vector put right, the interrupt is taken after RTE.
+        m.bus.set_long(29 * 4, handler(29));
+        m.step();
+        assert_eq!((m.cpu.pc(), m.cpu.sr()), (PROGRAM, status));
+        assert_eq!(m.cpu.a(7), start);
+        m.step();
+        assert_eq!((m.cpu.pc(), m.cpu.interrupt_mask()), (handler(29), 5));
+        assert_eq!(m.bus.long(m.cpu.ssp() + 2), PROGRAM);
+    }
+}
+
+/// The same for a bus error: the handler of the failed write of the
+/// interrupt's stack frame is not interrupted before it begins.
+#[test]
+fn an_interrupt_does_not_come_before_the_handler_of_its_own_bus_error() {
+    let mut m = Machine20::new(&nop());
+    m.cpu.set_sr(0x2000);
+    m.bus.level = 5;
+    m.bus.fail_in = Some(1);
+    m.step();
+    assert_eq!((m.cpu.pc(), m.cpu.interrupt_mask()), (handler(2), 5));
+    assert_eq!(m.bus.word(m.cpu.ssp()), 0x2000);
+    m.step();
+    assert_eq!(m.cpu.pc(), handler(2) + 2);
+}

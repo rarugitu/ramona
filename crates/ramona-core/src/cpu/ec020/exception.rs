@@ -48,8 +48,8 @@
 //! a boundary, and the long frame for everything else. The real processor
 //! may make the short one in other places too.
 //!
-//! After the RTE from the short frame an interrupt is taken anew, as its
-//! request is still there; a trace exception that a bus error interrupted is
+//! After the RTE from a fault in an interrupt exception the interrupt is
+//! taken anew, as its request is still there; a trace exception that a bus error interrupted is
 //! not, and that one instruction goes untraced.
 //!
 //! UNDOCUMENTED: where the frame goes if the instruction has itself pushed
@@ -413,9 +413,21 @@ impl Cpu {
         let next = self.pc;
         let reached = self.ssp();
         let registers = self.a;
+        let mask = self.sr & sr::INTERRUPT_MASK;
         self.restore(before);
         self.ec.work.resume = None;
         let status = self.enter();
+        if !instruction {
+            // UNDOCUMENTED: the interrupt mask in the handler, if the fault
+            // came while an interrupt was being taken. The interrupt is
+            // taken back here, but its request is still there. The handler
+            // keeps the mask that the interrupt had set: with the old one
+            // the same interrupt would come again before the first
+            // instruction of the handler, and so for ever. The stacked
+            // status register has the old mask, so that the interrupt is
+            // taken anew after RTE.
+            self.sr = (self.sr & !sr::INTERRUPT_MASK) | mask;
+        }
         // What the instruction has pushed is not written again after RTE, so
         // the frame has to go below it.
         let mut pushed = self.a[7].wrapping_sub(reached);
