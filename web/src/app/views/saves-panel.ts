@@ -445,8 +445,8 @@ export function savesPanel(): HTMLElement {
         : asking === `delete:${record.id}`
           ? question(`delete:${record.id}`, t.deleteConfirm(label, time), [t.deleteNo, t.deleteNoTip], [t.deleteYes, t.deleteYesTip], `${record.id}:delete`, () => {
               focusWish = 'new';
-              void deleteState(record.id).then(() => {
-                note.textContent = t.deleted(label);
+              void deleteState(record.id).then((worked) => {
+                note.textContent = worked ? t.deleted(label) : t.deleteFailed(label);
               });
             })
           : null;

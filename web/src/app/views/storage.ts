@@ -108,7 +108,7 @@ function kind(
   askTip: string,
   question: string,
   done: string,
-  deleteAll: () => Promise<void>,
+  deleteAll: () => Promise<boolean>,
   ...extra: (HTMLElement | null)[]
 ): { element: HTMLElement; show: (line: string, any: boolean) => void } {
   const t = texts.storage;
@@ -141,8 +141,8 @@ function kind(
           close();
           // The button is disabled once nothing is left: the heading of the view keeps the focus in place.
           document.getElementById('view-storage-title')?.focus();
-          void deleteAll().then(() => {
-            announce.textContent = done;
+          void deleteAll().then((worked) => {
+            announce.textContent = worked ? done : t.deleteFailed;
           });
         },
         { class: 'danger' },
@@ -335,8 +335,8 @@ function savesPanel(): HTMLElement {
         () => {
           close();
           exportButton.focus();
-          void deleteWaitingSaves().then(() => {
-            result.textContent = t.deletedWaiting;
+          void deleteWaitingSaves().then((worked) => {
+            result.textContent = worked ? t.deletedWaiting : t.deleteFailed;
           });
         },
         { class: 'danger' },

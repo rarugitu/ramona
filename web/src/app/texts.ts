@@ -639,6 +639,7 @@ export const en = {
     deleteNo: 'Keep it',
     deleteNoTip: 'Closes the question. The ROM stays.',
     deleted: (name: string): string => `${name} was deleted.`,
+    deleteFailed: (name: string): string => `${name} could not be deleted. It is still stored. Reload Ramona and try again.`,
     storageFailed: (reason: string): string => `The browser’s storage could not be used: ${reason}`,
   },
 
@@ -732,6 +733,7 @@ export const en = {
     deleteNo: 'Keep',
     deleteNoTip: 'Closes the question. Nothing is deleted.',
     deletedRoms: 'All ROMs were deleted.',
+    deleteFailed: 'It could not be deleted: the browser reported a problem with its storage. Reload Ramona and try again.',
     deletedGames: 'All games were deleted.',
     deletedChanges: 'Everything machines wrote to disks was deleted.',
     statesHeading: 'Save states',
@@ -880,6 +882,7 @@ export const en = {
     deleteNo: 'Keep it',
     deleteNoTip: 'Closes the question. The save state stays.',
     deleted: (name: string): string => `${name} was deleted.`,
+    deleteFailed: (name: string): string => `${name} could not be deleted. It is still stored. Reload Ramona and try again.`,
     nameLabel: (name: string): string => `Name of ${name}`,
     rename: 'Rename',
     renameTip: 'Gives the slot the name typed in the field. Enter in the field does the same.',

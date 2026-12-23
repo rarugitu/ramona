@@ -972,8 +972,8 @@ export async function removeGame(id: string, withSaves: boolean): Promise<boolea
 }
 
 /** For the Storage view: every game and every disk image goes. What was written to the disks stays. */
-export async function deleteAllGames(): Promise<void> {
-  await act('Deleting all games', async () => {
+export async function deleteAllGames(): Promise<boolean> {
+  const done = await act('Deleting all games', async () => {
     ejectDisksOf(games.get().flatMap((game) => game.disks.map((disk) => disk.id)));
     await settleChanges();
     await need().deleteAllGames(newId);
@@ -981,13 +981,15 @@ export async function deleteAllGames(): Promise<void> {
     await reload();
     playingGame.set(null);
     log('info', 'All games were deleted.');
+    return true;
   });
   await refreshStorageState();
+  return done === true;
 }
 
 /** For the Storage view: everything machines wrote goes; every disk is its imported image again. */
-export async function deleteAllChanges(): Promise<void> {
-  await act('Deleting all saved changes', async () => {
+export async function deleteAllChanges(): Promise<boolean> {
+  const done = await act('Deleting all saved changes', async () => {
     const inDrives = driveSlots.get().flatMap((slot) => (slot.disk === null ? [] : [slot.disk.diskId]));
     // The disks leave their drives: the machine must not go on with what is being deleted.
     ejectDisksOf(inDrives);
@@ -997,8 +999,10 @@ export async function deleteAllChanges(): Promise<void> {
     storing.set(new Map());
     await reload();
     log('info', 'Everything written to disks was deleted.');
+    return true;
   });
   await refreshStorageState();
+  return done === true;
 }
 
 // ---------------------------------------------------------------------------

@@ -208,32 +208,37 @@ export async function importFiles(collected: Promise<CollectedFiles> | Collected
   }
 }
 
-export async function deleteRom(sha1: string): Promise<void> {
-  if (store === null) return;
+/** Returns whether the ROM is gone. */
+export async function deleteRom(sha1: string): Promise<boolean> {
+  if (store === null) return false;
   try {
     await store.delete(sha1);
     log('info', 'A stored ROM was deleted.');
     await reloadStored();
     await refreshStorageState();
+    return true;
   } catch (error) {
     const reason = describeError(error);
     log('error', `Deleting a ROM failed: ${reason}`);
     storeProblem.set(reason);
+    return false;
   }
 }
 
-/** Deletes every stored ROM, from the Storage view. */
-export async function deleteAllRoms(): Promise<void> {
-  if (store === null) return;
+/** Deletes every stored ROM, from the Storage view. Returns whether they are gone. */
+export async function deleteAllRoms(): Promise<boolean> {
+  if (store === null) return false;
   try {
     await store.deleteAll();
     log('info', 'All stored ROMs were deleted.');
     await reloadStored();
     await refreshStorageState();
+    return true;
   } catch (error) {
     const reason = describeError(error);
     log('error', `Deleting the ROMs failed: ${reason}`);
     storeProblem.set(reason);
+    return false;
   }
 }
 

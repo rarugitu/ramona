@@ -351,8 +351,9 @@ function storedPanel(): HTMLElement {
       const question = h('span', { id: uniqueId('confirm') }, t.deleteConfirm(rom.name));
       const yes = button(t.deleteYes, t.deleteYesTip, () => {
         confirming = null;
-        void deleteRom(rom.sha1).then(() => {
-          announce.textContent = t.deleted(rom.name);
+        void deleteRom(rom.sha1).then((worked) => {
+          announce.textContent = worked ? t.deleted(rom.name) : t.deleteFailed(rom.name);
+          if (!worked) redraw();
           announce.focus();
         });
       }, { class: 'danger', 'aria-describedby': question.id });

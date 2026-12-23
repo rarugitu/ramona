@@ -711,6 +711,7 @@ export const pl: Texts = {
     deleteNo: 'Zostaw',
     deleteNoTip: 'Zamyka pytanie. ROM zostaje.',
     deleted: (name: string): string => `Usunięto: ${name}.`,
+    deleteFailed: (name: string): string => `Nie udało się usunąć: ${name}. Nadal jest w pamięci przeglądarki. Wczytaj Ramonę ponownie i spróbuj jeszcze raz.`,
     storageFailed: (reason: string): string => `Nie udało się użyć pamięci przeglądarki: ${reason}`,
   },
 
@@ -804,6 +805,7 @@ export const pl: Texts = {
     deleteNo: 'Zostaw',
     deleteNoTip: 'Zamyka pytanie. Nic nie zostaje usunięte.',
     deletedRoms: 'Usunięto wszystkie ROM-y.',
+    deleteFailed: 'Nie udało się tego usunąć: przeglądarka zgłosiła problem z pamięcią. Wczytaj Ramonę ponownie i spróbuj jeszcze raz.',
     deletedGames: 'Usunięto wszystkie gry.',
     deletedChanges: 'Usunięto wszystko, co maszyny zapisały na dyskietkach.',
     statesHeading: 'Zapisy stanu',
@@ -955,6 +957,7 @@ export const pl: Texts = {
     deleteNo: 'Zostaw',
     deleteNoTip: 'Zamyka pytanie. Zapis stanu zostaje.',
     deleted: (name: string): string => `Usunięto: ${name}.`,
+    deleteFailed: (name: string): string => `Nie udało się usunąć: ${name}. Nadal jest w pamięci przeglądarki. Wczytaj Ramonę ponownie i spróbuj jeszcze raz.`,
     nameLabel: (name: string): string => `Nazwa zapisu ${name}`,
     rename: 'Zmień nazwę',
     renameTip: 'Nadaje miejscu nazwę wpisaną w polu. Enter w polu działa tak samo.',

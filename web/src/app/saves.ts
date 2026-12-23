@@ -427,21 +427,36 @@ export async function renameState(id: string, text: string): Promise<boolean> {
   return changed.length > 0;
 }
 
-export async function deleteState(id: string): Promise<void> {
-  await need().delete([id]);
-  setRecords((records) => records.filter((record) => record.id !== id));
-  await refreshStorageState();
+export function deleteState(id: string): Promise<boolean> {
+  return deleting(async () => {
+    await need().delete([id]);
+    setRecords((records) => records.filter((record) => record.id !== id));
+    await refreshStorageState();
+  });
+}
+
+/** Does it, and returns whether it worked. */
+async function deleting(work: () => Promise<void>): Promise<boolean> {
+  try {
+    await work();
+    return true;
+  } catch (error) {
+    log('error', `Deleting saves failed: ${describeError(error)}`);
+    return false;
+  }
 }
 
 /** For the Storage view: every state goes, with the record for "Undo load" and the states that wait for their game. */
-export async function deleteAllStates(): Promise<void> {
-  await need().deleteAll();
-  stateRecords.set([]);
-  loadUndo.set(null);
-  waitingSaves.set(waitingSaves.get().filter((entry) => entry.kind !== 'state'));
-  saveNotice.set(null);
-  log('info', 'All save states were deleted.');
-  await refreshStorageState();
+export function deleteAllStates(): Promise<boolean> {
+  return deleting(async () => {
+    await need().deleteAll();
+    stateRecords.set([]);
+    loadUndo.set(null);
+    waitingSaves.set(waitingSaves.get().filter((entry) => entry.kind !== 'state'));
+    saveNotice.set(null);
+    log('info', 'All save states were deleted.');
+    await refreshStorageState();
+  });
 }
 
 /** The picture of a state as a PNG file, or `null`. */
@@ -1203,12 +1218,14 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
 }
 
 /** Forgets saves that wait for their game. */
-export async function deleteWaitingSaves(): Promise<void> {
-  const entries = waitingSaves.get();
-  await need().deleteWaiting(entries);
-  await refreshChanges();
-  await readStore();
-  await refreshStorageState();
+export function deleteWaitingSaves(): Promise<boolean> {
+  return deleting(async () => {
+    const entries = waitingSaves.get();
+    await need().deleteWaiting(entries);
+    await refreshChanges();
+    await readStore();
+    await refreshStorageState();
+  });
 }
 
 // ---------------------------------------------------------------------------
