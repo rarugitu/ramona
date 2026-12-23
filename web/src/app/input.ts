@@ -39,7 +39,7 @@ import { controlProfiles, resolveControls, type ActiveControls } from './control
 import { Observable } from './dom.ts';
 import { machineState, sendJoystick, sendKey, sendMouseButtons, sendMouseMove } from './emulator.ts';
 import { PadMenu, readPads, stickMouseCounts, type PadCommand, type PadsOutput, type PadSummary } from './gamepad.ts';
-import { EscapeGuard, KeyboardInput, mouseButtonBits, mouseCounts, type AppShortcut, type KeyEffect, type MachineKey } from './input-map.ts';
+import { altGr, EscapeGuard, KeyboardInput, mouseButtonBits, mouseCounts, type AppShortcut, type KeyEffect, type MachineKey } from './input-map.ts';
 import { mappedCodes } from './key-map.ts';
 import { functionKey, isModifier, RAW } from './key-strip.ts';
 import { isMac } from './keyboard-layout.ts';
@@ -218,6 +218,11 @@ export function attachInput(host: InputHost): void {
   };
   playSettings.watch(follow);
   activeControls.watch(follow);
+
+  // Which Alt key is down has to be known wherever it was pressed.
+  window.addEventListener('keydown', (event) => altGr.key(event.code, true), true);
+  window.addEventListener('keyup', (event) => altGr.key(event.code, false), true);
+  window.addEventListener('blur', () => altGr.forget());
 
   screen.addEventListener('keydown', (event) => {
     if (keyboard === null || !machineIsOn()) return;

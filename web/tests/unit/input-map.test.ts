@@ -10,6 +10,7 @@ import {
   JOYSTICK_KEYS,
   KeyboardInput,
   MACHINE_KEY_SHORTCUTS,
+  AltGrWatch,
   shortcutOf,
   mouseButtonBits,
   mouseCounts,
@@ -181,6 +182,31 @@ test('a shortcut for an Amiga key lets go of Control and Alt first, and they sta
   assert.equal(shortcutOf(key('KeyO', chord)), 'overlay');
   assert.equal(shortcutOf(key('KeyO', { ctrlKey: true, altKey: false })), null);
   assert.equal(shortcutOf(key('KeyZ', chord)), null);
+});
+
+test('a character typed with AltGr is no shortcut, and Control with Alt still is', () => {
+  // Windows reports AltGr as Control and Alt, and the browser names it as well.
+  const typed = { ctrlKey: true, altKey: true, getModifierState: (name: string) => name === 'AltGraph' };
+  const windows = new AltGrWatch(false);
+  windows.key('ControlLeft', true);
+  windows.key('AltRight', true);
+  // On a Polish keyboard: ś, ó and ł; on a German one: the at sign and the euro sign.
+  for (const code of ['KeyS', 'KeyO', 'KeyU', 'KeyE', 'KeyQ', 'Digit2']) assert.equal(shortcutOf(key(code, typed), windows), null, code);
+  windows.key('AltRight', false);
+
+  // A browser that says AltGraph of Control and the left Alt as well.
+  windows.key('AltLeft', true);
+  assert.equal(shortcutOf(key('KeyS', typed), windows), 'quick-save');
+  // The release of the key went to another window.
+  windows.forget();
+  assert.equal(shortcutOf(key('KeyS', typed), windows), null);
+
+  // The Option key of a Mac may be called AltGraph, on either side. A Mac makes no Control of it.
+  assert.equal(shortcutOf(key('KeyS', typed), new AltGrWatch(true)), 'quick-save');
+  // The right Alt of a keyboard without AltGr is an Alt.
+  const plain = new AltGrWatch(false);
+  plain.key('AltRight', true);
+  assert.equal(shortcutOf(key('KeyS', { ctrlKey: true, altKey: true, getModifierState: () => false }), plain), 'quick-save');
 });
 
 test('another layout moves the joystick, and its keys are keys again when it changes', async () => {

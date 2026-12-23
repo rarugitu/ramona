@@ -228,6 +228,34 @@ test('keys reach the machine while it has the keyboard, and the way out works', 
   expect(errors).toEqual([]);
 });
 
+test('a character typed with AltGr on Windows is the machine’s, and pauses nothing', async ({ page, installHooks, coreFacts }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+  await openMachineWithTestRom(page, installHooks, coreFacts);
+  await startMachine(page);
+  await expectPicture(page, testRomColour());
+  const status = page.locator('#machine-status');
+  const screen = page.locator('.screen');
+  await screen.focus();
+
+  // What Windows and the browser make of AltGr and P: Control, the right Alt, and both held for the P.
+  await screen.evaluate((element) => {
+    const send = (type: string, code: string, more: KeyboardEventInit = {}): boolean =>
+      element.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...more }));
+    const both = { ctrlKey: true, altKey: true, modifierAltGraph: true };
+    send('keydown', 'ControlLeft', { ctrlKey: true });
+    send('keydown', 'AltRight', both);
+    send('keydown', 'KeyP', both);
+    send('keyup', 'ControlLeft', { altKey: true });
+    send('keyup', 'AltRight');
+    send('keyup', 'KeyP');
+  });
+  await expectPicture(page, testRomColour({ lastKey: 0x99 }), 'the P reached the machine');
+  await expect(status).toHaveAttribute('data-phase', 'running');
+
+  await page.keyboard.press('Control+Alt+KeyP');
+  await expect(status).toHaveAttribute('data-phase', 'paused');
+});
+
 test('a sound device beyond the rates of the core does not keep the machine from starting', async ({ page, installHooks, coreFacts, browserName }) => {
   await page.addInitScript(() => {
     const asked: (number | null)[] = [];

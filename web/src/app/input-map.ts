@@ -38,6 +38,7 @@
 // machine, nor just after that: a second press, to be sure, must not end the
 // game either (`EscapeGuard`).
 
+import { isMac } from './keyboard-layout.ts';
 import { JOYSTICK_KEYS, type JoystickKeys } from './joystick-layouts.ts';
 
 export { JOYSTICK, JOYSTICK_KEYS } from './joystick-layouts.ts';
@@ -92,9 +93,43 @@ export const SHORTCUT_KEYS: Readonly<Record<string, AppShortcut>> = {
   KeyT: 'speed',
 };
 
+/**
+ * Tells the AltGr key, which types characters, from Control and Alt.
+ * Windows reports AltGr as both of them. A browser names it as well, by the
+ * modifier `AltGraph`, but some say that of Control and Alt too, or of the
+ * Option key of a Mac. What settles it is which Alt key is down: the
+ * shortcuts are meant for the left one, and AltGr is the right one.
+ */
+export class AltGrWatch {
+  #left = false;
+  #mac: boolean;
+
+  constructor(mac: boolean) {
+    this.#mac = mac;
+  }
+
+  /** To be told of every key that goes down or up. */
+  key(code: string, down: boolean): void {
+    if (code === 'AltLeft') this.#left = down;
+  }
+
+  /** The page lost the keyboard: what is let go now is not reported. */
+  forget(): void {
+    this.#left = false;
+  }
+
+  /** Whether this key press types a character with AltGr. */
+  types(event: KeyLike): boolean {
+    return !this.#mac && !this.#left && event.getModifierState?.('AltGraph') === true;
+  }
+}
+
+/** The watch of this page; `input.ts` tells it of the keys. */
+export const altGr = new AltGrWatch(isMac());
+
 /** The shortcut of a keyboard event, or `null`. */
-export function shortcutOf(event: KeyLike): Shortcut | null {
-  if (!event.ctrlKey || !event.altKey) return null;
+export function shortcutOf(event: KeyLike, watch: AltGrWatch = altGr): Shortcut | null {
+  if (!event.ctrlKey || !event.altKey || watch.types(event)) return null;
   return SHORTCUT_KEYS[event.code] ?? MACHINE_KEY_SHORTCUTS[event.code] ?? null;
 }
 
@@ -104,6 +139,7 @@ export interface KeyLike {
   ctrlKey: boolean;
   altKey: boolean;
   repeat?: boolean;
+  getModifierState?(key: string): boolean;
 }
 
 export type KeyEffect =
