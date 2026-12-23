@@ -563,6 +563,7 @@ export const pl: Texts = {
       `Plik zawiera więcej obrazów dyskietek, które dodano razem z nim do biblioteki: ${names}.`,
     noImage: 'Nie włożono dyskietki: plik nie zawiera obrazu dyskietki, który Ramona potrafi odczytać.',
     noDrive: 'Nie włożono dyskietki: działająca maszyna nie ma tej stacji.',
+    noMemory: 'Nie włożono dyskietki: brakuje na nią pamięci. Zamknij inne karty albo wczytaj Ramonę ponownie i spróbuj jeszcze raz.',
     badChanges: 'Nie włożono dyskietki: tego, co przechowano dla tej dyskietki, nie udało się połączyć z jej obrazem.',
     skippedHeading: 'Pominięte',
     columnFile: 'Plik',

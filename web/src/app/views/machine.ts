@@ -629,6 +629,7 @@ function insertReport(report: InsertReport | null, slot: DriveSlot, drive: numbe
   if (report === null) return parts;
   if (report.error === 'no-image') parts.push(h('p', { class: 'problem' }, t.noImage));
   else if (report.error === 'bad-changes') parts.push(h('p', { class: 'problem' }, t.badChanges));
+  else if (report.error === 'out-of-memory') parts.push(h('p', { class: 'problem' }, t.noMemory));
   else if (report.error !== null) parts.push(h('p', { class: 'problem' }, t.noDrive));
   else if (report.inserted !== null) {
     parts.push(

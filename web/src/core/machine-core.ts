@@ -485,6 +485,10 @@ export class MachineCore {
         const bytes = lend(state);
         const image = rom === null || rom.length === 0 ? { ptr: 0, len: 0 } : lend(rom);
         return parseRestore(takeText(exports, exports.ramona_state_load(bytes.ptr, bytes.len, image.ptr, image.len, audioRate)));
+      } catch (error) {
+        // What was offered already must not be left for a later load: a load of nothing fails and forgets it.
+        if (error instanceof CoreError && error.kind === 'out-of-memory') takeText(exports, exports.ramona_state_load(0, 0, 0, 0, audioRate));
+        throw error;
       } finally {
         // Not after the core has stopped: its memory is of no more use then.
         for (const buffer of lent) {

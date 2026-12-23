@@ -75,7 +75,7 @@ export interface InsertReport {
   skipped: SkippedFile[];
   /** A disk was in the drive and has been taken out. */
   replaced: boolean;
-  /** `null`, `no-image` or `no-drive`. */
+  /** `null`, `no-image`, `no-drive` or `bad-changes` from the core, or `out-of-memory` if the core had no memory for the disk. */
   error: string | null;
 }
 

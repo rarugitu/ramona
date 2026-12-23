@@ -5,7 +5,7 @@
 // `pacing.ts` sets, and hands pictures to the page and sound to the audio
 // worklet. See `protocol.ts` for the messages.
 
-import { describeError } from '../core/core.ts';
+import { CoreError, describeError } from '../core/core.ts';
 import { MachineCore, type OfferedDisk } from '../core/machine-core.ts';
 import { DRIVE_SLOTS, STATUS_LEN, statusClock, statusDriveWork, statusFrames, type MachineFacts } from '../core/machine-json.ts';
 import type { RestoreAnswer, StateFailure } from '../core/state-json.ts';
@@ -30,6 +30,8 @@ declare const self: DedicatedWorkerGlobalScope;
 const MOUSE_STEP_LIMIT = 127;
 
 let core: MachineCore | null = null;
+/** What the page asked for while the core was still loading, in order: each request gets its answer once it is there. */
+let early: ToWorker[] = [];
 let facts: MachineFacts | null = null;
 let running = false;
 /** A timer or a message is on its way that will call `tick`. */
@@ -432,8 +434,13 @@ async function load(coreUrl: string): Promise<void> {
     core = await MachineCore.load(await response.arrayBuffer());
     post({ type: 'ready', version: core.version() });
   } catch (error) {
+    // The page ends this worker, and answers what it still waited for itself.
     post({ type: 'load-failed', reason: describeError(error) });
+    return;
   }
+  const waiting = early;
+  early = [];
+  for (const message of waiting) take(message);
 }
 
 function handle(message: ToWorker): void {
@@ -441,7 +448,10 @@ function handle(message: ToWorker): void {
     void load(message.coreUrl);
     return;
   }
-  if (core === null) return;
+  if (core === null) {
+    early.push(message);
+    return;
+  }
   const machine = core;
   switch (message.type) {
     case 'start': {
@@ -588,10 +598,44 @@ function handle(message: ToWorker): void {
   if (!running) post({ type: 'status', status: statusCopy(machine) });
 }
 
-self.onmessage = (event: MessageEvent<ToWorker>) => {
+/**
+ * The core had no memory for a file that came with a request. It goes on,
+ * and so does the machine that is on: the request is answered with a
+ * failure. Returns `false` for a request that brings no file.
+ */
+function refused(machine: MachineCore, message: ToWorker, error: CoreError): boolean {
+  switch (message.type) {
+    case 'start':
+      facts = null;
+      setAudioPort(null);
+      post({ type: 'start-failed', error: error.kind, message: error.message, status: statusCopy(machine) });
+      return true;
+    case 'insert-image':
+      post({
+        type: 'inserted',
+        id: message.id,
+        report: { drive: message.drive, inserted: null, packing: null, images: [], skipped: [], replaced: false, error: error.kind },
+        status: statusCopy(machine),
+      });
+      return true;
+    case 'load-state': {
+      message.audio?.close();
+      const failure: StateFailure = { error: error.kind, message: error.message, drive: null, needed: null, given: null, found: null };
+      post({ type: 'state-loaded', id: message.id, loaded: null, failure, status: statusCopy(machine) });
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+function take(message: ToWorker): void {
   try {
-    handle(event.data);
+    handle(message);
   } catch (error) {
+    if (core !== null && !core.stopped && error instanceof CoreError && error.kind === 'out-of-memory' && refused(core, message, error)) return;
     crashed(error);
   }
-};
+}
+
+self.onmessage = (event: MessageEvent<ToWorker>) => take(event.data);

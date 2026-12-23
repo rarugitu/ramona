@@ -491,6 +491,7 @@ export const en = {
       `The file holds more disk images, which were added to the library with it: ${names}.`,
     noImage: 'No disk went in: the file holds no disk image that Ramona can read.',
     noDrive: 'No disk went in: the running machine does not have this drive.',
+    noMemory: 'No disk went in: there is not enough memory for it. Close other tabs, or reload Ramona, and try again.',
     badChanges: 'No disk went in: what is stored for this disk could not be put together with its image.',
     skippedHeading: 'Left out',
     columnFile: 'File',

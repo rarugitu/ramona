@@ -203,9 +203,8 @@ function takeStatus(buffer: ArrayBuffer, at: number, force = false): void {
   }
 }
 
-/** The worker is gone: nothing that lived in it is left. */
-function lost(reason: string): void {
-  log('error', `The machine was lost: ${reason}`);
+/** Ends the worker, and with it the wait of everybody who asked it for something. */
+function endWorker(): void {
   worker?.terminate();
   worker = null;
   workerReady = null;
@@ -221,6 +220,12 @@ function lost(reason: string): void {
   saveWaiters.clear();
   loadWaiters.clear();
   stopWaiters = [];
+}
+
+/** The worker is gone: nothing that lived in it is left. */
+function lost(reason: string): void {
+  log('error', `The machine was lost: ${reason}`);
+  endWorker();
   runningRom = null;
   lastStatus.fill(0);
   machineStatus.set(null);
@@ -379,10 +384,7 @@ function ensureWorker(): Promise<Worker> {
     });
     workerReady = starting;
     starting.catch(() => {
-      if (workerReady !== starting) return;
-      worker?.terminate();
-      worker = null;
-      workerReady = null;
+      if (workerReady === starting) endWorker();
     });
   }
   return workerReady;
