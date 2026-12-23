@@ -10,7 +10,11 @@
 //   serving. It does not take over by itself: it waits until every page of
 //   the app is closed, so the new version starts with the next start. The
 //   page can ask it to take over earlier, after the user agreed.
-// - When it takes over, it removes the caches of older versions.
+// - When it takes over, it removes the caches of older versions. It then
+//   takes charge of the pages that no worker serves yet: on a first visit
+//   that is the page that is open, which can go on without a network from
+//   then on. A page of another version gets nothing wrong from it: files are
+//   named after their content, and what is not in the manifest is fetched.
 //
 // The logic is in `offline-cache.ts`; this file connects it to the browser.
 
@@ -64,7 +68,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(removeOtherVersions(manifest, environment));
+  event.waitUntil(removeOtherVersions(manifest, environment).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (event) => {

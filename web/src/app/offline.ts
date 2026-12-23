@@ -141,11 +141,10 @@ export async function startOffline(): Promise<void> {
   });
 
   // The user agreed to an update, and the new worker took over: start again
-  // with the new version. This cannot happen during a first visit, where no
-  // worker controlled the page before.
-  const controlledAtStart = navigator.serviceWorker.controller !== null;
+  // with the new version. Without that, as when the worker of a first visit
+  // takes charge of the page, there is nothing to do.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (controlledAtStart && updateRequested) window.location.reload();
+    if (updateRequested) window.location.reload();
   });
 
   try {

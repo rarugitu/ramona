@@ -131,6 +131,25 @@ test('after the first visit the app starts with no network', async ({ page, ownS
   expect(errors).toEqual([]);
 });
 
+test('the page of the first visit has every file with no network, once Ramona says that it is ready for it', async ({ page, ownSite, browserName }) => {
+  const supported = await openAndStore(page, ownSite.appUrl);
+  test.skip(!supported, `service workers are not available in ${browserName} as Playwright runs it`);
+  await expect(page.locator('#offline-status')).toHaveText('Ready for offline use.');
+
+  // The network goes away before a machine was started: its worker and its sound were never fetched by the page.
+  await ownSite.server.close();
+  const files = ownSite.manifest().files.map((file) => file.path);
+  await expect
+    .poll(() =>
+      page.evaluate(async (files) => {
+        const missing: string[] = [];
+        for (const file of files) await fetch(file).then((answer) => answer.ok || missing.push(file), () => missing.push(file));
+        return missing;
+      }, files),
+    )
+    .toEqual([]);
+});
+
 test('a version whose files do not match is not stored, and the app says so', async ({ page, ownSite, browserName }) => {
   // One file is not what the manifest promises, as when a site is updated
   // halfway or a host changes files on the way.
