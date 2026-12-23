@@ -691,3 +691,39 @@ fn an_interrupt_does_not_come_before_the_handler_of_its_own_bus_error() {
     m.step();
     assert_eq!(m.cpu.pc(), handler(2) + 2);
 }
+
+/// An address error handler can send the program somewhere else. The
+/// instruction there has nothing to do with the one that failed: it makes
+/// all of its accesses, and reads what is in memory.
+#[test]
+fn an_address_error_handler_can_change_the_program_counter() {
+    let elsewhere = PROGRAM + 0x100;
+    // Each has made one operand access when it finds the odd address: a
+    // write (JSR, TRAP) or a read (RTS).
+    for words in [jsr(Ea::AbsW(0x2001)), trap(2), rts()] {
+        for (next, writes) in [
+            (move_(Sz::L, Ea::D(1), Ea::Ind(2)), true),
+            (move_(Sz::L, Ea::Ind(2), Ea::D(1)), false),
+        ] {
+            let mut m = Machine20::new(&words);
+            m.bus.set_words(handler(3), &rte());
+            m.bus.set_words(elsewhere, &next);
+            m.bus.set_long(34 * 4, 0x2001);
+            m.bus.set_long(SSP - 4, 0x2001);
+            m.bus.set_long(OPERAND, 0x1234_5678);
+            m.cpu.set_a(7, SSP - 4);
+            m.cpu.set_a(2, OPERAND);
+            m.cpu.set_d(1, 0xCAFE_F00D);
+            m.step();
+            assert_eq!(m.cpu.pc(), handler(3));
+            m.bus.set_long(m.cpu.ssp() + 2, elsewhere);
+            m.steps(2);
+            let what = format!("{words:04X?} {next:04X?}");
+            assert_eq!(m.cpu.pc(), elsewhere + 2, "{what}");
+            assert_eq!(m.cpu.a(7), SSP - 4, "{what}");
+            let expected = if writes { 0xCAFE_F00D } else { 0x1234_5678 };
+            assert_eq!(m.bus.long(OPERAND), expected, "{what}");
+            assert_eq!(m.cpu.d(1), expected, "{what}");
+        }
+    }
+}

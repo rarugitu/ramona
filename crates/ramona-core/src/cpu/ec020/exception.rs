@@ -49,15 +49,16 @@
 //! may make the short one in other places too.
 //!
 //! After the RTE from a fault in an interrupt exception the interrupt is
-//! taken anew, as its request is still there; a trace exception that a bus error interrupted is
-//! not, and that one instruction goes untraced.
+//! taken anew, as its request is still there; a trace exception that a bus
+//! error interrupted is not, and that one instruction goes untraced.
 //!
 //! UNDOCUMENTED: where the frame goes if the instruction has itself pushed
 //! something. Here it goes below that, and the stacked data stay as they are.
 //!
 //! An address error cannot be repaired by supplying stages B and C: the
 //! instruction runs again and fails again. The handler can change the
-//! registers or the stacked program counter.
+//! registers or the stacked program counter. The instruction that runs after
+//! RTE then makes all of its accesses, whatever the failed one had completed.
 
 use super::super::decode::Instr;
 use super::super::exception::vector;
@@ -728,7 +729,16 @@ impl Cpu {
         self.jump_ec020(bus, target)?;
         self.ec.work.resume = None;
         if interrupted {
-            self.ec.resume = Some(resume);
+            // After an address error nothing is left to go on with: the
+            // handler has put another program counter into the frame, and
+            // the instruction there must make all of its accesses. If it
+            // has not, the instruction runs again as a whole and fails
+            // again. All it had written was on the stack, and it writes the
+            // same there.
+            let address_error = u16::from(vector::ADDRESS_ERROR) * 4;
+            if frame[3] & 0x0FFF != address_error {
+                self.ec.resume = Some(resume);
+            }
         } else if !is_long && rerun && status_word & ssw::RW == 0 {
             // The failed write of the short frame is made again. "If a fault
             // occurs when the RTE instruction attempts to rerun the bus
