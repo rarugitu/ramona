@@ -28,6 +28,10 @@ const ANSWER_TIMEOUT_MS = 10_000;
 let registration: ServiceWorkerRegistration | null = null;
 let failureReason: string | null = null;
 let repairing = false;
+/** The worker of the newer version that was waiting last. */
+let lastWaiting: ServiceWorker | null = null;
+/** How many newer versions have been stored since the page was opened: one may follow another. */
+export const newerVersions = new Observable<number>(0);
 
 function ask(worker: ServiceWorker, request: WorkerRequest, timeout = ANSWER_TIMEOUT_MS): Promise<WorkerMessage | null> {
   return new Promise((resolve) => {
@@ -105,6 +109,10 @@ async function inspect(): Promise<void> {
     return;
   }
   repairing = false;
+  if (current.waiting !== null && current.waiting !== lastWaiting) {
+    lastWaiting = current.waiting;
+    newerVersions.set(newerVersions.get() + 1);
+  }
   if (answer.build !== buildId()) {
     set({ status: 'other-version' });
     return;

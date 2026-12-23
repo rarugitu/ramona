@@ -4,7 +4,7 @@
 
 import { APP_VERSION, buildId } from '../build-info.ts';
 import { button, h, relabel } from '../dom.ts';
-import { applyUpdate, updateBlocked, updateState } from '../offline.ts';
+import { applyUpdate, newerVersions, updateBlocked, updateState } from '../offline.ts';
 import { texts } from '../texts.ts';
 import { viewLink } from './common.ts';
 
@@ -32,7 +32,7 @@ export function updateNoticeBar(): HTMLElement {
     t.updateLater,
     t.updateLaterTip,
     () => {
-      dismissed = true;
+      dismissed = newerVersions.get();
       refresh();
       // The button is gone: the focus goes on to the content.
       document.getElementById('content')?.focus();
@@ -42,14 +42,15 @@ export function updateNoticeBar(): HTMLElement {
   const news = viewLink('help', t.whatsNew, 'whats-new', 'plain');
   const bar = h('div', { class: 'update-notice', role: 'region', 'aria-label': t.noticeLabel }, said, now, news, later);
 
-  let dismissed = false;
+  /** Which newer version the user has put off, by its number; 0 is the notice that this one is new. */
+  let dismissed: number | null = null;
   let updated = justUpdated();
   const refresh = (): void => {
     const state = updateState.get();
     if (state !== 'none') updated = false;
     const about = state === 'none' && updated;
     bar.dataset['state'] = about ? 'updated' : state;
-    bar.hidden = dismissed || (state === 'none' && !updated);
+    bar.hidden = dismissed === newerVersions.get() || (state === 'none' && !updated);
     said.textContent = bar.hidden
       ? ''
       : about
@@ -69,6 +70,7 @@ export function updateNoticeBar(): HTMLElement {
     later.hidden = state === 'applying';
   };
   updateState.watch(refresh);
+  newerVersions.watch(refresh);
   updateBlocked.watch(refresh);
   return bar;
 }

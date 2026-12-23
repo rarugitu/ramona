@@ -150,6 +150,36 @@ test('the page of the first visit has every file with no network, once Ramona sa
     .toEqual([]);
 });
 
+test('a version that follows one that was put off is offered again', async ({ page, ownSite, browserName }) => {
+  const supported = await openAndStore(page, ownSite.appUrl);
+  test.skip(!supported, `service workers are not available in ${browserName} as Playwright runs it`);
+  await expect(page.locator('#offline-status')).toHaveText('Ready for offline use.');
+  const bar = page.locator('.update-notice');
+  await expect(bar).toBeHidden();
+  const publish = async (mark: string): Promise<void> => {
+    ownSite.publishNewVersion(mark);
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + 11 * 60 * 1000;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  await publish('second');
+  await expect(bar).toHaveAttribute('data-state', 'ready', { timeout: 20_000 });
+  await expect(bar).toBeVisible();
+  await bar.getByRole('button', { name: 'Later' }).click();
+  await expect(bar).toBeHidden();
+  // Looking again finds nothing newer, and says nothing.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(bar).toBeHidden();
+
+  await publish('third');
+  await expect(bar).toBeVisible({ timeout: 20_000 });
+  await bar.getByRole('button', { name: 'Update now' }).click();
+  await expect(page.locator('meta[name="ramona-test"]')).toHaveAttribute('content', 'third', { timeout: 20_000 });
+});
+
 test('a version whose files do not match is not stored, and the app says so', async ({ page, ownSite, browserName }) => {
   // One file is not what the manifest promises, as when a site is updated
   // halfway or a host changes files on the way.
