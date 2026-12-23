@@ -20,6 +20,7 @@
 
 import { ALL_SECTORS, applyChanges, DISK_BYTES, DISK_TRACKS, diffImages, SECTOR_BYTES, TRACK_BYTES, TRACK_SECTORS, type TrackChange } from '../emu/disk-changes.ts';
 import { readStoredZip, validEntryName, writeStoredZip, ZipFormatError, type ZipEntry } from '../shared/stored-zip.ts';
+import { MAX_PICTURE_SIDE, pngSize } from '../shared/png-size.ts';
 import { MAX_SLOTS, type IncomingDisk, type StateKind, type StateRom } from './saves-model.ts';
 
 /** The word that says what the file is. */
@@ -60,8 +61,6 @@ const TRACKS_HEADER = 16;
 const RECORD_HEADER = 12;
 /** The largest file of tracks: every track of a disk at its greatest length. */
 export const MAX_TRACKS_BYTES = TRACKS_HEADER + DISK_TRACKS * (RECORD_HEADER + MAX_TRACK_BIT_CELLS / 8);
-/** How a PNG file begins. */
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** A file is not a file of saves that this build can read. The message is a sentence for the user. */
 export class SavesFormatError extends Error {
@@ -338,6 +337,16 @@ export function writeSavesFile(file: SavesFile, when: Date): Uint8Array<ArrayBuf
 // ---------------------------------------------------------------------------
 // Reading
 
+/**
+ * Whether these bytes can be the picture of a state. A small file can say
+ * that it is a picture of thousands of millions of pixels, and a browser
+ * that is to show it makes room for all of them: the size counts, too.
+ */
+export function isPictureForFile(file: Uint8Array): boolean {
+  const size = file.length > MAX_PICTURE_BYTES ? null : pngSize(file);
+  return size !== null && size.width >= 1 && size.height >= 1 && size.width <= MAX_PICTURE_SIDE && size.height <= MAX_PICTURE_SIDE;
+}
+
 function entryLimit(name: string): number | null {
   if (name === MANIFEST_NAME) return MAX_MANIFEST_BYTES;
   if (name === README_NAME) return 64 * 1024;
@@ -497,7 +506,7 @@ export function readSavesFile(bytes: Uint8Array): SavesFile {
       const data = take(state, 'file', where, '.state');
       if (data.length === 0) damaged(`${where} is empty`);
       const picture = takeOptional(state, 'picture', where, '.png');
-      if (picture !== null && !PNG_SIGNATURE.every((byte, index) => picture[index] === byte)) damaged(`the picture of ${where} is not a PNG file`);
+      if (picture !== null && !isPictureForFile(picture)) damaged(`the picture of ${where} is not a PNG file, or is larger than a picture can be`);
       return {
         kind,
         name: text(state, 'name', where, 120),

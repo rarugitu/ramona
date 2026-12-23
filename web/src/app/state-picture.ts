@@ -7,6 +7,8 @@
 // from the app's own address only: bytes out of the browser's storage have
 // no address there.
 
+import { MAX_PICTURE_SIDE, pngSize } from '../shared/png-size.ts';
+
 /** The size of a picture: a quarter of the machine's picture each way. */
 export const PICTURE_WIDTH = 184;
 export const PICTURE_HEIGHT = 142;
@@ -105,6 +107,9 @@ export async function makeCover(file: Blob): Promise<Uint8Array<ArrayBuffer> | n
 
 /** Draws a stored picture on a canvas. Returns whether it could be drawn. */
 export async function drawPicture(canvas: HTMLCanvasElement, file: Uint8Array<ArrayBuffer>): Promise<boolean> {
+  // A file that an earlier version imported may declare a picture of any size: it is not opened.
+  const size = pngSize(file);
+  if (size !== null && (size.width > MAX_PICTURE_SIDE || size.height > MAX_PICTURE_SIDE)) return false;
   try {
     const bitmap = await createImageBitmap(new Blob([file], { type: file[0] === 0xff ? 'image/jpeg' : 'image/png' }));
     canvas.width = bitmap.width;

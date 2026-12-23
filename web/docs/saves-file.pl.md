@@ -23,7 +23,7 @@ Plik jest archiwum ZIP w najprostszej postaci, tworzonym przez własny moduł za
 
 Sama Ramona odczytuje tylko to, co sama zapisuje. Archiwum jest odrzucane w całości, jeśli ma skompresowany lub zaszyfrowany wpis, rekord ZIP64, deskryptor danych, pole dodatkowe, komentarz, bajty między wpisami lub po nich, wpis, którego dwa nagłówki się nie zgadzają, błędne CRC-32, nazwę użytą dwukrotnie albo plik, którego nie wymienia spis zawartości. Archiwum przepakowane innym narzędziem jest więc zwykle odrzucane. Nazwy są w UTF-8, używają `/` między folderami i mają najwyżej 200 bajtów.
 
-Limity, które czytnik stosuje, zanim odczyta zawartość: 1 GiB na plik, 20 000 wpisów, 16 MiB na spis zawartości, 32 MiB na zapis stanu, 512 KiB na obraz, 901 120 bajtów na obraz dyskietki.
+Limity, które czytnik stosuje, zanim odczyta zawartość: 1 GiB na plik, 20 000 wpisów, 16 MiB na spis zawartości, 32 MiB na zapis stanu, 512 KiB i 1024 na 1024 piksele na obraz, 901 120 bajtów na obraz dyskietki.
 
 ## Wpisy
 

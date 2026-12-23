@@ -22,11 +22,12 @@ import { applyChanges, changedSectors, DISK_BYTES, SECTOR_BYTES, TRACK_BYTES, ty
 import { crc32, crc32Hex } from '../../src/shared/crc32.ts';
 import { MAX_ENTRIES, readStoredZip, validEntryName, writeStoredZip, ZipFormatError, type ZipEntry } from '../../src/shared/stored-zip.ts';
 import { diskBytes } from '../disks.ts';
+import { plainPng } from '../png.ts';
 import { crc32 as testCrc32, storedZip } from '../zip.ts';
 import { madeUpBytes } from './helpers.ts';
 
 const WHEN = new Date('2026-03-04T05:06:08Z');
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const PNG = new Uint8Array(plainPng(184, 142, [1, 2, 3]));
 
 function sectors(track: number, seed: number): TrackChange {
   return { track, form: 'sectors', bits: 0, data: madeUpBytes(TRACK_BYTES, seed) };
@@ -699,6 +700,21 @@ test('every value of the list of contents is checked', () => {
     'damaged',
     /empty/,
   );
+  // A small file that says it is a huge picture: a browser would make room for every pixel.
+  for (const [width, height] of [[16_384, 16_384], [1025, 10], [10, 1025], [0, 10], [0xffff_ffff, 1]] as const) {
+    const huge = PNG.slice();
+    new DataView(huge.buffer).setUint32(16, width);
+    new DataView(huge.buffer).setUint32(20, height);
+    refused(
+      repack(file, (entries) => {
+        const picture = entries.find((entry) => entry.name.endsWith('s1.png'));
+        assert.ok(picture);
+        picture.data = huge;
+      }),
+      'damaged',
+      /larger than a picture can be/,
+    );
+  }
   // Sectors beside the image of a save disk would say two things about one track.
   refused(
     repack(file, (entries) => {

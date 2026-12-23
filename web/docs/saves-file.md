@@ -23,7 +23,7 @@ The file is a ZIP archive of the simplest kind, written by Ramona's own writer: 
 
 Ramona itself reads only what it writes. An archive is refused as a whole if it has a compressed or encrypted entry, a ZIP64 record, a data descriptor, an extra field, a comment, bytes between or after its entries, an entry whose two headers disagree, a wrong CRC-32, a name used twice, or a file that the list of contents does not name. An archive that another tool has repacked is therefore usually refused. Names are UTF-8, use `/` between folders and have at most 200 bytes.
 
-Limits that the reader applies before it reads the content: 1 GiB for the file, 20,000 entries, 16 MiB for the list of contents, 32 MiB for a save state, 512 KiB for a picture, 901,120 bytes for a disk image.
+Limits that the reader applies before it reads the content: 1 GiB for the file, 20,000 entries, 16 MiB for the list of contents, 32 MiB for a save state, 512 KiB and 1024 by 1024 pixels for a picture, 901,120 bytes for a disk image.
 
 ## The entries
 
