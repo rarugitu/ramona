@@ -476,3 +476,99 @@ fn the_second_fire_button_disturbs_no_other_button() {
         assert_eq!(read(&mut machine), open);
     }
 }
+
+/// Everything the user holds is still held when the power comes back: it is
+/// outside the machine. Letting go works as ever.
+#[test]
+fn held_switches_survive_a_power_cycle() {
+    let mut machine = reader();
+    let open = read(&mut machine);
+    let stick = Joystick {
+        up: true,
+        right: true,
+        ..Joystick::default()
+    };
+    machine.set_joystick(1, stick, true);
+    machine.set_second_fire(1, true);
+    machine.set_mouse_buttons(0, true, true, true);
+    let held = read(&mut machine);
+    assert_eq!(decode(held[1]), stick);
+    assert_eq!(open[2] ^ held[2], 0xC0, "both fire buttons");
+    assert_eq!(open[3] ^ held[3], 0x4500, "three pot pins");
+    machine.power_on();
+    machine.run_clocks(2_000);
+    assert_eq!(read(&mut machine), held);
+    machine.set_joystick(1, Joystick::default(), false);
+    // The two switches of pin 9 are kept apart as before.
+    machine.set_mouse_buttons(1, false, false, false);
+    assert_eq!(read(&mut machine)[3], held[3]);
+    machine.set_second_fire(1, false);
+    machine.set_mouse_buttons(0, false, false, false);
+    assert_eq!(read(&mut machine), open);
+    // With nothing held, a power cycle gives the machine as it was new.
+    let mut new = a500(machine.rom().to_vec());
+    machine.power_on();
+    assert!(machine == new);
+    // The pins of a mouse keep their levels, and the counters start with
+    // what these show.
+    machine.move_mouse(0, 6, -3);
+    machine.power_on();
+    machine.run_clocks(2_000);
+    new.run_clocks(2_000);
+    let [moved, still] = [read(&mut machine), read(&mut new)];
+    assert_eq!(moved[0], 0x0102);
+    assert_eq!(moved[1..], still[1..]);
+}
+
+/// HRM Appendix G, "Power-Up Sequence": the keyboard reports "any keys that
+/// are currently down" between $FD and $FE, and what happens to them later as
+/// usual.
+#[test]
+fn keys_held_over_a_power_cycle_are_in_the_power_up_key_stream() {
+    let mut machine = keyboard_machine();
+    powered_up(&mut machine);
+    for code in [0x45, 0x20, 0x60] {
+        machine.key_down(code);
+    }
+    machine.run_frame();
+    machine.key_up(0x20);
+    machine.power_on();
+    machine.run_frame();
+    let codes = |machine: &mut Machine| {
+        for _ in 0..100 {
+            machine.run_frame();
+        }
+        let codes = received(machine);
+        // Before it is in step, the keyboard sends single bits.
+        let start = codes.iter().position(|&code| code == 0xFD).expect("$FD");
+        codes[start..].to_vec()
+    };
+    assert_eq!(codes(&mut machine), [0xFD, 0x45, 0x60, 0xFE]);
+    // A key that is still down is not reported a second time.
+    machine.key_down(0x45);
+    machine.key_up(0x45);
+    machine.key_up(0x60);
+    assert_eq!(codes(&mut machine), [0xFD, 0x45, 0x60, 0xFE, 0xC5, 0xE0]);
+}
+
+/// The three reset keys, held while the power is switched, are keys like any
+/// others: it takes a new press to reset the machine.
+#[test]
+fn reset_keys_held_over_a_power_cycle_do_not_reset() {
+    let mut machine = keyboard_machine();
+    powered_up(&mut machine);
+    for code in [0x63, 0x66, 0x67] {
+        machine.key_down(code);
+    }
+    machine.run_frame();
+    assert!(machine.in_reset());
+    machine.power_on();
+    for _ in 0..60 {
+        machine.run_frame();
+        assert!(!machine.in_reset());
+    }
+    machine.key_up(0x63);
+    machine.key_down(0x63);
+    machine.run_frame();
+    assert!(machine.in_reset());
+}

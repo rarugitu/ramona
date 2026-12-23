@@ -265,7 +265,7 @@ use crate::cpu::Cpu;
 use crate::denise::{ControllerPins, Denise};
 use crate::floppy::{Disk, DiskController, Drive};
 use crate::keyboard::{Keyboard, RawKey};
-use crate::paula::{Paula, PotInput, PotPin};
+use crate::paula::{Paula, PotInput};
 
 use access::AccessLog;
 use board::Board;
@@ -395,6 +395,8 @@ impl Machine {
     /// Turns the machine off and on again. Memory is cleared and time
     /// starts at zero; the disks stay in their drives, with their unsaved
     /// changes, and [fast loading](Self::set_fast_loading) stays on or off.
+    /// Keys, joysticks and buttons that are held stay held: the keyboard
+    /// reports such keys when it starts.
     /// The recording of the chip bus is switched off.
     pub fn power_on(&mut self) {
         let rom = self.board.mem.rom.to_vec();
@@ -409,6 +411,7 @@ impl Machine {
                 let _ = board.disk.insert_disk(unit, disk);
             }
         }
+        board.keep_inputs(&self.board);
         // It runs from its battery.
         if let Some(mut clock) = self.board.battery_clock.take() {
             clock.restart_count(self.board.ccks);
@@ -815,13 +818,12 @@ impl Machine {
     pub fn set_mouse_buttons(&mut self, port: usize, left: bool, right: bool, middle: bool) {
         assert!(port < 2, "controller port {port}");
         self.board.fire[port] = left;
-        let pin_5 = [PotPin::LeftX, PotPin::RightX][port];
         let input = if middle {
             PotInput::Level(false)
         } else {
             PotInput::Open
         };
-        self.board.paula.set_pot_input(pin_5, input);
+        self.board.paula.set_pot_input(board::PIN_5[port], input);
         let (_, second_fire) = self.board.pin_9_switches(port);
         self.board.set_pin_9(port, right, second_fire);
     }

@@ -1163,6 +1163,30 @@ impl Board {
         self.paula.set_pot_input(PIN_9[port], input);
     }
 
+    /// Takes over what the user holds on `before`, the board this one stands
+    /// in for after the power was off: the keys, and the switches in both
+    /// controller ports. They are outside the machine, and nobody lets go of
+    /// them because the power goes. For a board as it is at power-on.
+    ///
+    /// The keyboard gets its power from the computer, so it starts again too,
+    /// and reports the keys that are down in its power-up key stream (HRM
+    /// Appendix G, "Power-Up Sequence").
+    pub fn keep_inputs(&mut self, before: &Self) {
+        self.keyboard = before.keyboard.clone();
+        // The new CIA-A does not pull the data line.
+        self.keyboard.set_kdat_from_computer(true);
+        self.keyboard.power_on();
+        self.keyboard_wires();
+        for port in 0..2 {
+            let pins = before.denise.controller_pins(port);
+            self.denise.set_controller_pins(port, pins);
+            self.fire[port] = before.fire[port];
+            self.set_pin_9(port, before.right_button[port], before.second_fire[port]);
+            let middle = before.paula.pot_input(PIN_5[port]);
+            self.paula.set_pot_input(PIN_5[port], middle);
+        }
+    }
+
     /// The right mouse button and the second fire button of `port`.
     pub fn pin_9_switches(&self, port: usize) -> (bool, bool) {
         (self.right_button[port], self.second_fire[port])
@@ -1591,6 +1615,10 @@ impl Board {
 /// button)" and "data for port 2, pin 9" (HRM Table 8-4). The manual counts
 /// the ports from 1 there.
 const PIN_9: [PotPin; 2] = [PotPin::LeftY, PotPin::RightY];
+
+/// Pin 5 of the two controller ports, the middle button of a mouse (HRM
+/// chapter 8, "Mouse Buttons").
+pub const PIN_5: [PotPin; 2] = [PotPin::LeftX, PotPin::RightX];
 
 /// [`LOADING_HOLD_MILLISECONDS`] in colour clocks.
 fn loading_hold(config: &MachineConfig) -> u64 {
