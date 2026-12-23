@@ -12,6 +12,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_DENY_VERSION: 0.22.3
+
+# Actions are named by commit: a tag can be moved to other code.
 jobs:
   # The branch ruleset requires a status check with exactly this name.
   ci:
@@ -20,22 +24,24 @@ jobs:
     timeout-minutes: 60
     steps:
       # This repository uses SHA-256 object names, which version 4 cannot fetch.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: No copyrighted Amiga material in the repository
-        run: python3 tools/check_repo.py
+        run: |
+          python3 tools/test_gates.py
+          python3 tools/check_repo.py
 
       - name: Rust toolchain
         run: rustup show
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cargo/bin/cargo-deny
             target
-          key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: rust-${{ runner.os }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
 
       - name: Formatting
         run: cargo fmt --all --check
@@ -57,13 +63,15 @@ jobs:
           { echo '```'; cargo test -q --release -p ramona-core --test machine_speed --test cpu_ec020_speed -- --ignored --nocapture --test-threads=1; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Licence gate for Rust dependencies
         run: |
-          command -v cargo-deny >/dev/null || cargo install --locked cargo-deny --version 0.22.3
+          # A cached binary is used only if it is this very version.
+          [ "$(cargo deny --version 2>/dev/null)" = "cargo-deny $CARGO_DENY_VERSION" ] ||
+            cargo install --locked --force cargo-deny --version "$CARGO_DENY_VERSION"
           cargo deny check
 
       - name: WebAssembly optimiser
         run: sudo apt-get update && sudo apt-get install -y binaryen
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm

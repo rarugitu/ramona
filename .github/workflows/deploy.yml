@@ -5,6 +5,10 @@ name: deploy
 #
 # Started by hand only (PRD, decision D77). Each version is deployed from one
 # commit, which gets the version as its tag (PRD, decision D78).
+#
+# Only a commit on main whose ci run has passed is deployed. The gates for
+# licences and for Amiga material and all tests are in that run.
+# Actions are named by commit: a tag can be moved to other code.
 on:
   workflow_dispatch:
 
@@ -18,17 +22,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checked:
+    name: The commit is on main and has passed ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Deploy from main, not from $GITHUB_REF."
+            exit 1
+          fi
+          passed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch=main -f event=push -f status=success --jq .total_count)
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::No run of ci on main has passed for $GITHUB_SHA. Wait for it, or start it again."
+            exit 1
+          fi
+
   build:
+    needs: checked
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       # This repository uses SHA-256 object names, which version 4 cannot fetch.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The version is new, or was deployed from this commit
         run: python3 tools/release_version.py check
       - name: Rust toolchain
         run: rustup show
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -40,7 +66,7 @@ jobs:
         run: |
           npm ci
           npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: web/dist
 
@@ -52,7 +78,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
 
   tag:
     needs: deploy
@@ -60,6 +86,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tag the deployed commit with its version
         run: python3 tools/release_version.py tag
