@@ -228,6 +228,33 @@ test('keys reach the machine while it has the keyboard, and the way out works', 
   expect(errors).toEqual([]);
 });
 
+test('a sound device beyond the rates of the core does not keep the machine from starting', async ({ page, installHooks, coreFacts, browserName }) => {
+  await page.addInitScript(() => {
+    const asked: (number | null)[] = [];
+    (window as Window & { __ratesAsked?: (number | null)[] }).__ratesAsked = asked;
+    const Real = window.AudioContext;
+    if (Real === undefined) return;
+    // The device runs at 384,000 Hz, and so does an output that asks for no rate of its own.
+    window.AudioContext = class extends Real {
+      #rate: number;
+      constructor(options?: AudioContextOptions) {
+        super({ latencyHint: 'interactive' });
+        asked.push(options?.sampleRate ?? null);
+        this.#rate = options?.sampleRate ?? 384_000;
+      }
+      override get sampleRate(): number {
+        return this.#rate;
+      }
+    };
+  });
+  await openMachineWithTestRom(page, installHooks, coreFacts, { sound: true });
+  await startMachine(page);
+  await expectPicture(page, testRomColour());
+  const asked = await page.evaluate(() => (window as Window & { __ratesAsked?: (number | null)[] }).__ratesAsked);
+  if (asked?.length === 0) test.info().annotations.push({ type: 'not tested', description: `the rate of the sound output: ${browserName} as Playwright runs it has none` });
+  else expect(asked, 'the browser is asked to convert').toEqual([null, 192_000]);
+});
+
 test('reset, power cycle and power off', async ({ page, installHooks, coreFacts }) => {
   await openMachineWithTestRom(page, installHooks, coreFacts);
   await startMachine(page);

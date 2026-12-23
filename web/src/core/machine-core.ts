@@ -155,6 +155,17 @@ export const MACHINE_FUNCTIONS = [
   'ramona_state_load',
 ] as const;
 
+/**
+ * The sample rates the core makes sound at (`machine/config.rs` in the
+ * core), in samples per second. It starts no machine at any other.
+ */
+export const AUDIO_RATES = { lowest: 8_000, highest: 192_000 } as const;
+
+/** The rate nearest to `rate` that the core makes sound at. */
+export function audioRateFor(rate: number): number {
+  return Math.min(AUDIO_RATES.highest, Math.max(AUDIO_RATES.lowest, rate));
+}
+
 /** A buffer in the core's memory that this side filled and has to give back. */
 interface Lent {
   ptr: number;

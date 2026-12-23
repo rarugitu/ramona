@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 
 import { CoreError } from '../../src/core/core.ts';
-import { MachineCore } from '../../src/core/machine-core.ts';
+import { AUDIO_RATES, audioRateFor, MachineCore } from '../../src/core/machine-core.ts';
 import { parseStatus, STATUS_LEN, statusClock, statusDriveWork, statusLooksDifferent } from '../../src/core/machine-json.ts';
 import { applyChanges, decodeChanges, encodeChanges, TRACK_BYTES } from '../../src/emu/disk-changes.ts';
 import { builtCore, madeUpBytes } from './helpers.ts';
@@ -49,6 +49,19 @@ function runUntilColour(core: MachineCore, colour: number[], frames = 100): void
   }
   assert.deepEqual(middle(core), colour);
 }
+
+test('a machine starts at the rate made of the one any sound device has', async () => {
+  const core = await MachineCore.load(builtCore());
+  for (const device of [3_000, 8_000, 44_100, 192_000, 352_800, 384_000, 768_000]) {
+    const rate = audioRateFor(device);
+    const result = core.start('a500', testRom(), rate, 1);
+    assert.ok(result.ok, `${device}: ${JSON.stringify(result)}`);
+    assert.equal(result.facts.audioRate, rate);
+  }
+  assert.equal(audioRateFor(44_100), 44_100);
+  // The limits here are the ones of the core.
+  for (const rate of [AUDIO_RATES.lowest - 1, AUDIO_RATES.highest + 1]) assert.equal(core.start('a500', testRom(), rate, 1).ok, false);
+});
 
 test('the test ROM is what its description says', () => {
   const rom = testRom();

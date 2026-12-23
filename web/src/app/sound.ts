@@ -8,6 +8,7 @@
 // leaves the machine running in silence, and the interface says so.
 
 import { describeError } from '../core/core.ts';
+import { audioRateFor } from '../core/machine-core.ts';
 import { WORKLET_PROCESSOR, type PageToWorklet, type WorkletReport } from '../emu/protocol.ts';
 import { WORKLET_FILE } from './build-info.ts';
 import { Observable } from './dom.ts';
@@ -97,6 +98,15 @@ export function prepareSound(): void {
     try {
       // "interactive": the shortest delay the device offers.
       context = new AudioContextClass({ latencyHint: 'interactive' });
+      const rate = audioRateFor(context.sampleRate);
+      if (rate !== context.sampleRate) {
+        // A device outside the rates of the core: the browser converts then.
+        log('info', `Sound: the output runs at ${context.sampleRate} Hz; the machine is played at ${rate} Hz.`);
+        const native = context;
+        context = null;
+        void native.close().catch(() => undefined);
+        context = new AudioContextClass({ latencyHint: 'interactive', sampleRate: rate });
+      }
     } catch (error) {
       unavailable(`the audio output could not be opened: ${describeError(error)}`);
       setUp = Promise.resolve(false);
