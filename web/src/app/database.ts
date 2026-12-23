@@ -31,6 +31,8 @@
 // one transaction of the browser: if it fails, the database stays at the
 // version it had.
 
+import { tellOtherTabs } from './tabs.ts';
+
 export const DATABASE_NAME = 'ramona';
 export const DATABASE_VERSION = 4;
 
@@ -86,13 +88,23 @@ export function request<T>(source: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Resolves when a transaction is complete: only then is what it wrote stored. */
+/** Resolves when a transaction is complete: only then is what it wrote stored. Other tabs are told then. */
 export function finished(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
+    transaction.oncomplete = () => {
+      if (transaction.mode === 'readwrite') tellOtherTabs(transaction.db.name, Array.from(transaction.objectStoreNames));
+      resolve();
+    };
     transaction.onabort = () => reject(transaction.error ?? new Error('The browser’s storage gave up on a change.'));
     transaction.onerror = () => reject(transaction.error ?? new Error('The browser’s storage reported an error.'));
   });
+}
+
+/** Gives a transaction up, so that nothing of it is stored, and says why. `done` is what {@link finished} gave for it. */
+export function giveUp(transaction: IDBTransaction, done: Promise<void>, reason: string): never {
+  done.catch(() => undefined);
+  transaction.abort();
+  throw new Error(reason);
 }
 
 /** Opens the database, creating or upgrading it as needed. */

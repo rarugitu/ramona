@@ -917,6 +917,7 @@ export const en = {
     lost: 'The emulation stopped before it answered.',
     busy: 'Another save or load is under way. Try again in a moment.',
     unknownDisk: (drive: number): string => `The disk in DF${drive} is not a disk of the library, so a state cannot name it.`,
+    changedMeanwhile: 'Another tab of Ramona changed the library at the same moment. Nothing was stored: try it again.',
     exportTooLarge: 'All the saves together are too large for one file. Export the saves of each game by itself: the button is in the details of the game on the Library view.',
     exportLost: (lost: number): string => `The browser’s storage does not have the content of ${lost === 1 ? 'the save state' : `the ${formatCount(lost)} save states`} any more.`,
     fileTooLarge: 'The file is larger than a file of saves can be. It was not read.',

@@ -25,8 +25,10 @@
 // (constraint A6 in PRD section 9).
 
 import type { TrackChange, TrackForm } from '../emu/disk-changes.ts';
-import { finished, request, STORES } from './database.ts';
-import { readGameSettings, type StoredDisk, type StoredGame } from './library-model.ts';
+import { describeError } from '../core/core.ts';
+import { finished, giveUp, request, STORES } from './database.ts';
+import { readGameSettings, usedImages, type StoredDisk, type StoredGame } from './library-model.ts';
+import { texts } from './texts.ts';
 
 /** One changed track as it is stored. */
 export interface StoredTrack {
@@ -73,6 +75,38 @@ function tracksOf(diskId: string): IDBKeyRange {
   return IDBKeyRange.bound([diskId, 0], [diskId, Number.MAX_SAFE_INTEGER]);
 }
 
+/** What is stored at the moment of a change. */
+export interface StoredLibrary {
+  games: readonly StoredGame[];
+  changes: readonly ChangeSummary[];
+}
+
+/** What a change does to the games. */
+export interface GameChange {
+  put?: readonly StoredGame[];
+  remove?: readonly string[];
+  /** Disks whose written tracks go. */
+  forget?: readonly string[];
+  /** Sets the chosen pictures of games, or takes them away (`null`). A game that goes takes its picture along. */
+  pictures?: readonly (readonly [gameId: string, data: Uint8Array | null])[];
+  /** Images to store, unless they are there. */
+  images?: readonly { disk: StoredDisk; data: Uint8Array }[];
+  /** Checksums of the images that were held for this change. */
+  release?: readonly string[];
+}
+
+/** For how long an image is held. An import that takes longer from one file to the end was most likely cut off. */
+const HOLD_MS = 60 * 60 * 1000;
+
+function isHeld(disk: StoredDisk, now: Date): boolean {
+  return disk.held !== undefined && Math.abs(now.getTime() - Date.parse(disk.held)) < HOLD_MS;
+}
+
+async function readGames(transaction: IDBTransaction): Promise<StoredGame[]> {
+  const games = (await request(transaction.objectStore(STORES.games).getAll())) as StoredGame[];
+  return games.map((game) => ({ ...game, settings: readGameSettings({ ...game.settings }) }));
+}
+
 export class LibraryStore {
   readonly #database: IDBDatabase;
 
@@ -82,23 +116,21 @@ export class LibraryStore {
 
   // ----- Disk images -----
 
-  /** The stored disk images, without their bytes. */
-  async listDisks(): Promise<StoredDisk[]> {
-    const transaction = this.#database.transaction(STORES.diskMeta, 'readonly');
-    return (await request(transaction.objectStore(STORES.diskMeta).getAll())) as StoredDisk[];
-  }
-
-  /** Stores a disk image, unless an identical one is stored already. */
-  async putDisk(disk: StoredDisk, data: Uint8Array): Promise<'added' | 'already-stored'> {
+  /**
+   * Stores a disk image, unless an identical one is stored already. Until a
+   * game has it, it is held: see {@link StoredDisk.held}.
+   */
+  async putDisk(disk: StoredDisk, data: Uint8Array, now: Date = new Date()): Promise<'added' | 'already-stored'> {
     const transaction = this.#database.transaction([STORES.diskMeta, STORES.diskData], 'readwrite');
     const done = finished(transaction);
     const meta = transaction.objectStore(STORES.diskMeta);
-    const existing = await request(meta.getKey(disk.sha256));
+    const existing = (await request(meta.get(disk.sha256))) as StoredDisk | undefined;
     if (existing !== undefined) {
+      meta.put({ ...existing, held: now.toISOString() });
       await done;
       return 'already-stored';
     }
-    meta.put(disk);
+    meta.put({ ...disk, held: now.toISOString() });
     transaction.objectStore(STORES.diskData).put(ownBuffer(data), disk.sha256);
     await done;
     return 'added';
@@ -113,32 +145,69 @@ export class LibraryStore {
 
   // ----- Games -----
 
-  async listGames(): Promise<StoredGame[]> {
-    const transaction = this.#database.transaction(STORES.games, 'readonly');
-    const games = (await request(transaction.objectStore(STORES.games).getAll())) as StoredGame[];
-    return games.map((game) => ({ ...game, settings: readGameSettings({ ...game.settings }) }));
+  /** The games, the disk images without their bytes, and what is stored for each disk that has changes: all of one moment. */
+  async list(): Promise<{ games: StoredGame[]; disks: StoredDisk[]; changes: ChangeSummary[] }> {
+    const transaction = this.#database.transaction([STORES.games, STORES.diskMeta, STORES.changesMeta], 'readonly');
+    const [games, disks, changes] = await Promise.all([
+      readGames(transaction),
+      request(transaction.objectStore(STORES.diskMeta).getAll()) as Promise<StoredDisk[]>,
+      request(transaction.objectStore(STORES.changesMeta).getAll()) as Promise<ChangeSummary[]>,
+    ]);
+    return { games, disks, changes };
   }
 
   /**
-   * Writes and removes games in one step, and then removes every disk image
-   * that no game uses any more, and, for the disks named in `forget`, what
-   * was written to them. `pictures` sets the chosen pictures of games, or
-   * takes them away (`null`); a game that goes takes its picture along.
-   * Returns the checksums of the images that went.
+   * Changes games in one step. `plan` is given what is stored at this very
+   * moment and says what to do with it. It must work from that and not from
+   * what the page read earlier: another tab may have changed the library
+   * since, and a whole record written from an old copy would undo that. If
+   * it answers `null`, nothing happens.
+   *
+   * Every disk image that no game uses any more goes, unless it is held for
+   * an import. A game never gets a disk whose image is not stored: then
+   * nothing is changed, and the call fails. Returns the checksums of the
+   * images that went.
    */
-  async changeGames(change: {
-    put?: readonly StoredGame[];
-    remove?: readonly string[];
-    forget?: readonly string[];
-    pictures?: readonly (readonly [gameId: string, data: Uint8Array | null])[];
-  }): Promise<string[]> {
+  async changeGames(plan: (stored: StoredLibrary) => GameChange | null, now: Date = new Date()): Promise<string[]> {
     const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.gamePictures];
     const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
+    const meta = transaction.objectStore(STORES.diskMeta);
+    const [before, changes, disks] = await Promise.all([
+      readGames(transaction),
+      request(transaction.objectStore(STORES.changesMeta).getAll()) as Promise<ChangeSummary[]>,
+      request(meta.getAll()) as Promise<StoredDisk[]>,
+    ]);
+    let change: GameChange | null;
+    try {
+      change = plan({ games: before, changes });
+    } catch (error) {
+      return giveUp(transaction, done, describeError(error));
+    }
+    if (change === null) {
+      await done;
+      return [];
+    }
+
+    const images = new Map(disks.map((disk) => [disk.sha256, disk]));
+    for (const { disk, data } of change.images ?? []) {
+      if (images.has(disk.sha256)) continue;
+      images.set(disk.sha256, disk);
+      meta.put(disk);
+      transaction.objectStore(STORES.diskData).put(ownBuffer(data), disk.sha256);
+    }
+    const usedBefore = usedImages(before);
+    if ([...usedImages(change.put ?? [])].some((sha256) => !images.has(sha256) && !usedBefore.has(sha256))) return giveUp(transaction, done, texts.library.imageGone);
+
     const games = transaction.objectStore(STORES.games);
-    for (const game of change.put ?? []) games.put(game);
+    const left = new Map(before.map((game) => [game.id, game]));
+    for (const game of change.put ?? []) {
+      games.put(game);
+      left.set(game.id, game);
+    }
     for (const id of change.remove ?? []) {
       games.delete(id);
+      left.delete(id);
       transaction.objectStore(STORES.gamePictures).delete(id);
     }
     for (const [gameId, data] of change.pictures ?? []) {
@@ -149,26 +218,35 @@ export class LibraryStore {
       transaction.objectStore(STORES.changes).delete(tracksOf(diskId));
       transaction.objectStore(STORES.changesMeta).delete(diskId);
     }
-    // Read back inside the same transaction: it sees what was just written.
-    const left = (await request(games.getAll())) as StoredGame[];
-    const used = new Set(left.flatMap((game) => game.disks.map((disk) => disk.sha256)));
-    const stored = (await request(transaction.objectStore(STORES.diskMeta).getAllKeys())) as string[];
-    const unused = stored.filter((sha256) => !used.has(sha256));
-    for (const sha256 of unused) {
-      transaction.objectStore(STORES.diskMeta).delete(sha256);
-      transaction.objectStore(STORES.diskData).delete(sha256);
+
+    const used = usedImages([...left.values()]);
+    const release = new Set(change.release);
+    const unused: string[] = [];
+    for (const disk of images.values()) {
+      if (!used.has(disk.sha256) && (release.has(disk.sha256) || !isHeld(disk, now))) {
+        meta.delete(disk.sha256);
+        transaction.objectStore(STORES.diskData).delete(disk.sha256);
+        unused.push(disk.sha256);
+      } else if (disk.held !== undefined && release.has(disk.sha256)) {
+        const { held: _over, ...rest } = disk;
+        meta.put(rest);
+      }
     }
     await done;
     return unused;
   }
 
-  /** Removes every game and every disk image. What was written to their disks stays unless `withChanges` is set. */
-  async deleteAllGames(withChanges: boolean): Promise<void> {
-    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.gamePictures];
-    const transaction = this.#database.transaction(names, 'readwrite');
+  /** Removes every game and every disk image, except those held for an import. What was written to their disks stays. */
+  async deleteAllGames(now: Date = new Date()): Promise<void> {
+    const transaction = this.#database.transaction([STORES.games, STORES.diskMeta, STORES.diskData, STORES.gamePictures], 'readwrite');
     const done = finished(transaction);
-    for (const name of [STORES.games, STORES.diskMeta, STORES.diskData, STORES.gamePictures]) transaction.objectStore(name).clear();
-    if (withChanges) for (const name of [STORES.changes, STORES.changesMeta]) transaction.objectStore(name).clear();
+    for (const name of [STORES.games, STORES.gamePictures]) transaction.objectStore(name).clear();
+    const meta = transaction.objectStore(STORES.diskMeta);
+    for (const disk of (await request(meta.getAll())) as StoredDisk[]) {
+      if (isHeld(disk, now)) continue;
+      meta.delete(disk.sha256);
+      transaction.objectStore(STORES.diskData).delete(disk.sha256);
+    }
     await done;
   }
 

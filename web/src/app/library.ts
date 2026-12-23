@@ -26,6 +26,7 @@ import { parseFormatAnswer, parseInspection } from '../core/disk-json.ts';
 import type { InsertReport } from '../core/machine-json.ts';
 import { applyChanges, decodeChanges, DISK_BYTES, DISK_TRACKS, diffImages, encodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
 import { adfFileName } from '../shared/format.ts';
+import { STORES } from './database.ts';
 import { endInspector, inspectFile } from './disk-inspector.ts';
 import { Observable } from './dom.ts';
 import {
@@ -66,12 +67,13 @@ import {
   type GameDisk,
   type GameSettings,
   type ImportLine,
+  type ImportPlan,
   type LibraryImportReport,
   type PlanServices,
   type StoredDisk,
   type StoredGame,
 } from './library-model.ts';
-import { LibraryStore, type ChangeSummary } from './library-store.ts';
+import { LibraryStore, type ChangeSummary, type GameChange } from './library-store.ts';
 import { log } from './log.ts';
 import { kickstartFor } from './machines.ts';
 import { changePlaySettings, playSettings } from './play-settings.ts';
@@ -84,6 +86,7 @@ import { packageSetup } from './rp9.ts';
 import { coreState, knownRomTable, machineStatuses, storedRomSha1, storeProblem } from './state.ts';
 import { makeCover } from './state-picture.ts';
 import { refreshStorageState, requestProtection, storageState } from './storage-status.ts';
+import { whenOtherTabsChange } from './tabs.ts';
 import { texts } from './texts.ts';
 
 export type LibraryImportState =
@@ -174,11 +177,46 @@ export function diskById(diskId: string): { game: StoredGame; disk: GameDisk } |
 }
 
 async function reload(): Promise<void> {
-  const from = need();
-  const [allGames, allDisks, allChanges] = await Promise.all([from.listGames(), from.listDisks(), from.listChanges()]);
-  games.set(allGames);
-  storedDisks.set(allDisks);
-  changeSets.set(allChanges);
+  const stored = await need().list();
+  games.set(stored.games);
+  storedDisks.set(stored.disks);
+  changeSets.set(stored.changes);
+}
+
+/**
+ * Changes one game as it is stored now, whatever this page last read:
+ * another tab may have changed it since. `change` answers with the changed
+ * game, or with the same one or `null` for no change. Returns whether the
+ * game is there.
+ */
+async function editGame(find: (game: StoredGame) => boolean, change: (game: StoredGame) => StoredGame | null): Promise<boolean> {
+  let there = false;
+  await need().changeGames((stored) => {
+    const game = stored.games.find(find);
+    if (game === undefined) return null;
+    there = true;
+    const next = change(game);
+    return next === null || next === game ? null : { put: [next] };
+  });
+  await reload();
+  return there;
+}
+
+const withId = (id: string) => (game: StoredGame): boolean => game.id === id;
+const withDisk = (diskId: string) => (game: StoredGame): boolean => game.disks.some((disk) => disk.id === diskId);
+
+/** What another tab wrote is read anew, so that this one shows it and counts with it. */
+function followOtherTabs(database: string): void {
+  whenOtherTabsChange(database, (stores) => {
+    const changed = (...names: string[]): boolean => stores === null || names.some((name) => stores.has(name));
+    const what = async (): Promise<void> => {
+      if (changed(STORES.games, STORES.diskMeta)) {
+        await serial(reload);
+        relabelSlots();
+      } else if (changed(STORES.changesMeta)) await refreshChanges();
+    };
+    what().catch((error: unknown) => log('error', `What another tab changed could not be read: ${describeError(error)}`));
+  });
 }
 
 /** Runs an action on the library and reports its failure on the screen instead of throwing. */
@@ -205,6 +243,7 @@ export function setGameRemovedHook(hook: ((gameId: string, withSaves: boolean) =
 /** Reads the library from the open database. Called once at the start. */
 export async function startLibrary(database: IDBDatabase): Promise<void> {
   store = new LibraryStore(database);
+  followOtherTabs(database.name);
   setChangeSink(takeChanges);
   setUnstoredCheck(() => unstored.size > 0 || [...storing.get().values()].some((state) => state.pending > 0));
   try {
@@ -387,21 +426,26 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
   // Its core has grown to the size of the largest file.
   endInspector();
 
-  // A disk whose game was removed while its changes were kept gets them back.
-  const inUse = new Set(games.get().flatMap((game) => game.disks.map((disk) => disk.id)));
-  const kept = changeSets.get().filter((entry) => !inUse.has(entry.diskId));
-  const plan = planImport(games.get(), groupDisks(found, packages), {
-    ...planServices,
-    agaMachine: machineStatuses().some(({ machine }) => machine.id === AGA_MACHINE && machine.available) ? AGA_MACHINE : null,
-    diskId: (sha256) => {
-      const at = kept.findIndex((entry) => entry.sha256 === sha256);
-      return at < 0 ? null : (kept.splice(at, 1)[0]?.diskId ?? null);
-    },
+  let plan: ImportPlan | null = null;
+  const agaMachine = machineStatuses().some(({ machine }) => machine.id === AGA_MACHINE && machine.available) ? AGA_MACHINE : null;
+  await from.changeGames((stored) => {
+    // A disk whose game was removed while its changes were kept gets them back.
+    const inUse = new Set(stored.games.flatMap((game) => game.disks.map((disk) => disk.id)));
+    const kept = stored.changes.filter((entry) => !inUse.has(entry.diskId));
+    plan = planImport(stored.games, groupDisks(found, packages), {
+      ...planServices,
+      agaMachine,
+      diskId: (sha256) => {
+        const at = kept.findIndex((entry) => entry.sha256 === sha256);
+        return at < 0 ? null : (kept.splice(at, 1)[0]?.diskId ?? null);
+      },
+    });
+    // An image that ended up in no game goes again: an import never leaves one behind.
+    return { put: plan.changed, pictures: plan.pictures, release: found.map((disk) => disk.sha256) };
   });
-  // Also removes images that ended up in no game, which an import never leaves behind.
-  await from.changeGames({ put: plan.changed, pictures: plan.pictures });
   await reload();
-  return { report: buildImportReport([...plan.lines, ...skipped], files.length, truncated), found };
+  const lines = (plan as ImportPlan | null)?.lines ?? [];
+  return { report: buildImportReport([...lines, ...skipped], files.length, truncated), found };
 }
 
 /** After an import: the log, and requirement DATA-1. */
@@ -558,13 +602,23 @@ export async function insertNextDisk(drive: number): Promise<string | null> {
  */
 export async function addBlankDisk(gameId: string): Promise<void> {
   await act('Adding a blank disk', async () => {
-    const game = gameById(gameId);
-    if (game === null) return;
     const blank = await blankImage();
-    await need().putDisk(blank.disk, blank.data);
-    await putGame({ ...game, disks: [...game.disks, newSaveDisk(game, blank.disk.sha256, texts.library.blankStem)] });
+    await addSaveDisk(gameId, blank, (game) => newSaveDisk(game, blank.disk.sha256, texts.library.blankStem));
   });
   await refreshStorageState();
+}
+
+/** Gives a game one more disk to save on, with the image that all of them share. Returns whether the game is there. */
+async function addSaveDisk(gameId: string, blank: Awaited<ReturnType<typeof blankImage>>, make: (game: StoredGame) => GameDisk): Promise<boolean> {
+  let there = false;
+  await need().changeGames((stored) => {
+    const game = stored.games.find(withId(gameId));
+    if (game === undefined) return null;
+    there = true;
+    return { put: [{ ...game, disks: [...game.disks, make(game)] }], images: [blank] };
+  });
+  await reload();
+  return there;
 }
 
 /** A blank disk for a game, with a file name that no other disk of the game has. */
@@ -599,21 +653,27 @@ async function formatting(name: string, now: Date): Promise<{ tracks: TrackChang
 export async function addFormattedDisk(gameId: string, text: string): Promise<string | null> {
   const name = text.trim();
   const answer = await act('Adding a formatted disk', async (): Promise<{ problem: string | null }> => {
-    const game = gameById(gameId);
-    if (game === null) return { problem: texts.library.formatFailed };
+    if (gameById(gameId) === null) return { problem: texts.library.formatFailed };
     const now = new Date();
     const made = await formatting(name, now);
     if ('problem' in made) return made;
     const blank = await blankImage();
-    const disk: GameDisk = { ...newSaveDisk(game, blank.disk.sha256, name), formatted: { name, at: now.toISOString() } };
-    await need().putDisk(blank.disk, blank.data);
-    setSummary(disk.id, await need().storeChanges(disk.id, disk.sha256, made.tracks, [], now));
-    await putGame({ ...game, disks: [...game.disks, disk] });
-    return { problem: null };
+    const id = newId();
+    setSummary(id, await need().storeChanges(id, blank.disk.sha256, made.tracks, [], now));
+    if (await addSaveDisk(gameId, blank, (game) => ({ ...newSaveDisk(game, blank.disk.sha256, name), id, formatted: { name, at: now.toISOString() } }))) return { problem: null };
+    // The game went meanwhile, and the disk with it.
+    await need().deleteChanges([id]);
+    setSummary(id, null);
+    return { problem: texts.library.formatFailed };
   });
   await refreshStorageState();
   // Without an answer it failed, and the library says why.
   return answer === null ? texts.library.formatFailed : answer.problem;
+}
+
+/** The game with something of one of its disks changed. */
+function editDisk(game: StoredGame, diskId: string, change: Partial<GameDisk>): StoredGame {
+  return { ...game, disks: game.disks.map((disk) => (disk.id === diskId ? { ...disk, ...change } : disk)) };
 }
 
 /** Opens or closes the write-protect tab of a disk, and remembers it with the disk (requirement DISK-9). */
@@ -622,15 +682,11 @@ export async function setDiskProtected(diskId: string, on: boolean): Promise<voi
   if (drive >= 0) setWriteProtected(drive, on);
   // At once in what the views show, so that a switch never jumps back while
   // the machine and the storage catch up; the storage follows.
-  const mark = (game: StoredGame): StoredGame =>
-    game.disks.some((disk) => disk.id === diskId)
-      ? { ...game, disks: game.disks.map((disk) => (disk.id === diskId ? { ...disk, writeProtected: on } : disk)) }
-      : game;
-  games.set(games.get().map(mark));
+  games.set(games.get().map((game) => (withDisk(diskId)(game) ? editDisk(game, diskId, { writeProtected: on }) : game)));
   await act('Changing a disk', async () => {
     // What is shown now is what is stored: of two quick changes the later one counts.
-    const found = diskById(diskId);
-    if (found !== null) await putGame(found.game);
+    const shown = diskById(diskId)?.disk.writeProtected ?? on;
+    await editGame(withDisk(diskId), (game) => editDisk(game, diskId, { writeProtected: shown }));
   });
 }
 
@@ -654,7 +710,7 @@ export async function restoreOriginal(diskId: string): Promise<void> {
     if (found?.disk.formatted !== undefined && again !== null && 'tracks' in again) {
       setSummary(diskId, await need().storeChanges(diskId, found.disk.sha256, again.tracks, [], now));
       const formatted = { name: found.disk.formatted.name, at: now.toISOString() };
-      await putGame({ ...found.game, disks: found.game.disks.map((disk) => (disk.id === diskId ? { ...disk, formatted } : disk)) });
+      await editGame(withDisk(diskId), (game) => editDisk(game, diskId, { formatted }));
     }
     log('info', 'A disk was restored to what it was when it was added.');
   });
@@ -701,61 +757,48 @@ export async function diskAsFile(diskId: string): Promise<DiskFile | null> {
 // ---------------------------------------------------------------------------
 // Changing entries (requirements LIB-4, LIB-6, LIB-9, LIB-10)
 
-async function putGame(game: StoredGame): Promise<void> {
-  await need().changeGames({ put: [game] });
-  await reload();
-}
-
 export async function renameGame(id: string, text: string): Promise<boolean> {
   const title = cleanTitle(text);
   if (title === null) return false;
-  const done = await act('Renaming a game', async () => {
-    const game = gameById(id);
-    if (game === null) return false;
-    if (game.title !== title) await putGame({ ...game, title });
-    return true;
-  });
+  const done = await act('Renaming a game', () => editGame(withId(id), (game) => (game.title === title ? null : { ...game, title })));
   return done === true;
 }
 
 export async function setGameMachine(id: string, machine: string): Promise<void> {
-  await act('Changing a game', async () => {
-    const game = gameById(id);
-    if (game !== null && game.machine !== machine) await putGame({ ...game, machine });
-  });
+  await act('Changing a game', () => editGame(withId(id), (game) => (game.machine === machine ? null : { ...game, machine })));
 }
 
 /** Requirement LIB-15: marks a game as a favourite, or takes the mark away. */
 export async function setFavourite(id: string, on: boolean): Promise<void> {
-  await act('Changing a game', async () => {
-    const game = gameById(id);
-    if (game === null || (game.favourite === true) === on) return;
-    const { favourite: _before, ...rest } = game;
-    await putGame(on ? { ...rest, favourite: true } : rest);
-  });
+  await act('Changing a game', () =>
+    editGame(withId(id), (game) => {
+      if ((game.favourite === true) === on) return null;
+      const { favourite: _before, ...rest } = game;
+      return on ? { ...rest, favourite: true } : rest;
+    }),
+  );
 }
 
 /** Requirement LIB-15: what the user wrote down about a game. An empty text takes the note away. */
 export async function setGameNote(id: string, text: string): Promise<boolean> {
-  const done = await act('Changing a note', async () => {
-    const game = gameById(id);
-    if (game === null) return false;
-    const note = cleanNote(text);
-    if (note === (game.note ?? '')) return true;
-    const { note: _before, ...rest } = game;
-    await putGame(note === '' ? rest : { ...rest, note });
-    return true;
-  });
+  const note = cleanNote(text);
+  const done = await act('Changing a note', () =>
+    editGame(withId(id), (game) => {
+      if (note === (game.note ?? '')) return null;
+      const { note: _before, ...rest } = game;
+      return note === '' ? rest : { ...rest, note };
+    }),
+  );
   return done === true;
 }
 
 export async function setGameSettings(id: string, change: Partial<GameSettings>): Promise<void> {
-  await act('Changing a game', async () => {
-    const game = gameById(id);
-    if (game === null) return;
-    const settings = { ...game.settings, ...change };
-    if (JSON.stringify(settings) !== JSON.stringify(game.settings)) await putGame({ ...game, settings });
-  });
+  await act('Changing a game', () =>
+    editGame(withId(id), (game) => {
+      const settings = { ...game.settings, ...change };
+      return JSON.stringify(settings) === JSON.stringify(game.settings) ? null : { ...game, settings };
+    }),
+  );
   // The game that is being played follows at once in its controls; the rest
   // is how its machine is built, and holds from the next start.
   if (playingGame.get() !== id) return;
@@ -784,7 +827,7 @@ export async function saveSetup(title: string): Promise<string | null> {
       const written = await from.changesOf(diskId);
       if (written.length > 0) await from.storeChanges(to.id, to.sha256, written);
     }
-    await from.changeGames({ put: [made.game] });
+    await from.changeGames(() => ({ put: [made.game] }));
     await reload();
     log('info', `A setup was saved as a new entry with ${made.game.disks.length} disks.`);
     return made.game.title;
@@ -792,10 +835,7 @@ export async function saveSetup(title: string): Promise<string | null> {
 }
 
 export async function moveGameDisk(id: string, diskId: string, to: number): Promise<void> {
-  await act('Reordering disks', async () => {
-    const game = gameById(id);
-    if (game !== null) await putGame(moveDisk(game, diskId, to));
-  });
+  await act('Reordering disks', () => editGame(withId(id), (game) => moveDisk(game, diskId, to)));
 }
 
 /**
@@ -805,13 +845,17 @@ export async function moveGameDisk(id: string, diskId: string, to: number): Prom
  */
 export async function setGamePicture(id: string, chosen: { data: Uint8Array; kind: ChosenPicture['kind']; state: ChosenPicture['state'] } | null): Promise<boolean> {
   const done = await act('Changing the picture of a game', async () => {
-    const game = gameById(id);
-    if (game === null) return false;
-    const { picture: _before, ...rest } = game;
-    const put: StoredGame = chosen === null ? rest : { ...rest, picture: { kind: chosen.kind, setAt: new Date().toISOString(), state: chosen.state } };
-    await need().changeGames({ put: [put], pictures: [[id, chosen?.data ?? null]] });
+    let there = false;
+    await need().changeGames((stored) => {
+      const game = stored.games.find(withId(id));
+      if (game === undefined) return null;
+      there = true;
+      const { picture: _before, ...rest } = game;
+      const put: StoredGame = chosen === null ? rest : { ...rest, picture: { kind: chosen.kind, setAt: new Date().toISOString(), state: chosen.state } };
+      return { put: [put], pictures: [[id, chosen?.data ?? null]] };
+    });
     await reload();
-    return true;
+    return there;
   });
   return done === true;
 }
@@ -828,13 +872,17 @@ export async function chosenPicture(id: string): Promise<Uint8Array<ArrayBuffer>
 /** Splits one disk off into an entry of its own. Returns the identity of the new entry. */
 export async function splitGameDisk(id: string, diskId: string): Promise<string | null> {
   return act('Splitting a game', async () => {
-    const game = gameById(id);
-    const parts = game === null ? null : splitDisk(game, diskId, planServices);
-    if (parts === null) return null;
-    await need().changeGames({ put: [parts.rest, parts.split] });
+    let split: string | null = null;
+    await need().changeGames((stored) => {
+      const game = stored.games.find(withId(id));
+      const parts = game === undefined ? null : splitDisk(game, diskId, planServices);
+      if (parts === null) return null;
+      split = parts.split.id;
+      return { put: [parts.rest, parts.split] };
+    });
     await reload();
     relabelSlots();
-    return parts.split.id;
+    return split;
   });
 }
 
@@ -844,22 +892,29 @@ export async function mergeGameInto(targetId: string, sourceId: string): Promise
     const target = gameById(targetId);
     const source = gameById(sourceId);
     if (target === null || source === null || target.id === source.id) return false;
-    const { merged, dropped } = mergeGames(target, source);
     // The source's chosen picture comes along where the target has none.
     const picture = target.picture === undefined && source.picture !== undefined ? await need().gamePicture(source.id) : null;
-    const gone = dropped.map((disk) => disk.id);
+    const gone = mergeGames(target, source).dropped.map((disk) => disk.id);
     for (const diskId of gone) {
       const drive = driveOf(diskId);
       if (drive >= 0) ejectDisk(drive);
     }
     retire(gone);
-    await need().changeGames({
-      put: [merged],
-      remove: [source.id],
-      forget: gone,
-      pictures: picture === null ? [] : [[target.id, picture]],
+    let there = false;
+    await need().changeGames((stored): GameChange | null => {
+      const [to, from] = [stored.games.find(withId(targetId)), stored.games.find(withId(sourceId))];
+      if (to === undefined || from === undefined) return null;
+      there = true;
+      const { merged, dropped } = mergeGames(to, from);
+      return {
+        put: [merged],
+        remove: [from.id],
+        forget: dropped.map((disk) => disk.id),
+        pictures: picture === null || to.picture !== undefined ? [] : [[to.id, picture]],
+      };
     });
     await reload();
+    if (!there) return false;
     relabelSlots();
     if (playingGame.get() === source.id) playingGame.set(target.id);
     return true;
@@ -896,9 +951,12 @@ export async function removeGame(id: string, withSaves: boolean): Promise<boolea
     ejectDisksOf(diskIds);
     await settleChanges();
     if (withSaves) retire(diskIds);
-    // The formatting of a save disk that nothing was saved on is no save: it goes either way.
-    const empty = game.disks.filter((disk) => onlyFormatted(disk, changeSets.get().find((entry) => entry.diskId === disk.id)));
-    await need().changeGames({ remove: [id], forget: withSaves ? diskIds : empty.map((disk) => disk.id) });
+    await need().changeGames((stored) => {
+      const disks = stored.games.find(withId(id))?.disks ?? [];
+      // The formatting of a save disk that nothing was saved on is no save: it goes either way.
+      const empty = disks.filter((disk) => onlyFormatted(disk, stored.changes.find((entry) => entry.diskId === disk.id)));
+      return { remove: [id], forget: (withSaves ? disks : empty).map((disk) => disk.id) };
+    });
     await gameRemoved?.(id, withSaves);
     await reload();
     if (playingGame.get() === id) playingGame.set(null);
@@ -914,7 +972,7 @@ export async function deleteAllGames(): Promise<void> {
   await act('Deleting all games', async () => {
     ejectDisksOf(games.get().flatMap((game) => game.disks.map((disk) => disk.id)));
     await settleChanges();
-    await need().deleteAllGames(false);
+    await need().deleteAllGames();
     await reload();
     playingGame.set(null);
     log('info', 'All games were deleted.');
@@ -1011,10 +1069,7 @@ machineState.watch((state) => {
   if (state.phase === 'running' && before === 'starting') {
     const gameId = driveSlots.get()[0]?.disk?.gameId ?? null;
     if (gameId !== null) {
-      void act('Noting when a game was played', async () => {
-        const game = gameById(gameId);
-        if (game !== null) await putGame({ ...game, lastPlayedAt: new Date().toISOString() });
-      });
+      void act('Noting when a game was played', () => editGame(withId(gameId), (game) => ({ ...game, lastPlayedAt: new Date().toISOString() })));
     }
   }
   // A machine that is off again: the session of the game is over.

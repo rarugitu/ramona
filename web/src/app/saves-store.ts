@@ -20,9 +20,10 @@
 // transaction as their own records.
 
 import type { TrackChange, TrackForm } from '../emu/disk-changes.ts';
-import { finished, request, STORES } from './database.ts';
-import type { StoredDisk, StoredGame } from './library-model.ts';
+import { finished, giveUp, request, STORES } from './database.ts';
+import type { GameDisk, StoredDisk, StoredGame } from './library-model.ts';
 import { fromStored, toStored, type ChangeSummary, type StoredTrack } from './library-store.ts';
+import { texts } from './texts.ts';
 import { reconcileDisk, WAITING_OWNER, type StateRecord, type WaitingSave } from './saves-model.ts';
 
 /** The key of the one record in `load-undo`. */
@@ -76,10 +77,18 @@ export interface ChangedDisk {
   summary: ChangeSummary | null;
 }
 
+/** A disk that a game of the library gets. */
+export interface NewDisk {
+  gameId: string;
+  disk: GameDisk;
+}
+
 /** Everything an import of saves writes, in one step. */
 export interface ImportWrite {
-  /** Games that got disks. */
-  games: readonly StoredGame[];
+  /** Disks that games get. */
+  disks: readonly NewDisk[];
+  /** Disks that must have nothing stored for them: they take tracks of their own. */
+  empty: readonly string[];
   /** The image all blank disks share, if a save disk was added: stored unless it is there. */
   blank: { disk: StoredDisk; data: Uint8Array } | null;
   /** Tracks to store under the identity of a disk that has none. */
@@ -133,10 +142,15 @@ export class SaveStore {
     this.#database = database;
   }
 
-  /** Every stored state, without bytes and pictures. */
-  async list(): Promise<StateRecord[]> {
-    const transaction = this.#database.transaction(STORES.states, 'readonly');
-    return (await request(transaction.objectStore(STORES.states).getAll())) as StateRecord[];
+  /** Every stored state without bytes and pictures, what waits for its game, and what "Undo load" would bring back: all of one moment. */
+  async list(): Promise<{ states: StateRecord[]; waiting: WaitingSave[]; undo: UndoRecord | null }> {
+    const transaction = this.#database.transaction([STORES.states, STORES.waitingSaves, STORES.loadUndo], 'readonly');
+    const [states, waiting, undo] = await Promise.all([
+      request(transaction.objectStore(STORES.states).getAll()) as Promise<StateRecord[]>,
+      request(transaction.objectStore(STORES.waitingSaves).getAll()) as Promise<WaitingSave[]>,
+      request(transaction.objectStore(STORES.loadUndo).get(UNDO_KEY)) as Promise<UndoRecord | undefined>,
+    ]);
+    return { states, waiting, undo: undo ?? null };
   }
 
   /**
@@ -271,11 +285,6 @@ export class SaveStore {
 
   // ----- Import, and saves that wait for their game -----
 
-  async listWaiting(): Promise<WaitingSave[]> {
-    const transaction = this.#database.transaction(STORES.waitingSaves, 'readonly');
-    return (await request(transaction.objectStore(STORES.waitingSaves).getAll())) as WaitingSave[];
-  }
-
   /**
    * Writes everything an import of saves brings, in one transaction: all
    * of it is stored, or none of it (requirement DATA-5: a file is never
@@ -296,11 +305,24 @@ export class SaveStore {
     const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
     await this.#putBlank(transaction, write.blank);
-    for (const game of write.games) transaction.objectStore(STORES.games).put(game);
+    // The import was worked out from what this page had read: if another tab has changed that since, it is off.
+    const changed = await Promise.all(write.empty.map((diskId) => request(transaction.objectStore(STORES.changesMeta).getKey(diskId))));
+    if (!(await this.#addDisks(transaction, write.disks)) || changed.some((key) => key !== undefined)) return giveUp(transaction, done, texts.saves.changedMeanwhile);
     for (const disk of write.changes) putTracks(transaction, disk.diskId, disk.sha256, disk.tracks, now);
     for (const state of write.states) this.#write(transaction, state);
     for (const entry of write.waiting) transaction.objectStore(STORES.waitingSaves).put(entry);
     await done;
+  }
+
+  /** Gives games disks, as the games are stored now. A disk that is there already stays as it is. `false`: a game is gone. */
+  async #addDisks(transaction: IDBTransaction, disks: readonly NewDisk[]): Promise<boolean> {
+    const store = transaction.objectStore(STORES.games);
+    for (const { gameId, disk } of disks) {
+      const game = (await request(store.get(gameId))) as StoredGame | undefined;
+      if (game === undefined) return false;
+      if (!game.disks.some((own) => own.id === disk.id)) store.put({ ...game, disks: [...game.disks, disk] });
+    }
+    return true;
   }
 
   async #putBlank(transaction: IDBTransaction, blank: ImportWrite['blank']): Promise<void> {
@@ -319,7 +341,7 @@ export class SaveStore {
    * so that a game never has a disk with a track in part.
    */
   async settleWaiting(change: {
-    games: readonly StoredGame[];
+    disks: readonly NewDisk[];
     blank: ImportWrite['blank'];
     changes: readonly LoadedTracks[];
     states: readonly StateRecord[];
@@ -329,7 +351,7 @@ export class SaveStore {
     const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
     await this.#putBlank(transaction, change.blank);
-    for (const game of change.games) transaction.objectStore(STORES.games).put(game);
+    if (!(await this.#addDisks(transaction, change.disks))) return giveUp(transaction, done, texts.saves.changedMeanwhile);
     for (const disk of change.changes) putTracks(transaction, disk.diskId, disk.sha256, disk.tracks, now);
     const states = transaction.objectStore(STORES.states);
     for (const record of change.states) {

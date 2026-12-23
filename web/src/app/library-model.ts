@@ -25,6 +25,11 @@ export interface StoredDisk {
   bootable: boolean;
   /** When it was first imported, as an ISO 8601 time. */
   addedAt: string;
+  /**
+   * An import is about to give the image to a game: since when, as an ISO
+   * 8601 time. Another tab that tidies up meanwhile leaves it alone.
+   */
+  held?: string;
 }
 
 /** One disk of one game. */

@@ -5,7 +5,7 @@ import { Core, describeError } from '../core/core.ts';
 import { parseKeyMap, type KeyInfo } from '../core/machine-json.ts';
 import { parseKnownRoms, parseMachines, parseRomInfo, type KnownRom, type MachineList } from '../core/rom-json.ts';
 import { loadCore } from './core-loader.ts';
-import { openDatabase } from './database.ts';
+import { openDatabase, STORES } from './database.ts';
 import { Observable } from './dom.ts';
 import type { CollectedFiles } from './file-drop.ts';
 import { log } from './log.ts';
@@ -13,6 +13,7 @@ import { allMachineStatuses, type MachineStatus, type RomFacts } from './machine
 import { countByStatus, importRoms, keepUnrecognised, summarise, type ImportEntry, type ImportReport, type ImportServices } from './rom-import.ts';
 import { RomStore, type StoredRom } from './rom-store.ts';
 import { refreshStorageState, requestProtection, storageState } from './storage-status.ts';
+import { whenOtherTabsChange } from './tabs.ts';
 import { texts } from './texts.ts';
 
 export type CoreState =
@@ -112,6 +113,9 @@ export async function startStore(): Promise<IDBDatabase | null> {
   try {
     const database = await openDatabase();
     store = RomStore.over(database);
+    whenOtherTabsChange(database.name, (stores) => {
+      if (stores === null || stores.has(STORES.romMeta)) reloadStored().catch((error: unknown) => log('error', `The stored ROMs could not be read anew: ${describeError(error)}`));
+    });
     storedRoms.set(await store.list());
     storeProblem.set(null);
     log('info', `Storage opened; ${storedRoms.get().length} ROMs stored.`);

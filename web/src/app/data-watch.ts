@@ -35,6 +35,11 @@ export const unexported = new Observable<number>(0);
 /** What has gone from the storage since the last visit, until the user has read it. */
 export const goneData = new Observable<Gone | null>(null);
 
+// Another tab exported, or changed the reminder.
+window.addEventListener('storage', (event) => {
+  if (event.key === EXPORT_KEY) exportMemory.set(readExportMemory(event.newValue));
+});
+
 export function changeExportMemory(change: Partial<ExportMemory>): void {
   const next = { ...exportMemory.get(), ...change };
   exportMemory.set(next);
@@ -69,6 +74,8 @@ export function startDataWatch(): void {
   goneData.set(gone);
   // Until the user has read the notice the old list stays, so that a reload says the same again.
   let keeping = gone === null;
+  // Every tab writes the list, each from what it has read. They tell each other what they change
+  // (`tabs.ts`), so all of them write the same in the end.
   const keep = (): void => {
     if (keeping) write(INVENTORY_KEY, now());
   };

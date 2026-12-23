@@ -34,6 +34,7 @@ import { parseStateInfo, type StateFailure, type StateInfo } from '../core/state
 import { anyPartial, changedSectors, completeChanges, decodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
 import type { LoadedState, SavedState as WorkerState } from '../emu/protocol.ts';
 import { APP_VERSION } from './build-info.ts';
+import { STORES } from './database.ts';
 import { Observable } from './dom.ts';
 import {
   driveSlots,
@@ -102,11 +103,12 @@ import {
   type StateRecord,
   type WaitingSave,
 } from './saves-model.ts';
-import { SaveStore, waitingOwner, type ChangedDisk, type ImportWrite, type LoadedTracks, type StoredState, type UndoRecord } from './saves-store.ts';
+import { SaveStore, waitingOwner, type ChangedDisk, type ImportWrite, type LoadedTracks, type NewDisk, type StoredState, type UndoRecord } from './saves-store.ts';
 import { prepareSound } from './sound.ts';
 import { coreState, knownRomTable, machineStatuses, romBytes, shownRoms, storedRoms } from './state.ts';
 import { makePicture } from './state-picture.ts';
 import { refreshStorageState } from './storage-status.ts';
+import { whenOtherTabsChange } from './tabs.ts';
 import { texts } from './texts.ts';
 
 // ---------------------------------------------------------------------------
@@ -995,7 +997,9 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
       missingGames: [],
     };
     const blank = await blankImage();
-    const write: { games: Map<string, StoredGame>; changes: LoadedTracks[]; states: StoredState[]; waiting: WaitingSave[]; needsBlank: boolean } = {
+    const write: { games: Map<string, StoredGame>; disks: NewDisk[]; empty: string[]; changes: LoadedTracks[]; states: StoredState[]; waiting: WaitingSave[]; needsBlank: boolean } = {
+      disks: [],
+      empty: [],
       games: new Map(),
       changes: [],
       states: [],
@@ -1058,6 +1062,7 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
         }
         write.changes.push({ diskId: placed.diskId, sha256, name: disk.name, tracks: disk.tracks });
         if (placed.outcome === 'attached') {
+          write.empty.push(placed.diskId);
           report.disks.added += 1;
         } else if (placed.outcome === 'waiting') {
           report.disks.waiting += 1;
@@ -1079,6 +1084,7 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
           if (game === undefined) return;
           const added: GameDisk = { id: placed.diskId, sha256, name: placed.name, number: null, writeProtected: false, ...(disk.kind === 'save-disk' ? { blank: true } : {}) };
           write.games.set(game.id, { ...game, disks: [...game.disks, added] });
+          write.disks.push({ gameId: game.id, disk: added });
           if (disk.kind === 'save-disk') write.needsBlank = true;
           if (placed.outcome === 'beside') report.disks.beside += 1;
           else report.disks.added += 1;
@@ -1142,7 +1148,8 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
     }
 
     const everything: ImportWrite = {
-      games: [...write.games.values()],
+      disks: write.disks,
+      empty: write.empty,
       blank: write.needsBlank ? blank : null,
       changes: write.changes,
       states: write.states,
@@ -1226,6 +1233,7 @@ async function settleNow(): Promise<void> {
   if (steps.length === 0 && adopted.length === 0 && empty.length === 0 && gone.length === 0) return;
 
   const changedGames = new Map<string, StoredGame>();
+  const disks: NewDisk[] = [];
   const changedStates = new Map(adopted.map((record) => [record.id, record]));
   let needsBlank = false;
   for (const step of steps) {
@@ -1233,6 +1241,7 @@ async function settleNow(): Promise<void> {
       const game = changedGames.get(step.gameId) ?? all.find((candidate) => candidate.id === step.gameId);
       if (game === undefined) continue;
       changedGames.set(game.id, { ...game, disks: [...game.disks, step.disk] });
+      disks.push({ gameId: game.id, disk: step.disk });
       needsBlank ||= step.disk.blank === true;
     } else if (step.step === 'attach-state') {
       const record = records.find((candidate) => candidate.id === step.waiting.stateId);
@@ -1252,8 +1261,8 @@ async function settleNow(): Promise<void> {
   }
 
   const done = [...steps.map((step) => step.waiting.id), ...empty.map((entry) => entry.id), ...gone.map((entry) => entry.id)];
-  const change = { games: [...changedGames.values()], blank: needsBlank ? blank : null, changes: whole, states: [...changedStates.values()], done };
-  if (change.games.length > 0) await changeLibrary(() => from.settleWaiting(change));
+  const change = { disks, blank: needsBlank ? blank : null, changes: whole, states: [...changedStates.values()], done };
+  if (change.disks.length > 0) await changeLibrary(() => from.settleWaiting(change));
   else await from.settleWaiting(change);
   if (whole.length > 0) await refreshChanges();
   await readStore();
@@ -1261,11 +1270,10 @@ async function settleNow(): Promise<void> {
 }
 
 async function readStore(): Promise<void> {
-  const from = need();
-  const [records, waiting, undo] = await Promise.all([from.list(), from.listWaiting(), from.undo()]);
-  stateRecords.set(records);
-  waitingSaves.set(waiting);
-  loadUndo.set(undoInfo(undo));
+  const stored = await need().list();
+  stateRecords.set(stored.states);
+  waitingSaves.set(stored.waiting);
+  loadUndo.set(undoInfo(stored.undo));
 }
 
 /** Counts and times for the diagnostics text: no titles, no names. */
@@ -1293,6 +1301,10 @@ export function describeSaves(): string {
 /** Reads the saved states from the open database and sets up what keeps them. Called once, after the library is read. */
 export async function startSaves(database: IDBDatabase): Promise<void> {
   store = new SaveStore(database);
+  whenOtherTabsChange(database.name, (stores) => {
+    if (stores !== null && ![STORES.states, STORES.waitingSaves, STORES.loadUndo].some((name) => stores.has(name))) return;
+    readStore().catch((error: unknown) => log('error', `The saves of another tab could not be read: ${describeError(error)}`));
+  });
   try {
     await readStore();
     log('info', `Saves opened: ${stateRecords.get().length} states, ${waitingSaves.get().length} waiting.`);

@@ -992,6 +992,7 @@ export const pl: Texts = {
     lost: 'Emulacja zatrzymała się, zanim odpowiedziała.',
     busy: 'Trwa inny zapis lub wczytywanie. Spróbuj ponownie za chwilę.',
     unknownDisk: (drive: number): string => `Dyskietka w DF${drive} nie pochodzi z biblioteki, więc zapis stanu nie może jej wskazać.`,
+    changedMeanwhile: 'Inna karta Ramony zmieniła bibliotekę w tej samej chwili. Niczego nie zapisano: spróbuj ponownie.',
     exportTooLarge: 'Wszystkie zapisy razem nie mieszczą się w jednym pliku. Wyeksportuj zapisy każdej gry osobno: przycisk jest w szczegółach gry w widoku „Biblioteka”.',
     exportLost: (lost: number): string => `Pamięć przeglądarki nie ma już zawartości zapisów stanu, które miały trafić do pliku (${formatCountPl(lost)}).`,
     fileTooLarge: 'Plik jest większy, niż może być plik zapisów. Pliku nie przeczytano.',
