@@ -64,9 +64,11 @@
 //! | 3 | `2 * h - 8` | `4 * h - 15` |
 //!
 //! In low resolution, indices 0 and 1 are the same pixel and so are 2 and 3.
-//! A PAL line has the positions 0 to 453, and they run around the line: the
-//! first nine half colour clocks of a line (`h` = $00 to the first half of
-//! $04) have the positions 445 to 453 ([`timing::position`]). Position $81,
+//! A PAL line has the positions 0 to 453, and they run on into the next line:
+//! the first nine half colour clocks of a line (`h` = $00 to the first half of
+//! $04) have the positions 445 to 453 ([`timing::position`]). After a line of
+//! another length, such as the long line of an NTSC machine, they are others:
+//! the machine says how long each line was ([`Denise::line_ended`]). Position $81,
 //! the left edge of the normal display window, is index 0 of `tick($45, ..)`.
 //!
 //! With that:
@@ -321,6 +323,10 @@ pub struct Denise {
     collisions: Collisions,
     counters: joy::Counters,
 
+    /// The length in colour clocks of the raster line before the one in
+    /// progress, or 227 if it was shorter.
+    line_before: u16,
+
     /// AGA: the display side of the chip. If it is there, everything above
     /// but the counters rests.
     lisa: Option<Box<Lisa>>,
@@ -371,6 +377,7 @@ impl Denise {
             sprites: Sprites::default(),
             collisions: Collisions::default(),
             counters: joy::Counters::default(),
+            line_before: support::PAL_LINE_CCKS,
             lisa: (config.revision == Revision::Aga).then(|| Box::new(Lisa::new())),
             pending: [PendingWrite::default(); PENDING_WRITES],
             pending_len: 0,
@@ -381,14 +388,16 @@ impl Denise {
 
     /// Puts the chip back into the reset state of [`Denise::new`].
     ///
-    /// The configuration is kept. So are the controller pins, which are
-    /// outside the chip: the two low bits of each joystick-mouse counter keep
-    /// showing them.
+    /// The configuration is kept, and so is the length of the raster line
+    /// before. So are the controller pins, which are outside the chip: the two
+    /// low bits of each joystick-mouse counter keep showing them.
     pub fn reset(&mut self) {
         let mut counters = self.counters.clone();
         counters.reset();
+        let line_before = self.line_before;
         *self = Self::new(self.config);
         self.counters = counters;
+        self.line_before = line_before;
     }
 
     /// The configuration the chip was made with.
@@ -428,6 +437,16 @@ impl Denise {
         } else if let Some(&word) = words.first() {
             self.write_register(offset, word);
         }
+    }
+
+    /// The machine says that a raster line of `length` colour clocks has
+    /// ended, before the first [`tick`](Self::tick) of the next one: the
+    /// positions of the first pixels of the next line follow from it, see
+    /// [`timing::position_after`]. Without it, lines are 227 colour clocks
+    /// long.
+    #[inline]
+    pub fn line_ended(&mut self, length: u16) {
+        self.line_before = length.max(support::PAL_LINE_CCKS);
     }
 
     /// The reset line of the board: what it does to the registers that only
@@ -714,11 +733,10 @@ impl Denise {
     /// `h` is the horizontal counter of the colour clock, $00 to $E2 on a
     /// PAL line; the module documentation says which positions the four
     /// pixels have. The register writes of this colour clock must have been
-    /// delivered before the call. Another value of `h` is taken modulo the
-    /// length of the line.
+    /// delivered before the call.
     pub fn tick(&mut self, h: u16, vertical: VerticalState) -> [Pixel; 4] {
         if let Some(lisa) = &mut self.lisa {
-            return lisa.tick(h, vertical);
+            return lisa.tick(self.line_before, h, vertical);
         }
         if self.bitplanes.superhires() {
             return self.tick_superhires(h, vertical);
@@ -742,7 +760,7 @@ impl Denise {
             if first_half {
                 // A new low-resolution pixel: sprites and display window
                 // work at this resolution.
-                let x = timing::position(h, index as u16 >> 1);
+                let x = timing::position_after(self.line_before, h, index as u16 >> 1);
                 sprites = self.sprites.step(x);
                 inside = vertical.in_display_window && self.in_horizontal_window(x);
             }
@@ -779,7 +797,7 @@ impl Denise {
             }
             let half = index & 1;
             if half == 0 {
-                let x = timing::position(h, index as u16 >> 1);
+                let x = timing::position_after(self.line_before, h, index as u16 >> 1);
                 sprites = self.sprites.half_steps(x);
                 inside = vertical.in_display_window && self.in_horizontal_window(x);
             }
@@ -1043,6 +1061,8 @@ impl Denise {
             sprites,
             collisions,
             counters,
+            // The machine knows it, and says it again after loading.
+            line_before: _,
             // In a section of its own, see `save_lisa`.
             lisa: _,
             pending,
@@ -1093,6 +1113,8 @@ impl Denise {
             sprites,
             collisions,
             counters,
+            // The machine knows it, and says it again after loading.
+            line_before: _,
             // In a section of its own, see `save_lisa`.
             lisa: _,
             pending,

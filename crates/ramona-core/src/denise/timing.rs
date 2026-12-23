@@ -87,9 +87,6 @@ const _: () = assert!(15 + 4 * (BITPLANE_OUTPUT_DELAY + 15) < 128);
 /// clock $45 to the first half of colour clock $02 of the next line.
 pub const POSITION_LAG: u16 = 9;
 
-/// Low-resolution pixel positions in a PAL line.
-pub const LINE_POSITIONS: u16 = 2 * PAL_LINE_CCKS;
-
 /// The horizontal position of the low-resolution pixel that leaves the chip
 /// in the first (`half` = 0) or second (`half` = 1) half of colour clock `h`.
 ///
@@ -101,17 +98,33 @@ pub const LINE_POSITIONS: u16 = 2 * PAL_LINE_CCKS;
 /// reaches into the first colour clocks of the next line (chapter 2, quoted
 /// there).
 ///
-/// What was chosen: the positions run around the line. The first nine half
-/// colour clocks of a line have the last nine positions, 445 to 453, and
-/// position 0 is in the second half of colour clock $04. A sprite or a
-/// display window edge at a position of 454 or more is never reached.
+/// What was chosen: the positions run on into the next line. The first nine
+/// half colour clocks of a line have the positions that come after the last
+/// one of the line before, and position 0 is in the second half of colour
+/// clock $04. After a line of 227 colour clocks they are 445 to 453, and a
+/// sprite or a display window edge at a position of 454 or more is never
+/// reached. After a long line of an NTSC machine (228 colour clocks) they are
+/// 447 to 455. After a line that a program has made shorter with HTOTAL of the
+/// Enhanced Chip Set they are the same as after one of 227.
 ///
-/// A PAL line is assumed (227 colour clocks). `h` is taken modulo the line
-/// length, so that no value of `h` is an error.
+/// `line_before` is the length of the line before in colour clocks, at least
+/// 227. The horizontal counter has eight bits; more of `h` is not looked at.
+#[inline]
+#[must_use]
+pub const fn position_after(line_before: u16, h: u16, half: u16) -> u16 {
+    let time = 2 * (h & 0x00FF) + (half & 1);
+    if time >= POSITION_LAG {
+        time - POSITION_LAG
+    } else {
+        2 * line_before + time - POSITION_LAG
+    }
+}
+
+/// [`position_after`] where all lines have the length of a PAL line. `h` is
+/// taken modulo that length.
 #[must_use]
 pub const fn position(h: u16, half: u16) -> u16 {
-    let time = 2 * (h % PAL_LINE_CCKS) + (half & 1);
-    (time + LINE_POSITIONS - POSITION_LAG) % LINE_POSITIONS
+    position_after(PAL_LINE_CCKS, h % PAL_LINE_CCKS, half)
 }
 
 /// Low-resolution pixels between the horizontal start of an armed sprite and

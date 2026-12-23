@@ -252,6 +252,11 @@ impl Video {
         self.previous_line_length = length;
     }
 
+    /// The length in colour clocks of the last line that has ended.
+    pub fn previous_line_length(&self) -> u16 {
+        self.previous_line_length
+    }
+
     /// The beam was set back to the start of a field by a reset: the first
     /// colour clocks of the line belong to no picture line.
     pub fn no_line_before(&mut self) {

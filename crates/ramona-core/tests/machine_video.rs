@@ -333,6 +333,92 @@ fn a_sprite_appears_at_its_position() {
     }
 }
 
+/// The right edge of the picture on an NTSC machine, where every other line
+/// is a colour clock longer: the display window has the same width in all
+/// lines, and a sprite at the edge the same place.
+#[test]
+fn long_and_short_ntsc_lines_have_the_same_right_edge() {
+    /// The first line after vertical blanking (HRM Table 3-13).
+    const TOP: usize = 21;
+    let machine = |diwstop: u16, hstart: u16| {
+        let mut asm = Asm::new();
+        asm.boot();
+        asm.custom(reg::DIWSTRT, 0x2C81);
+        asm.custom(reg::DIWSTOP, diwstop);
+        asm.custom(reg::DDFSTRT, 0x0038);
+        // One word more than the window shows.
+        asm.custom(reg::DDFSTOP, 0x00D8);
+        asm.custom(reg::BPLCON0, 0x1200);
+        asm.custom(reg::BPLCON2, 0x0024);
+        asm.custom(reg::COLOR01, 0xFFF);
+        asm.custom(reg::COLOR17, 0x0F0);
+        asm.custom_l(reg::COP1LCH, COPPER);
+        asm.custom(reg::COPJMP1, 0);
+        asm.custom(reg::DMACON, 0x83A0);
+        let end = asm.here();
+        asm.halt();
+        let config = ramona_core::machine::MachineConfig {
+            video: ramona_core::agnus::VideoStandard::Ntsc,
+            ..ramona_core::machine::MachineConfig::a500()
+        };
+        let mut machine = Machine::new(config, machine_common::rom_of(&asm)).unwrap();
+        // The fetch runs over plane data that are all ones.
+        machine.chip_memory_mut()[PLANE as usize..PLANE as usize + 0x4000].fill(0xFF);
+        let mut words = vec![reg::BPL1PTH, 0, reg::BPL1PTL, PLANE as u16];
+        for sprite in 0..8u16 {
+            let address = if sprite == 0 { SPRITE } else { NO_SPRITE };
+            words.extend([reg::SPR0PTH + 4 * sprite, 0]);
+            words.extend([reg::SPR0PTL + 4 * sprite, address as u16]);
+        }
+        words.extend([0xFFFF, 0xFFFE]);
+        poke_words(&mut machine, COPPER, &words);
+        let mut data = vec![0x50 << 8 | hstart >> 1, 0x60 << 8 | (hstart & 1)];
+        data.extend([0xFFFF, 0x0000].repeat(16));
+        data.extend([0, 0]);
+        poke_words(&mut machine, SPRITE, &data);
+        poke_words(&mut machine, NO_SPRITE, &[0, 0]);
+        run_to(&mut machine, end, 100_000);
+        for _ in 0..3 {
+            machine.run_frame();
+        }
+        machine
+    };
+    // The normal window: 320 pixels.
+    let normal = machine(0xF4C1, 0x90);
+    for line in 0x2C..0xF4 {
+        for x in 0..FRAME_WIDTH {
+            let lit = pixel(&normal, x, line - TOP) != BLACK;
+            assert_eq!(lit, (48..688).contains(&x), "line {line:#X}, column {x}");
+        }
+    }
+    // A saved state knows after which kind of line it was made.
+    let mut saved = normal.clone();
+    for _ in 0..4 {
+        saved.run_clocks(455);
+        let state = saved.save_state();
+        let loaded = Machine::from_state(&state, saved.rom().to_vec(), &[]).expect("a state");
+        assert!(loaded == saved);
+    }
+    // A window up to position 453, the last one of a short line, and a
+    // sprite at its edge.
+    let green = rgb(0x0F0);
+    let end = column(454);
+    for hstart in 440..=453 {
+        let wide = machine(0xF4C6, hstart);
+        let left = column(usize::from(hstart));
+        for line in 0x50..0x60 {
+            for x in 688..FRAME_WIDTH {
+                let shown = pixel(&wide, x, line - TOP) == green;
+                assert_eq!(
+                    shown,
+                    (left..end.min(left + 32)).contains(&x),
+                    "sprite at {hstart}, line {line:#X}, column {x}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_blitter_fill_shows_on_the_screen() {
     // The program draws an outline with the processor: in rows 16 to 31,

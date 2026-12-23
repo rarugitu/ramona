@@ -502,3 +502,61 @@ fn render_line_is_tick_colour_clock_by_colour_clock() {
         }
     }
 }
+
+/// The first pixels of a line are the right end of the picture line before,
+/// and their positions follow from its length. All chips do the same.
+#[test]
+fn the_right_edge_follows_from_the_length_of_the_line() {
+    let superhires = 0x0041;
+    for (revision, bplcon0) in [
+        (Revision::Original, 0),
+        (Revision::Enhanced, superhires),
+        (Revision::Aga, 0),
+    ] {
+        // The positions around the end of a line of `length` colour clocks at
+        // which the window up to `hstop` is open.
+        let open = |length: u16, hstop: u16| {
+            let mut denise = Denise::new(Config {
+                revision,
+                extra_half_brite: true,
+            });
+            denise.write_register(BPLCON0, bplcon0);
+            denise.write_register(DIWSTRT, 0x2C81);
+            denise.write_register(DIWSTOP, 0x2C00 | (hstop & 0x00FF));
+            // A sprite that is transparent but for its first pixel, at the
+            // last position of the window.
+            let hstart = hstop - 1;
+            denise.write_register(sprpos(0), 0x2C00 | hstart >> 1);
+            denise.write_register(sprctl(0), hstart & 1);
+            denise.write_register(sprdatb(0), 0);
+            denise.write_register(sprdata(0), 0x8000);
+            // Its colour register, and the one for SuperHires.
+            denise.write_register(color(17), 0x0FFF);
+            denise.write_register(color(21), 0x0FFF);
+            let mut shown = Vec::new();
+            for line in 0..3 {
+                for h in 0..length {
+                    let pixels = denise.tick(h, VerticalState::DISPLAY);
+                    for half in 0..2 {
+                        if pixels[2 * half].rgb != 0 && (line > 0 || h > 100) {
+                            shown.push(2 * (line * length + h) + half as u16);
+                        }
+                    }
+                }
+                denise.line_ended(length);
+            }
+            shown
+        };
+        for length in [227, 228] {
+            for hstop in [0x1C1, 0x1C2, 0x1C6] {
+                let at = open(length, hstop);
+                let first = hstop - 1 + 9;
+                assert_eq!(
+                    at,
+                    [first, first + 2 * length],
+                    "{revision:?}, {length} colour clocks, up to {hstop:#X}"
+                );
+            }
+        }
+    }
+}

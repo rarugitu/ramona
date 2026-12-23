@@ -588,6 +588,7 @@ impl Board {
             self.video.no_line_before();
         } else {
             self.video.line_ended(self.line, self.line_length);
+            self.denise.line_ended(self.line_length);
         }
         if frame_start {
             // The start of vertical blanking (HRM chapter 7: VERTB "causes
@@ -1579,6 +1580,7 @@ impl Board {
             },
             "the keyboard is behind its time",
         )?;
+        denise.line_ended(video.previous_line_length());
         *log = None;
         *access_log = None;
         Ok(())

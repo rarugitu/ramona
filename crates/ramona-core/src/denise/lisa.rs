@@ -554,13 +554,13 @@ impl Lisa {
 
     /// One colour clock: see [`Denise::tick`](super::Denise::tick).
     #[inline(never)]
-    pub(super) fn tick(&mut self, h: u16, vertical: VerticalState) -> [Pixel; 4] {
+    pub(super) fn tick(&mut self, line_before: u16, h: u16, vertical: VerticalState) -> [Pixel; 4] {
         if self.loaded {
             self.piece_arrived(h);
         }
         let mut out = [Pixel::default(); 4];
         for half in 0..2u16 {
-            let x = timing::position(h, half);
+            let x = timing::position_after(line_before, h, half);
             let inside = vertical.in_display_window && self.diw_hstart <= x && x < self.diw_hstop;
             let sprites = self.sprites_at(x);
             for quarter in 0..2usize {
