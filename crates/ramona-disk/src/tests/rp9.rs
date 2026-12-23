@@ -260,3 +260,19 @@ fn damaged_manifests_and_packages_never_panic() {
     let report = inspect_with_limits("X.rp9", &two, &limits);
     assert_eq!((report.images.len(), report.skipped.len()), (1, 1));
 }
+
+#[test]
+fn a_floppy_whose_name_is_in_the_old_character_set_is_found() {
+    // The manifest is UTF-8; the archive has the name in code page 437.
+    let disk = dos_disk(0, b"South");
+    let mut floppy = ZipFile::deflated("x", &disk);
+    floppy.name = b"S\x81d.adf".to_vec();
+    let text = manifest("<media><floppy>S\u{FC}d.adf</floppy></media>");
+    let data = zip(&[
+        floppy,
+        ZipFile::deflated("rp9-manifest.xml", text.as_bytes()),
+    ]);
+    let report = inspect("South.rp9", &data);
+    assert_eq!(names(&report), ["S\u{FC}d.adf"]);
+    assert_eq!(skipped(&report), []);
+}

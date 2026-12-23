@@ -177,17 +177,25 @@ fn archive_comments() {
 
 #[test]
 fn names_that_are_not_utf8() {
-    let mut file = ZipFile::stored("x", b"data");
-    file.name = vec![b'S', 0xE9, b'.', b'a', b'd', b'f'];
-    let data = zip(&[file]);
-    let archive = ZipArchive::open(&data, MANY).expect("a valid archive");
-    assert_eq!(names(&archive), ["S\u{FFFD}.adf"]);
-    assert_eq!(
-        archive
-            .read(&archive.entries()[0], PLENTY)
-            .expect("readable"),
-        b"data"
-    );
+    let name_with = |name: &[u8], flags: u16| {
+        let mut file = ZipFile::stored("x", b"data");
+        file.name = name.to_vec();
+        file.flags = flags;
+        let data = zip(&[file]);
+        let archive = ZipArchive::open(&data, MANY).expect("a valid archive");
+        let entry = &archive.entries()[0];
+        assert_eq!(archive.read(entry, PLENTY).expect("readable"), b"data");
+        entry.name.clone()
+    };
+    // Without the flag for UTF-8 a name is in code page 437 (appendix D):
+    // u with two dots is $81, and $FF is a space that does not break.
+    assert_eq!(name_with(b"S\x81d.adf", 0), "S\u{FC}d.adf");
+    assert_eq!(name_with(b"\x80\xE1\xFF", 0), "\u{C7}\u{DF}\u{A0}");
+    // Many packers write UTF-8 and leave the flag out.
+    assert_eq!(name_with("S\u{FC}d.adf".as_bytes(), 0), "S\u{FC}d.adf");
+    assert_eq!(name_with("S\u{FC}d.adf".as_bytes(), 0x0800), "S\u{FC}d.adf");
+    // With the flag, wrong bytes are wrong bytes.
+    assert_eq!(name_with(b"S\x81.adf", 0x0800), "S\u{FFFD}.adf");
 }
 
 #[test]

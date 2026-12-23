@@ -34,6 +34,9 @@ const MAX_COMMENT_SIZE: usize = 0xFFFF;
 
 /// General purpose flag bit 0: the file is encrypted (section 4.4.4).
 const FLAG_ENCRYPTED: u16 = 0x0001;
+/// General purpose flag bit 11: name and comment are UTF-8 (section 4.4.4 and
+/// appendix D).
+const FLAG_UTF8: u16 = 0x0800;
 
 /// Compression method 0: the file is stored without compression.
 pub const METHOD_STORED: u16 = 0;
@@ -107,9 +110,8 @@ impl std::error::Error for ZipError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZipEntry {
     /// The path of the file inside the archive, with `/` between folders.
-    /// A name that is not valid UTF-8 has its other bytes replaced by the
-    /// Unicode replacement character. The name is a label only: this crate
-    /// never uses it as a path on a real file system.
+    /// See [`decode_name`] for the character set. The name is a label only:
+    /// this crate never uses it as a path on a real file system.
     pub name: String,
     /// The general purpose bit flags.
     pub flags: u16,
@@ -259,7 +261,7 @@ impl<'a> ZipArchive<'a> {
             }
 
             entries.push(ZipEntry {
-                name: String::from_utf8_lossy(name).into_owned(),
+                name: decode_name(name, flags),
                 flags,
                 method,
                 crc32,
@@ -355,6 +357,42 @@ impl<'a> ZipArchive<'a> {
             METHOD_DEFLATED => inflate_prefix(raw, len).map_err(ZipError::Inflate),
             other => Err(ZipError::UnsupportedMethod(other)),
         }
+    }
+}
+
+/// The characters 128 to 255 of IBM code page 437, which appendix D names as
+/// the character set of names that are not UTF-8.
+#[rustfmt::skip]
+const CODE_PAGE_437: [char; 128] = [
+    'Ç', 'ü', 'é', 'â', 'ä', 'à', 'å', 'ç', 'ê', 'ë', 'è', 'ï', 'î', 'ì', 'Ä', 'Å',
+    'É', 'æ', 'Æ', 'ô', 'ö', 'ò', 'û', 'ù', 'ÿ', 'Ö', 'Ü', '¢', '£', '¥', '₧', 'ƒ',
+    'á', 'í', 'ó', 'ú', 'ñ', 'Ñ', 'ª', 'º', '¿', '⌐', '¬', '½', '¼', '¡', '«', '»',
+    '░', '▒', '▓', '│', '┤', '╡', '╢', '╖', '╕', '╣', '║', '╗', '╝', '╜', '╛', '┐',
+    '└', '┴', '┬', '├', '─', '┼', '╞', '╟', '╚', '╔', '╩', '╦', '╠', '═', '╬', '╧',
+    '╨', '╤', '╥', '╙', '╘', '╒', '╓', '╫', '╪', '┘', '┌', '█', '▄', '▌', '▐', '▀',
+    'α', 'ß', 'Γ', 'π', 'Σ', 'σ', 'µ', 'τ', 'Φ', 'Θ', 'Ω', 'δ', '∞', 'φ', 'ε', '∩',
+    '≡', '±', '≥', '≤', '⌠', '⌡', '÷', '≈', '°', '∙', '·', '√', 'ⁿ', '²', '■', '\u{A0}',
+];
+
+/// Decodes the name of a file.
+///
+/// Appendix D knows two character sets: UTF-8 if [`FLAG_UTF8`] is set, and
+/// IBM code page 437 if it is not. Many packers write UTF-8 and leave the flag
+/// out, so a name that is valid UTF-8 is taken as that in any case: text in
+/// the code page is hardly ever valid UTF-8 by chance, unless it is plain
+/// ASCII, which is the same in both. In a name that has the flag and is not
+/// valid, the wrong bytes become the Unicode replacement character.
+fn decode_name(name: &[u8], flags: u16) -> String {
+    match std::str::from_utf8(name) {
+        Ok(name) => name.to_owned(),
+        Err(_) if flags & FLAG_UTF8 != 0 => String::from_utf8_lossy(name).into_owned(),
+        Err(_) => name
+            .iter()
+            .map(|&byte| match byte {
+                0..=0x7F => char::from(byte),
+                _ => CODE_PAGE_437[usize::from(byte - 0x80)],
+            })
+            .collect(),
     }
 }
 
