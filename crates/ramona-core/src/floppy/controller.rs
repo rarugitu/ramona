@@ -459,6 +459,19 @@ impl DiskController {
         self.lines_changed();
     }
 
+    /// For a controller from a saved state: the lines to the drives are as
+    /// port B of CIA-B puts them out, and each drive has seen them. Unlike
+    /// [`set_control_lines`](Self::set_control_lines) this is no change of
+    /// the lines: no motor is switched and no head steps.
+    pub(crate) fn restore_control_lines(&mut self, port_b: u8) {
+        let lines = ControlLines(port_b);
+        self.lines = lines;
+        for (unit, drive) in self.drives.iter_mut().enumerate() {
+            drive.restore_lines(lines.selected(unit), lines);
+        }
+        self.lines_changed();
+    }
+
     /// The lines to the drives as they were given last.
     pub fn control_lines(&self) -> ControlLines {
         self.lines

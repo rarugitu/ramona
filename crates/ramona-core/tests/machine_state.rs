@@ -21,7 +21,7 @@ use ramona_core::state::{
 use common::asm::{addq, andi, illegal, lea, move_, move_to_sr, ori, rte, stop, subq};
 use common::{Ea, Rng, Sz};
 use machine_common::{
-    Asm, CIAA, CODE, CUSTOM, SLOW, a500, a500_with, busy_rom, cc, reg, rom_image,
+    Asm, CIAA, CIAB, CODE, CUSTOM, SLOW, a500, a500_with, busy_rom, cc, reg, rom_image,
 };
 
 // ----- What the tests do with a machine -----
@@ -935,6 +935,100 @@ fn sections_with_changed_contents_are_refused_or_run() {
     }
     println!("{loaded} states with a changed section ran");
     assert!(loaded > 20, "{loaded}");
+}
+
+/// The levels of the wires between the chips are in a state, but the chips
+/// that drive them decide: a machine passes a level on only when it changes,
+/// so a wrong one would stay. The processor would never leave the reset, or a
+/// drive never see that it is selected.
+#[test]
+fn wrong_levels_of_wires_in_a_state_do_not_count() {
+    // A program that selects drive 0 with its motor on and the upper head,
+    // with the step line low and disk and audio DMA on.
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.write_b(0xFF, CIAB + 0x300);
+    asm.write_b(0xFF, CIAB + 0x100);
+    asm.write_b(0x73, CIAB + 0x100);
+    asm.write_b(0x72, CIAB + 0x100);
+    asm.custom(reg::DMACON, 0x8213);
+    asm.halt();
+    let mut working = a500_with(&asm);
+    working.set_mouse_buttons(0, false, true, false);
+    working.run_clocks(30_000);
+    let drive = working.drive(0).unwrap();
+    assert!(drive.is_selected() && drive.motor_on() && drive.side() == 1);
+    // The keyboard sends its first bit at once; now it waits for an answer.
+    let mut halted = Asm::new();
+    halted.halt();
+    let mut idle = a500_with(&halted);
+    idle.run_clocks(30_000);
+    let mut resetting = a500_with(&asm);
+    for code in [0x63, 0x66, 0x67] {
+        resetting.key_down(code);
+    }
+    resetting.run_frame();
+    assert!(resetting.in_reset());
+    // Section, place in it, what is changed there, and what it is.
+    let places: [(&[u8; 4], usize, u8, &str); 32] = [
+        (b"BORD", 44, 1, "SP as the keyboard sees it"),
+        (b"BORD", 45, 0x08, "the lines to the drives"),
+        (b"BORD", 48, 1, "the reset line"),
+        (b"SLOW", 0, 1, "the overlay"),
+        (b"AGNS", 8, 1, "the blitter is busy"),
+        (b"AGNS", 9, 1, "the blitter gave zeros"),
+        (b"PAUL", 4, 1, "INT2"),
+        (b"PAUL", 5, 1, "INT6"),
+        (b"PAUL", 78, 0x0F, "the audio DMA"),
+        (b"PAUL", 119, 1, "RXD"),
+        (b"CIAA", 4, 0x03, "the overlay and light pins"),
+        (b"CIAA", 5, 0xFF, "the parallel port"),
+        (b"CIAA", 40, 1, "CNT as the 8520 drives it"),
+        (b"CIAA", 42, 1, "the data line of the keyboard"),
+        (b"CIAB", 4, 0xFF, "port A of CIA-B"),
+        (b"CIAB", 5, 0xFF, "port B of CIA-B"),
+        (b"CIAB", 40, 1, "CNT as the 8520 drives it"),
+        (b"CIAB", 41, 1, "CNT of CIA-B"),
+        (b"CIAB", 42, 1, "SP of CIA-B"),
+        (b"DISK", 0, 1, "drive 0 is selected"),
+        (b"DISK", 1, 1, "its step line"),
+        (b"DISK", 2, 1, "its side line"),
+        (b"DISK", 27, 1, "a drive that is not there is selected"),
+        (b"DISK", 31, 1, "and its motor is on"),
+        (b"DISK", 108, 0xFF, "the lines at the controller"),
+        (b"DISK", 109, 0x0F, "the drives that turn"),
+        (b"DISK", 110, 0xFF, "the drive that gives the data"),
+        (b"DISK", 111, 1, "the disk DMA"),
+        (b"KEYB", 9, 1, "the clock line of the keyboard"),
+        (b"KEYB", 8, 1, "its data line"),
+        (b"KEYB", 10, 1, "the data line from the computer"),
+        (b"KEYB", 0, 1, "the reset line at the keyboard"),
+    ];
+    for (name, machine) in [
+        ("working", &working),
+        ("idle", &idle),
+        ("resetting", &resetting),
+    ] {
+        let state = machine.save_state();
+        assert_eq!(section(&state, b"CIAA").contents.len(), 46);
+        assert_eq!(section(&state, b"BORD").contents.len(), 63);
+        for (tag, at, flip, what) in places {
+            let contents = section(&state, tag).contents;
+            // The last byte of the keyboard, behind its buffer.
+            let at = if what == "the reset line at the keyboard" {
+                contents.end - 1
+            } else {
+                contents.start + at
+            };
+            let mut changed = state.clone();
+            changed[at] ^= flip;
+            fix_checksum(&mut changed);
+            match Machine::from_state(&changed, machine.rom().to_vec(), &[]) {
+                Ok(loaded) => assert!(loaded == *machine, "{name}: {what}"),
+                Err(error) => panic!("{name}: {what}: {error}"),
+            }
+        }
+    }
 }
 
 #[test]

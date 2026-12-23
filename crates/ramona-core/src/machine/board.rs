@@ -1035,12 +1035,7 @@ impl Board {
 
     /// DMACON belongs to Agnus; Paula and the disk controller are told.
     fn dmacon_changed(&mut self) {
-        let dmacon = self.agnus.dmacon();
-        let audio = if dmacon & dma::DMAF_DMAEN != 0 {
-            (dmacon & 0x000F) as u8
-        } else {
-            0
-        };
+        let audio = self.audio_dma();
         // A request that Agnus took over just before the DMA was switched
         // off has not been served. Once the channel is idle, nobody waits
         // for its word any more: when the channel starts again, the word
@@ -1058,8 +1053,23 @@ impl Board {
                 *request = None;
             }
         }
-        self.paula.set_audio_dma(audio);
-        self.disk.set_dmacon(dmacon);
+        self.dmacon_wires();
+    }
+
+    /// The audio channels whose DMA is on, bit x for channel x.
+    fn audio_dma(&self) -> u8 {
+        let dmacon = self.agnus.dmacon();
+        if dmacon & dma::DMAF_DMAEN != 0 {
+            (dmacon & 0x000F) as u8
+        } else {
+            0
+        }
+    }
+
+    /// Paula and the disk controller have DMACON as it is in Agnus.
+    fn dmacon_wires(&mut self) {
+        self.paula.set_audio_dma(self.audio_dma());
+        self.disk.set_dmacon(self.agnus.dmacon());
     }
 
     /// Agnus shows the blitter's two status bits in DMACONR, and the Copper
@@ -1245,6 +1255,12 @@ impl Board {
     /// side pulls it low. The handshake is CIA-A pulling it low.
     pub fn keyboard_wires(&mut self) {
         self.keyboard_catch_up();
+        self.connect_keyboard();
+    }
+
+    /// The two wires, for a keyboard that has been told of all time up to
+    /// its last event.
+    fn connect_keyboard(&mut self) {
         let from_computer = self.cia_a.sp_output();
         self.sp_out = from_computer;
         self.keyboard.set_kdat_from_computer(from_computer);
@@ -1317,7 +1333,7 @@ impl Board {
             vertical,
             field_end,
             keyboard_pending,
-            // What the keyboard says of itself: see `keyboard_wires`.
+            // What the keyboard says of itself: see `connect_keyboard`.
             keyboard_wake: _,
             sp_out,
             drive_lines,
@@ -1470,7 +1486,8 @@ impl Board {
             vertical,
             field_end,
             keyboard_pending,
-            keyboard_wake,
+            // See `connect_keyboard`.
+            keyboard_wake: _,
             sp_out,
             drive_lines,
             fire,
@@ -1592,22 +1609,54 @@ impl Board {
                 "this model has no battery-backed clock",
             )?,
         }
-        // As `keyboard_wires` leaves it. While the keyboard waits for an
-        // input, no time is kept for it; otherwise it has been told of all
-        // time up to its next event.
-        *keyboard_wake = keyboard.cycles_until_event().unwrap_or(u32::MAX);
-        ensure(
-            if *keyboard_wake == u32::MAX {
-                *keyboard_pending == 0
-            } else {
-                *keyboard_pending < *keyboard_wake
-            },
-            "the keyboard is behind its time",
-        )?;
         denise.line_ended(video.previous_line_length());
         *log = None;
         *access_log = None;
+        self.restore_wires();
+        // While the keyboard waits for an input, no time is kept for it;
+        // otherwise it has been told of all time up to its next event.
+        ensure(
+            if self.keyboard_wake == u32::MAX {
+                self.keyboard_pending == 0
+            } else {
+                self.keyboard_pending < self.keyboard_wake
+            },
+            "the keyboard is behind its time",
+        )?;
         Ok(())
+    }
+
+    /// Gives every wire of a board from a saved state the level that its
+    /// source has. A state has these levels too, and in a state of a machine
+    /// they are the same, so this changes nothing there. But the machine
+    /// passes a level on only when it changes: with a wrong one from a damaged
+    /// state, a chip or a drive could wait for ever.
+    ///
+    /// `wire_everything` is not for this: it lets time pass for the keyboard,
+    /// and takes over inputs that CIA-A has not looked at yet.
+    fn restore_wires(&mut self) {
+        self.dmacon_wires();
+        self.blitter_status_changed();
+        // Nothing is connected to these pins. The drives and the fire
+        // buttons on port A of CIA-A are looked at when they are read.
+        let from_outside = crate::floppy::STATUS_READY
+            | crate::floppy::STATUS_TRACK_0
+            | crate::floppy::STATUS_PROTECTED
+            | crate::floppy::STATUS_CHANGE
+            | wiring::cia_a::PA_FIR0
+            | wiring::cia_a::PA_FIR1;
+        self.cia_a.release_inputs(!from_outside, 0xFF, false);
+        self.cia_b.release_inputs(0xFF, 0xFF, true);
+        self.paula.set_serial_rxd(true);
+        for port in 0..2 {
+            self.set_pin_9(port, self.right_button[port], self.second_fire[port]);
+        }
+        self.mem.overlay = self.cia_a.port_a_pins() & wiring::cia_a::PA_OVL != 0;
+        self.drive_lines = self.cia_b.port_b_pins();
+        self.disk.restore_control_lines(self.drive_lines);
+        self.paula
+            .restore_interrupt_lines(self.cia_a.irq(), self.cia_b.irq());
+        self.connect_keyboard();
     }
 }
 

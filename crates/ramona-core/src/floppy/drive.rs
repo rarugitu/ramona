@@ -888,6 +888,23 @@ impl Drive {
         self.step_line = lines.step();
     }
 
+    /// The lines as they are, for a drive from a saved state: nothing that
+    /// the drive does at a change of a line happens.
+    pub(super) fn restore_lines(&mut self, select: bool, lines: ControlLines) {
+        if !self.is_connected() {
+            // As `set_kind` leaves it: no line can change it any more.
+            self.selected = false;
+            self.motor = false;
+            return;
+        }
+        if lines.side() != self.side {
+            self.side = lines.side();
+            self.track_changed();
+        }
+        self.selected = select;
+        self.step_line = lines.step();
+    }
+
     /// The motor flip-flop takes over the motor line.
     fn latch_motor(&mut self, on: bool) {
         match (self.motor, on) {

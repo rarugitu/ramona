@@ -326,6 +326,12 @@ impl Paula {
         self.interrupts.set_exter_line(asserted);
     }
 
+    /// For a saved state: sets the levels of INT2* and INT6* at once, see
+    /// [`Interrupts::restore_lines`].
+    pub(crate) fn restore_interrupt_lines(&mut self, ports: bool, exter: bool) {
+        self.interrupts.restore_lines(ports, exter);
+    }
+
     /// The interrupt controller, for inspection.
     pub const fn interrupts(&self) -> &Interrupts {
         &self.interrupts

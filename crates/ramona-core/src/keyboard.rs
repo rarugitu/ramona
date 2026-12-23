@@ -1202,7 +1202,7 @@ impl Keyboard {
     pub(crate) fn load_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let Self {
             timing: _,
-            reset_style: _,
+            reset_style,
             phase,
             timer,
             frame,
@@ -1314,6 +1314,17 @@ impl Keyboard {
         )?;
         *caps_lock_led = r.bool()?;
         *reset_asserted = r.bool()?;
+        // Three lines follow from the phase. What the state says of them
+        // does not count: a line that nobody will release would hold the
+        // computer for ever. (The level of a data bit is known only from the
+        // state. It ends with the bit.)
+        let hard_reset = matches!(*phase, Phase::HardReset | Phase::HardResetHeld);
+        *reset_asserted = hard_reset;
+        *kclk_out = *phase != Phase::ClockLow && (!hard_reset || *reset_style == ResetStyle::A500);
+        *kdat_out |= !matches!(
+            *phase,
+            Phase::DataSetup | Phase::ClockLow | Phase::ClockHigh
+        );
         // No phase lasts longer than the longest time the keyboard knows.
         let Timing {
             data_setup,

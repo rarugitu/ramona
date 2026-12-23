@@ -75,6 +75,10 @@
 //!   registers), the length of the track under a drive's head (from the
 //!   disk). These are built again when the state is loaded, which also
 //!   means that a state cannot make them disagree with their source.
+//!   The levels of the wires between the chips (the lines to the drives,
+//!   the reset line, the interrupt lines, and so on) are in a state, but
+//!   they follow from the chips that drive them, and when a state is loaded
+//!   they are taken from there.
 //!
 //! The two frame buffers and the audio samples the host has not taken yet
 //! **are** in the state. The field that is being drawn has to be: the lines

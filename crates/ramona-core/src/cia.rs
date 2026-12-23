@@ -733,6 +733,18 @@ impl Cia {
         self.pb_in = levels;
     }
 
+    /// For a chip from a saved state: says which pins nothing outside drives.
+    /// The pull-ups hold them high: the pins of port A and port B whose bits
+    /// are set in `port_a` and `port_b`, and CNT and SP if `serial` is set.
+    pub(crate) fn release_inputs(&mut self, port_a: u8, port_b: u8, serial: bool) {
+        self.pa_in |= port_a;
+        self.pb_in |= port_b;
+        if serial {
+            self.sp_in = true;
+            self.cnt_in = true;
+        }
+    }
+
     /// What the chip puts on PA7-PA0.
     ///
     /// HRM, "I/O Ports": "If a bit in the DDR is set to a 1, the
@@ -1390,7 +1402,9 @@ impl Cia {
         *sending = r.bool()?;
         *sdr_pending = r.bool()?;
         *sp_out = r.bool()?;
-        *cnt_out = r.bool()?;
+        // The chip pulls CNT low only while it sends, and nothing else would
+        // ever release it.
+        *cnt_out = r.bool()? || !*sending || *cra & cr::CRA_SPMODE == 0;
         *cnt_in = r.bool()?;
         *sp_in = r.bool()?;
         *icr_data = r.u8()?;

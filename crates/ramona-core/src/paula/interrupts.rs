@@ -296,6 +296,14 @@ impl Interrupts {
         self.apply_lines();
     }
 
+    /// For a saved state: sets both lines at once, so that neither of the
+    /// levels that were there before can request an interrupt.
+    pub(super) fn restore_lines(&mut self, ports: bool, exter: bool) {
+        self.ports_line = ports;
+        self.exter_line = exter;
+        self.apply_lines();
+    }
+
     /// Whether the line INT2* is asserted.
     pub const fn ports_line(&self) -> bool {
         self.ports_line
