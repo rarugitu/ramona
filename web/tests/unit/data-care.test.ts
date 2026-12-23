@@ -21,8 +21,11 @@ const state = (owner: string, createdAt: string, imported = false) => ({ owner, 
 
 test('saves count as newer than an export of everything or of their own game, and imported ones never', () => {
   const states = [state('a', '2026-01-02'), state('a', '2026-01-05'), state('b', '2026-01-05'), state('b', '2026-01-09', true)];
-  const changes = [{ diskId: 'disk-b', updatedAt: '2026-01-06' }];
-  const gameOf = (disk: string) => (disk === 'disk-b' ? 'b' : null);
+  const changes = [
+    { diskId: 'disk-b', updatedAt: '2026-01-06' },
+    { diskId: 'disk-b2', updatedAt: '2026-01-09', imported: true },
+  ];
+  const gameOf = (disk: string) => (disk.startsWith('disk-b') ? 'b' : null);
   assert.equal(newerSaves(NO_EXPORT, states, changes, gameOf), 4);
   const all = afterExport(NO_EXPORT, null, '2026-01-03');
   assert.equal(newerSaves(all, states, changes, gameOf), 3);

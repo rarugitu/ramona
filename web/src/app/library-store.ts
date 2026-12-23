@@ -64,6 +64,8 @@ export interface ChangeSummary {
   bytes: number;
   /** When the last change was stored, as an ISO 8601 time. */
   updatedAt: string;
+  /** All of it came from a file of saves, and no machine has written to the disk since. */
+  imported?: boolean;
 }
 
 /** A copy of exactly these bytes with a buffer of its own: a view may show a part of a larger buffer. */
@@ -335,6 +337,7 @@ export class LibraryStore {
       if (record.form === 'bit-cells') summary.bitCellTracks += 1;
     }
     summary.updatedAt = now.toISOString();
+    delete summary.imported;
     if (summary.tracks <= 0) meta.delete(diskId);
     else meta.put(summary);
     await done;

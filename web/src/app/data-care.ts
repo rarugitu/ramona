@@ -39,11 +39,11 @@ export interface ExportMemory {
 
 export const NO_EXPORT: ExportMemory = { remind: true, exportedAt: null, games: {}, later: 0 };
 
-/** The saves that no file holds: states, and disks with something written to them. Imported states came from a file. */
+/** The saves that no file holds: states, and disks with something written to them. Imported ones came from a file. */
 export function newerSaves(
   memory: ExportMemory,
   states: readonly Pick<StateRecord, 'owner' | 'createdAt' | 'imported'>[],
-  changes: readonly Pick<ChangeSummary, 'diskId' | 'updatedAt'>[],
+  changes: readonly Pick<ChangeSummary, 'diskId' | 'updatedAt' | 'imported'>[],
   gameOfDisk: (diskId: string) => string | null,
 ): number {
   const exported = (owner: string | null): string => {
@@ -53,7 +53,7 @@ export function newerSaves(
   };
   return (
     states.filter((state) => !state.imported && state.createdAt > exported(state.owner)).length +
-    changes.filter((entry) => entry.updatedAt > exported(gameOfDisk(entry.diskId))).length
+    changes.filter((entry) => entry.imported !== true && entry.updatedAt > exported(gameOfDisk(entry.diskId))).length
   );
 }
 

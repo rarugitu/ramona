@@ -1179,6 +1179,42 @@ test('a save disk that was kept when its game was removed returns with the game,
   expect(errors).toEqual([]);
 });
 
+test('disks that came from a file of saves do not count as saves that no file holds, until a machine writes to them', async ({ page, installHooks, coreFacts }) => {
+  await openMachineWithTestRom(page, installHooks, coreFacts, { diskWrite: 'standard' });
+  await page.goto('app/#/library');
+  await addGames(page, [LONE]);
+  const df0 = page.locator('.drive[data-drive="0"]');
+  const newer = page.locator('.saves-newer');
+  await game(page, 'Lone Star').getByRole('button', { name: 'Play Lone Star' }).click();
+  await expect(df0).toHaveAttribute('data-changed', 'true', { timeout: 15_000 });
+  await expect(df0).toHaveAttribute('data-unsaved', 'false');
+  await page.goto('app/#/storage');
+  await expect(newer).toContainText('1 save is in no exported file.');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-saves').click()]);
+  const file = await bytesOf(download);
+
+  // Another browser, which has the game and has never exported anything.
+  await page.locator('[data-kind="changes"]').getByRole('button', { name: 'Delete everything games wrote…' }).click();
+  await page.locator('[data-kind="changes"]').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect.poll(async () => (await storedCounts(page))['disk-changes-meta']).toBe(0);
+  await page.evaluate(() => localStorage.removeItem('ramona.export-reminder'));
+  await page.reload();
+  await expect(newer).toContainText('No save is newer than its last export.');
+  await page.locator('input[data-picker="saves-file"]').setInputFiles({ name: 'saves.zip', mimeType: 'application/zip', buffer: file });
+  await expect(page.locator('.saves-report')).toBeVisible();
+  expect(await storedCounts(page)).toMatchObject({ 'disk-changes-meta': 1 });
+  await expect(newer).toContainText('No save is newer than its last export.');
+  await page.reload();
+  await expect(newer).toContainText('No save is newer than its last export.');
+
+  // The machine writes to the disk: that is in no file.
+  await page.goto('app/#/library');
+  await game(page, 'Lone Star').getByRole('button', { name: 'Play Lone Star' }).click();
+  await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'running');
+  await page.goto('app/#/storage');
+  await expect(newer).toContainText('1 save is in no exported file.', { timeout: 15_000 });
+});
+
 test('storage made by the version before save states is kept: its games, disks and what was written are there, and states can be saved', async ({ page, installHooks, coreFacts }) => {
   // A page of the same address that runs no code of the app: the database is made as version 2 made it.
   await page.goto('app/build-manifest.json');

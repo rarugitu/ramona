@@ -106,11 +106,11 @@ function tracksOf(diskId: string): IDBKeyRange {
 }
 
 /** Replaces everything stored for a disk by `tracks`, inside a transaction. Returns what is stored then. */
-function putTracks(transaction: IDBTransaction, diskId: string, sha256: string, tracks: readonly TrackChange[], now: Date): ChangeSummary | null {
+function putTracks(transaction: IDBTransaction, diskId: string, sha256: string, tracks: readonly TrackChange[], mark: Pick<ChangeSummary, 'updatedAt' | 'imported'>): ChangeSummary | null {
   const store = transaction.objectStore(STORES.changes);
   const meta = transaction.objectStore(STORES.changesMeta);
   store.delete(tracksOf(diskId));
-  const summary: ChangeSummary = { diskId, sha256, tracks: 0, bitCellTracks: 0, bytes: 0, updatedAt: now.toISOString() };
+  const summary: ChangeSummary = { diskId, sha256, tracks: 0, bitCellTracks: 0, bytes: 0, ...mark };
   for (const change of tracks) {
     const record = toStored(change);
     store.put(record, [diskId, change.track]);
@@ -272,7 +272,7 @@ export class SaveStore {
         name: disk.name,
         tracks: stored.map((change) => ({ track: change.track, form: change.form, bits: change.bits, data: ownBuffer(change.data) })),
       });
-      const summary = putTracks(transaction, disk.diskId, disk.sha256, result.tracks, now);
+      const summary = putTracks(transaction, disk.diskId, disk.sha256, result.tracks, { updatedAt: now.toISOString() });
       changed.push({ diskId: disk.diskId, name: disk.name, differing: result.differing, summary });
     }
     const undo: UndoRecord | null = before !== null && (before.state !== null || kept.length > 0) ? { ...before, disks: kept } : null;
@@ -308,7 +308,7 @@ export class SaveStore {
     // The import was worked out from what this page had read: if another tab has changed that since, it is off.
     const changed = await Promise.all(write.empty.map((diskId) => request(transaction.objectStore(STORES.changesMeta).getKey(diskId))));
     if (!(await this.#addDisks(transaction, write.disks)) || changed.some((key) => key !== undefined)) return giveUp(transaction, done, texts.saves.changedMeanwhile);
-    for (const disk of write.changes) putTracks(transaction, disk.diskId, disk.sha256, disk.tracks, now);
+    for (const disk of write.changes) putTracks(transaction, disk.diskId, disk.sha256, disk.tracks, { updatedAt: now.toISOString(), imported: true });
     for (const state of write.states) this.#write(transaction, state);
     for (const entry of write.waiting) transaction.objectStore(STORES.waitingSaves).put(entry);
     await done;
@@ -352,7 +352,11 @@ export class SaveStore {
     const done = finished(transaction);
     await this.#putBlank(transaction, change.blank);
     if (!(await this.#addDisks(transaction, change.disks))) return giveUp(transaction, done, texts.saves.changedMeanwhile);
-    for (const disk of change.changes) putTracks(transaction, disk.diskId, disk.sha256, disk.tracks, now);
+    for (const disk of change.changes) {
+      // The same tracks, whole now: what is known of them stays.
+      const before = (await request(transaction.objectStore(STORES.changesMeta).get(disk.diskId))) as ChangeSummary | undefined;
+      putTracks(transaction, disk.diskId, disk.sha256, disk.tracks, { updatedAt: before?.updatedAt ?? now.toISOString(), imported: before?.imported ?? true });
+    }
     const states = transaction.objectStore(STORES.states);
     for (const record of change.states) {
       // Only if the state is still there: it may have been deleted meanwhile.
