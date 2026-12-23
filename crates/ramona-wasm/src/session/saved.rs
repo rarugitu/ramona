@@ -55,10 +55,9 @@
 use ramona_core::floppy::{Disk, TrackContent};
 use ramona_core::machine::{Machine, MachineConfig, MachineError, Model};
 use ramona_core::state::{self, ImageId, StateDisk, StateError, StateInfo};
-use ramona_disk::adf::{ADF_SIZE, TRACK_SIZE};
-use std::collections::BTreeSet;
+use ramona_disk::adf::ADF_SIZE;
 
-use super::{DRIVE_SLOTS, MachineFacts, Session, Slot, size};
+use super::{DRIVE_SLOTS, MachineFacts, Session, Slot, SlotImage, size};
 use crate::json::JsonWriter;
 
 /// A disk image that the shell has offered for the next load.
@@ -316,21 +315,15 @@ impl Session {
 /// for exports is the offered one with every changed track that is a
 /// standard track in its place.
 fn slot_of(offer: OfferedDisk, disk: &Disk) -> Slot {
-    let mut image = offer.image;
-    let mut bit_cell_tracks = BTreeSet::new();
+    let mut image = SlotImage::new(offer.image);
     let mut modified = false;
     for track in disk.changed_tracks() {
         modified = true;
         match disk.track_content(track) {
             Some(TrackContent::Standard(data)) => {
-                let at = track * TRACK_SIZE;
-                if let Some(place) = image.get_mut(at..at + TRACK_SIZE) {
-                    place.copy_from_slice(&data[..]);
-                }
+                image.put_sectors(track, &data[..]);
             }
-            _ => {
-                bit_cell_tracks.insert(track);
-            }
+            _ => image.put_bit_cells(track),
         }
     }
     Slot {
@@ -338,7 +331,6 @@ fn slot_of(offer: OfferedDisk, disk: &Disk) -> Slot {
         image,
         parked: None,
         modified,
-        bit_cell_tracks,
     }
 }
 

@@ -370,9 +370,65 @@ fn a_track_rewritten_in_the_standard_format_replaces_its_bit_cells() {
     assert!(later.exported() == changed.as_slice());
 }
 
+/// A track that had other sectors for a while and is no standard track now is
+/// missing from the image, as the report says: the image has the track as it
+/// was imported, not the sectors from in between.
+#[test]
+fn sectors_that_are_no_longer_on_the_disk_are_not_exported() {
+    let original = made_up_bytes(31, IMAGE_BYTES);
+    let mut data = [0u8; TRACK_BYTES];
+    data.copy_from_slice(&made_up_bytes(41, TRACK_BYTES));
+    assert!(data[..] != original[..TRACK_BYTES]);
+    // How the shell learns of the sectors, and of the bit cells after them.
+    for (collect_first, collect_second) in
+        [(true, true), (true, false), (false, true), (false, false)]
+    {
+        let mut session = written(&original, &track_words(&data, 0));
+        let mut both = Vec::new();
+        if collect_first {
+            assert_eq!(session.collect_changes(0), 1);
+            both.extend(session.changes());
+        } else {
+            assert_eq!(session.export_disk(0).unwrap().saved, [0]);
+            assert!(session.exported()[..TRACK_BYTES] == data[..]);
+        }
+
+        // The same track again, with clock bits only.
+        let words = [0xAAAA; 6500];
+        let (program, end) = write_track_program(words.len() as u16);
+        session.start("a500", rom_of(&program), 48_000, 1).unwrap();
+        poke_words(session.machine_mut().unwrap(), BUFFER, &words);
+        run_to_end(&mut session, end);
+        if collect_second {
+            assert_eq!(session.collect_changes(0), 1);
+            both.extend(session.changes());
+        }
+        // Once more after the power is off, when the disk is not in a machine.
+        for _ in 0..2 {
+            let report = session.export_disk(0).unwrap();
+            assert!(report.saved.is_empty());
+            assert_eq!(report.non_standard, [0]);
+            assert!(
+                session.exported() == original.as_slice(),
+                "{collect_first} {collect_second}"
+            );
+            session.power_off();
+        }
+
+        // Both records in the order they were made.
+        if collect_first && collect_second {
+            let mut later = Session::new();
+            let outcome = later.insert_image(0, "Save.adf", &original, &both, false);
+            assert_eq!(outcome.error, None);
+            assert_eq!(later.export_disk(0).unwrap().non_standard, [0]);
+            assert!(later.exported() == original.as_slice());
+        }
+    }
+}
+
 #[test]
 fn an_image_of_the_wrong_size_or_a_malformed_block_puts_nothing_in() {
-    let original = made_up_bytes(26, IMAGE_BYTES);
+    let original = made_up_bytes(31, IMAGE_BYTES);
     let mut session = Session::new();
     assert_eq!(
         session

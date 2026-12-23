@@ -90,7 +90,7 @@
 //! 2 [`DRIVE_MOTOR`], bit 3 [`DRIVE_WRITE_PROTECTED`], bit 4
 //! [`DRIVE_UNSAVED`], bit 5 [`DRIVE_MODIFIED`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ramona_core::agnus::VideoStandard;
 use ramona_core::floppy::{Disk, TrackContent};
@@ -473,17 +473,63 @@ pub struct ExportReport {
 struct Slot {
     /// The name of the image.
     name: String,
-    /// The image: as it was inserted, and brought up to date by every
-    /// export.
-    image: Vec<u8>,
+    /// The image that an export gives.
+    image: SlotImage,
     /// The disk itself while no machine holds it.
     parked: Option<Disk>,
     /// `image` is no longer what was inserted: an export or a collection
     /// of changes has brought it up to date, or the disk came with changes.
     modified: bool,
-    /// The tracks that are no standard tracks and differ from `image`:
-    /// they were handed to the shell as bit cells, or came from it so.
+}
+
+/// The image of a disk in a drive: as it was inserted, and brought up to date
+/// by every export and every collection of changes.
+#[derive(Debug, Clone)]
+struct SlotImage {
+    /// The bytes, of the size of a standard image.
+    bytes: Vec<u8>,
+    /// What the image was imported with in the tracks that have been replaced
+    /// since.
+    imported: BTreeMap<usize, Vec<u8>>,
+    /// The tracks that are no standard tracks and so are not in `bytes`: they
+    /// were handed to the shell as bit cells, or came from it so.
     bit_cell_tracks: BTreeSet<usize>,
+}
+
+impl SlotImage {
+    /// The image as it was imported.
+    fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            imported: BTreeMap::new(),
+            bit_cell_tracks: BTreeSet::new(),
+        }
+    }
+
+    /// Track `track` is a standard track with these sectors now. `None`, and
+    /// no change, if there is no such track or `data` is not one.
+    fn put_sectors(&mut self, track: usize, data: &[u8]) -> Option<()> {
+        let at = track * TRACK_SIZE;
+        let place = self.bytes.get_mut(at..at + TRACK_SIZE)?;
+        if data.len() != TRACK_SIZE {
+            return None;
+        }
+        self.imported.entry(track).or_insert_with(|| place.to_vec());
+        place.copy_from_slice(data);
+        self.bit_cell_tracks.remove(&track);
+        Some(())
+    }
+
+    /// Track `track` is no standard track now, and no image can hold it. The
+    /// image shows the track as it was imported, and not sectors that were on
+    /// it in between: the shell does the same with the changes it has stored.
+    fn put_bit_cells(&mut self, track: usize) {
+        if let Some(imported) = self.imported.remove(&track) {
+            let at = track * TRACK_SIZE;
+            self.bytes[at..at + TRACK_SIZE].copy_from_slice(&imported);
+        }
+        self.bit_cell_tracks.insert(track);
+    }
 }
 
 /// The machine, if it is on, and the disks. See the [module text](self).
@@ -898,10 +944,9 @@ impl Session {
         outcome.inserted = Some(image.name.clone());
         self.slots[drive] = Some(Slot {
             name: image.name,
-            image: image.data,
+            image: SlotImage::new(image.data),
             parked,
             modified: false,
-            bit_cell_tracks: BTreeSet::new(),
         });
         outcome
     }
@@ -943,7 +988,7 @@ impl Session {
             outcome.error = Some(InsertError::NoImage);
             return outcome;
         }
-        let Some((image, mut disk, bit_cell_tracks, changed)) = changed_disk(image, stored) else {
+        let Some((image, mut disk, changed)) = changed_disk(image, stored) else {
             outcome.error = Some(InsertError::BadChanges);
             return outcome;
         };
@@ -961,7 +1006,6 @@ impl Session {
             image,
             parked,
             modified: changed,
-            bit_cell_tracks,
         });
         outcome
     }
@@ -1045,14 +1089,10 @@ impl Session {
             for change in &found {
                 match change {
                     TrackChange::Sectors { track, data } => {
-                        let at = track * TRACK_SIZE;
-                        if let Some(place) = slot.image.get_mut(at..at + TRACK_SIZE) {
-                            place.copy_from_slice(data);
-                        }
-                        slot.bit_cell_tracks.remove(track);
+                        slot.image.put_sectors(*track, data);
                     }
                     TrackChange::BitCells { track, .. } => {
-                        slot.bit_cell_tracks.insert(*track);
+                        slot.image.put_bit_cells(*track);
                     }
                 }
             }
@@ -1147,11 +1187,13 @@ impl Session {
     /// now, for the shell to take with [`exported`](Self::exported): the
     /// image that was inserted, with every written track that is a standard
     /// track. Those tracks count as saved from here on; the image is what
-    /// the next export starts from.
+    /// the next export starts from. A written track that is no standard track
+    /// is in the image as it was when the image was inserted, and is named in
+    /// the report.
     ///
     /// `None` if the drive is empty.
     pub fn export_disk(&mut self, drive: usize) -> Option<ExportReport> {
-        let mut image = self.slots.get(drive)?.as_ref()?.image.clone();
+        let mut image = self.slots.get(drive)?.as_ref()?.image.bytes.clone();
         let disk = self.disk_mut(drive)?;
         let report = disk.save_dirty_tracks(&mut image)?;
         for &track in &report.saved {
@@ -1160,19 +1202,19 @@ impl Session {
         let slot = self.slots.get_mut(drive)?.as_mut()?;
         if !report.saved.is_empty() {
             slot.modified = true;
-            slot.image.clone_from(&image);
+        }
+        for &track in &report.saved {
+            let at = track * TRACK_SIZE;
+            slot.image.put_sectors(track, &image[at..at + TRACK_SIZE]);
+        }
+        for &track in &report.non_standard {
+            slot.image.put_bit_cells(track);
         }
         // A track that was handed to the shell as bit cells is missing from
         // the image just like one that is written and not saved, unless it
         // has become a standard track since.
-        for track in &report.saved {
-            slot.bit_cell_tracks.remove(track);
-        }
-        let mut non_standard = report.non_standard;
-        non_standard.extend(slot.bit_cell_tracks.iter().copied());
-        non_standard.sort_unstable();
-        non_standard.dedup();
-        self.export = image;
+        let non_standard = slot.image.bit_cell_tracks.iter().copied().collect();
+        self.export.clone_from(&slot.image.bytes);
         Some(ExportReport {
             drive,
             name: slot.name.clone(),
@@ -1395,8 +1437,7 @@ pub fn insert_json(outcome: &InsertOutcome) -> String {
 }
 
 /// The disk that an image and its stored changes make: the image with the
-/// stored sectors in place, the disk, the tracks that are kept as bit
-/// cells, and whether there were any changes. `None` if the image does not
+/// stored sectors in place, the disk, and whether there were any changes. `None` if the image does not
 /// have the size of a standard image, if the block is malformed, or if the
 /// tracks do not make a disk.
 ///
@@ -1406,33 +1447,30 @@ pub fn insert_json(outcome: &InsertOutcome) -> String {
 /// (`Disk::changed_tracks`): a saved state holds those tracks and names the
 /// image, where a disk made of 160 loose tracks would be in the state as a
 /// whole.
-fn changed_disk(image: &[u8], stored: &[u8]) -> Option<(Vec<u8>, Disk, BTreeSet<usize>, bool)> {
+fn changed_disk(image: &[u8], stored: &[u8]) -> Option<(SlotImage, Disk, bool)> {
     let stored = changes::decode(stored)?;
     let mut disk = Disk::from_adf_bytes(image)?;
-    let mut image = image.to_vec();
-    let mut kept = BTreeSet::new();
+    let mut image = SlotImage::new(image.to_vec());
     // Later records win, as they would if they had been written in turn.
     for change in &stored {
         match change {
             TrackChange::Sectors { track, data } => {
                 let sectors: &[u8; TRACK_SIZE] = data.as_slice().try_into().ok()?;
-                let at = track * TRACK_SIZE;
-                image.get_mut(at..at + TRACK_SIZE)?.copy_from_slice(data);
+                image.put_sectors(*track, data)?;
                 let number = u8::try_from(*track).ok()?;
                 disk = disk
                     .with_track(*track, encode_track(sectors, number))
                     .ok()?;
-                kept.remove(track);
             }
             TrackChange::BitCells { track, bits, bytes } => {
                 disk = disk
                     .with_track(*track, MfmTrack::new(bytes.clone(), *bits)?)
                     .ok()?;
-                kept.insert(*track);
+                image.put_bit_cells(*track);
             }
         }
     }
-    Some((image, disk, kept, !stored.is_empty()))
+    Some((image, disk, !stored.is_empty()))
 }
 
 /// What a file holds, for the game library.
