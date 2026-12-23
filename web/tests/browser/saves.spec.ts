@@ -1067,6 +1067,75 @@ test('saves are exported to one file that holds no ROM and no game image, and im
   expect(errors).toEqual([]);
 });
 
+test('a save disk that was kept when its game was removed returns with the game, and its states work', async ({ page, installHooks, coreFacts }) => {
+  test.setTimeout(120_000);
+  const errors = watchErrors(page);
+  await openMachineWithTestRom(page, installHooks, coreFacts, { diskWrite: 'standard' });
+  await page.goto('app/#/library');
+  await addGames(page, [LONE]);
+  await (await openDetails(page, 'Lone Star')).getByRole('button', { name: 'Add a blank disk' }).click();
+  await expect(game(page, 'Lone Star').locator('li.game-disk')).toHaveCount(2);
+
+  // The machine writes to the save disk, and the resume point has it in the drive.
+  const df0 = page.locator('.drive[data-drive="0"]');
+  await game(page, 'Lone Star').getByRole('button', { name: 'Play Lone Star' }).click();
+  await expect(df0).toHaveAttribute('data-changed', 'true', { timeout: 15_000 });
+  await df0.getByRole('button', { name: 'Put disk 2, Save disk.adf, into DF0' }).click();
+  await expect(df0.locator('.drive-disk')).toHaveText('Disk: Save disk.adf');
+  await page.getByRole('button', { name: 'Power cycle' }).click();
+  await expect(df0).toHaveAttribute('data-changed', 'true', { timeout: 15_000 });
+  await expect(df0).toHaveAttribute('data-unsaved', 'false');
+  await expectPicture(page, testRomColour());
+  await press(page, 'KeyB', AFTER.b);
+  await page.getByRole('button', { name: 'Power off' }).click();
+  await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'off');
+  await expect.poll(async () => (await stateRecords(page)).length).toBe(1);
+
+  const waiting = page.locator('#storage-saves .saves-waiting');
+  const backWithItsDisk = async (): Promise<void> => {
+    await page.goto('app/#/storage');
+    await expect(waiting).toHaveAttribute('data-count', '1');
+    await expect(waiting).toContainText('1 save disk was kept when its game was removed. It returns to the game when you import its disk images again.');
+    await page.goto('app/#/library');
+    await page.reload();
+    await addGames(page, [LONE]);
+    const card = await openDetails(page, 'Lone Star');
+    await expect(card.locator('li.game-disk .game-disk-name')).toHaveText(['Disk 1: Lone Star.adf', 'Disk 2: Save disk.adf']);
+    await expect(card.locator('li.game-disk').nth(1).locator('.game-disk-facts')).toContainText('1 track');
+    await expect.poll(async () => (await storedCounts(page))['waiting-saves']).toBe(0);
+    await game(page, 'Lone Star').getByRole('button', { name: 'Continue Lone Star where you left it' }).click();
+    await expectPicture(page, AFTER.b, 'the resume point is back');
+    await expect(df0.locator('.drive-disk')).toHaveText('Disk: Save disk.adf');
+    await expect(problem(page)).toBeHidden();
+    await page.getByRole('button', { name: 'Power off' }).click();
+    await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'off');
+  };
+
+  // Removed by itself, without its saves.
+  await page.goto('app/#/library');
+  const card = await openDetails(page, 'Lone Star');
+  await card.getByRole('button', { name: 'Remove Lone Star…' }).click();
+  await card.getByRole('button', { name: 'Remove it', exact: true }).click();
+  await expect(game(page, 'Lone Star')).toHaveCount(0);
+  // A file that is made meanwhile has the save disk with its game and its state.
+  await page.goto('app/#/storage');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-saves').click()]);
+  const file = readSavesFile(new Uint8Array(await bytesOf(download)));
+  const kept = file.games.find((entry) => entry.title === 'Lone Star');
+  expect(kept?.disks.map((disk) => [disk.kind, disk.name, disk.foreign])).toEqual([['image', 'Disk 1', false], ['save-disk', 'Save disk.adf', false]]);
+  expect(kept?.states.map((state) => [state.kind, state.disks.map((disk) => disk.key)])).toEqual([['resume', ['d2']]]);
+  await backWithItsDisk();
+
+  // Removed with all the others.
+  await page.goto('app/#/storage');
+  const box = page.locator('#view-storage [data-kind="games"]');
+  await box.getByRole('button', { name: 'Delete all games…' }).click();
+  await box.locator('.problem[role="alert"]').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(box.getByRole('button', { name: 'Delete all games…' })).toBeDisabled();
+  await backWithItsDisk();
+  expect(errors).toEqual([]);
+});
+
 test('storage made by the version before save states is kept: its games, disks and what was written are there, and states can be saved', async ({ page, installHooks, coreFacts }) => {
   // A page of the same address that runs no code of the app: the database is made as version 2 made it.
   await page.goto('app/build-manifest.json');

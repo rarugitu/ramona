@@ -58,7 +58,6 @@ import {
   mergeGames,
   moveDisk,
   nextDiskOf,
-  onlyFormatted,
   planImport,
   splitDisk,
   type ChosenPicture,
@@ -78,6 +77,7 @@ import { log } from './log.ts';
 import { kickstartFor } from './machines.ts';
 import { changePlaySettings, playSettings } from './play-settings.ts';
 import { changedSession, controlsPart, driveCount, machineChoice, sameSession, sessionPart } from './session-settings.ts';
+import { keepSaveDisks } from './saves-model.ts';
 import { MAX_IMPORT_FILES, type CandidateFile } from './rom-import.ts';
 import { parseRoute, routeHash } from './router.ts';
 import { giveKeyboardToMachine } from './session.ts';
@@ -233,10 +233,10 @@ async function act<T>(what: string, work: () => Promise<T>): Promise<T | null> {
   }
 }
 
-/** What `saves.ts` does when a game goes: `withSaves` says whether its saved states go with it. */
-let gameRemoved: ((gameId: string, withSaves: boolean) => Promise<void>) | null = null;
+/** What `saves.ts` does when a game goes, or all of them (`null`): `withSaves` says whether its saved states go with it. */
+let gameRemoved: ((gameId: string | null, withSaves: boolean) => Promise<void>) | null = null;
 
-export function setGameRemovedHook(hook: ((gameId: string, withSaves: boolean) => Promise<void>) | null): void {
+export function setGameRemovedHook(hook: ((gameId: string | null, withSaves: boolean) => Promise<void>) | null): void {
   gameRemoved = hook;
 }
 
@@ -431,7 +431,9 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
   await from.changeGames((stored) => {
     // A disk whose game was removed while its changes were kept gets them back.
     const inUse = new Set(stored.games.flatMap((game) => game.disks.map((disk) => disk.id)));
-    const kept = stored.changes.filter((entry) => !inUse.has(entry.diskId));
+    // A save disk waits for its whole game, and has no image to be known by.
+    const saveDisks = new Set(stored.waiting.flatMap((entry) => (entry.kind === 'save-disk' ? [entry.diskId] : [])));
+    const kept = stored.changes.filter((entry) => !inUse.has(entry.diskId) && !saveDisks.has(entry.diskId));
     plan = planImport(stored.games, groupDisks(found, packages), {
       ...planServices,
       agaMachine,
@@ -952,10 +954,12 @@ export async function removeGame(id: string, withSaves: boolean): Promise<boolea
     await settleChanges();
     if (withSaves) retire(diskIds);
     await need().changeGames((stored) => {
-      const disks = stored.games.find(withId(id))?.disks ?? [];
+      const now = stored.games.find(withId(id));
+      if (now === undefined) return null;
+      if (withSaves) return { remove: [id], forget: now.disks.map((disk) => disk.id) };
       // The formatting of a save disk that nothing was saved on is no save: it goes either way.
-      const empty = disks.filter((disk) => onlyFormatted(disk, stored.changes.find((entry) => entry.diskId === disk.id)));
-      return { remove: [id], forget: (withSaves ? disks : empty).map((disk) => disk.id) };
+      const { kept, empty } = keepSaveDisks(now, stored.changes, newId, new Date());
+      return { remove: [id], forget: empty, waiting: kept };
     });
     await gameRemoved?.(id, withSaves);
     await reload();
@@ -972,7 +976,8 @@ export async function deleteAllGames(): Promise<void> {
   await act('Deleting all games', async () => {
     ejectDisksOf(games.get().flatMap((game) => game.disks.map((disk) => disk.id)));
     await settleChanges();
-    await need().deleteAllGames();
+    await need().deleteAllGames(newId);
+    await gameRemoved?.(null, false);
     await reload();
     playingGame.set(null);
     log('info', 'All games were deleted.');

@@ -31,7 +31,7 @@
 
 import { sameBytes, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
 import { crc32 } from '../shared/crc32.ts';
-import type { GameDisk, StoredGame } from './library-model.ts';
+import { onlyFormatted, type GameDisk, type StoredGame } from './library-model.ts';
 
 // ---------------------------------------------------------------------------
 // The records
@@ -552,6 +552,34 @@ export interface WaitingSave {
   sha256: string | null;
   /** For `changes` and `save-disk`: the name of the disk. For `state`: its name. */
   name: string;
+  /** For a `save-disk` that was kept when its game was removed: the disk as the game had it. */
+  disk?: GameDisk;
+}
+
+/**
+ * What is to be remembered of the save disks of a game that is removed while
+ * its saves are kept. An imported disk is found again by the checksum of its
+ * image. A save disk has none of its own, so it waits for its game like an
+ * imported save, under the identity by which the states of the game know it.
+ * `empty`: disks that Ramona formatted and nothing was saved on. They hold
+ * nothing to keep.
+ */
+export function keepSaveDisks(
+  game: StoredGame,
+  changes: readonly { diskId: string; updatedAt: string }[],
+  newId: () => string,
+  now: Date,
+): { kept: WaitingSave[]; empty: string[] } {
+  const needs = [...new Set(game.disks.flatMap((disk) => (disk.blank === true ? [] : [disk.sha256])))];
+  const kept: WaitingSave[] = [];
+  const empty: string[] = [];
+  for (const disk of game.disks) {
+    const written = changes.find((entry) => entry.diskId === disk.id);
+    if (disk.blank !== true || written === undefined) continue;
+    if (onlyFormatted(disk, written)) empty.push(disk.id);
+    else kept.push({ id: newId(), importedAt: now.toISOString(), title: game.title, needs, kind: 'save-disk', stateId: null, diskId: disk.id, sha256: null, name: disk.name, disk });
+  }
+  return { kept, empty };
 }
 
 /** What becomes of a waiting save once the library has changed. */
@@ -595,7 +623,7 @@ export function settleWaiting(
     taken.push(name);
     const disk: GameDisk =
       entry.kind === 'save-disk'
-        ? { id: entry.diskId, sha256: blankSha256, name, number: null, writeProtected: false, blank: true }
+        ? { ...entry.disk, id: entry.diskId, sha256: blankSha256, name, number: entry.disk?.number ?? null, writeProtected: entry.disk?.writeProtected ?? false, blank: true }
         : { id: entry.diskId, sha256: entry.sha256 ?? '', name, number: null, writeProtected: false };
     added.set(entry.diskId, game.id);
     steps.push({ waiting: entry, step: 'add-disk', gameId: game.id, disk });

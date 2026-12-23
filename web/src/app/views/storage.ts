@@ -341,7 +341,7 @@ function savesPanel(): HTMLElement {
         },
         { class: 'danger' },
       );
-      setChildren(confirm, h('p', {}, t.deleteWaitingConfirm), h('p', { class: 'buttons' }, no, yes));
+      setChildren(confirm, h('p', {}, t.deleteWaitingConfirm(waitingSaves.get().filter((entry) => entry.disk !== undefined).length)), h('p', { class: 'buttons' }, no, yes));
       confirm.hidden = false;
       no.focus();
     },
@@ -352,7 +352,11 @@ function savesPanel(): HTMLElement {
     waiting.hidden = entries.length === 0;
     waiting.dataset['count'] = String(entries.length);
     if (entries.length === 0) close();
-    waitingLine.textContent = t.waiting(entries.filter((entry) => entry.kind === 'state').length, entries.filter((entry) => entry.kind !== 'state').length);
+    const imported = entries.filter((entry) => entry.disk === undefined);
+    waitingLine.textContent = [
+      imported.length === 0 ? '' : t.waiting(imported.filter((entry) => entry.kind === 'state').length, imported.filter((entry) => entry.kind !== 'state').length),
+      imported.length === entries.length ? '' : t.waitingKept(entries.length - imported.length),
+    ].join(' ').trim();
     const byTitle = new Map<string, number>();
     for (const entry of entries) {
       const title = entry.title ?? t.untitledGame;

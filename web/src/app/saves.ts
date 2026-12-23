@@ -116,7 +116,7 @@ import { texts } from './texts.ts';
 
 /** Every stored state, in no particular order. */
 export const stateRecords = new Observable<StateRecord[]>([]);
-/** Imported saves whose game is not in the library. */
+/** Saves whose game is not in the library: imported ones, and save disks that were kept when their game was removed. */
 export const waitingSaves = new Observable<WaitingSave[]>([]);
 
 /** What "Undo load" would bring back, as far as the views need it. */
@@ -1207,7 +1207,7 @@ async function settleNow(): Promise<void> {
   // Tracks that waited and are gone (everything written was deleted) wait no more.
   const stored = new Set(changeSets.get().map((entry) => entry.diskId));
   const inGames = new Set(all.flatMap((game) => game.disks.map((disk) => disk.id)));
-  const empty = waiting.filter((entry) => entry.kind === 'changes' && entry.diskId !== null && !stored.has(entry.diskId) && !inGames.has(entry.diskId));
+  const empty = waiting.filter((entry) => (entry.kind === 'changes' || entry.disk !== undefined) && entry.diskId !== null && !stored.has(entry.diskId) && !inGames.has(entry.diskId));
   const gone = waiting.filter((entry) => entry.kind === 'state' && !records.some((record) => record.id === entry.stateId));
   waiting = waiting.filter((entry) => !empty.includes(entry) && !gone.includes(entry));
 
@@ -1326,7 +1326,11 @@ export async function startSaves(database: IDBDatabase): Promise<void> {
   });
 
   setGameRemovedHook(async (gameId, withSaves) => {
-    if (!withSaves) return;
+    if (!withSaves || gameId === null) {
+      // Its save disks wait for it now.
+      await readStore();
+      return;
+    }
     const ids = stateRecords.get().flatMap((record) => (record.owner === gameId ? [record.id] : []));
     await need().delete(ids);
     setRecords((records) => records.filter((record) => record.owner !== gameId));

@@ -790,10 +790,13 @@ export const en = {
     waitingHeading: 'Saves that wait for their game',
     waiting: (states: number, disks: number): string =>
       `${states === 1 ? '1 save state' : `${formatCount(states)} save states`} and what was written to ${disks === 1 ? '1 disk' : `${formatCount(disks)} disks`} came from a file of saves and belong to games that are not in the library. They go to their game by themselves when you import its disk images on the Library view.`,
+    waitingKept: (disks: number): string =>
+      `${disks === 1 ? '1 save disk was' : `${formatCount(disks)} save disks were`} kept when ${disks === 1 ? 'its game was' : 'their games were'} removed. ${disks === 1 ? 'It returns' : 'They return'} to the game when you import its disk images again.`,
     waitingGame: (title: string, items: number): string => `${title}: ${items === 1 ? '1 item' : `${formatCount(items)} items`}`,
     deleteWaiting: 'Delete the waiting saves…',
-    deleteWaitingTip: 'Asks first, then deletes the saves from a file of saves whose games are not in the library.',
-    deleteWaitingConfirm: 'Delete the saves that wait for their game? If you still have the file they came from, you can import it again later.',
+    deleteWaitingTip: 'Asks first, then deletes the saves whose games are not in the library.',
+    deleteWaitingConfirm: (kept: number): string =>
+      `Delete the saves that wait for their game? If you still have the file they came from, you can import it again later.${kept === 0 ? '' : ' Save disks of removed games came from no file: they cannot be brought back.'}`,
     deletedWaiting: 'The waiting saves were deleted.',
     formatLink: 'How the file of saves is built',
   },

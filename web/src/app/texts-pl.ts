@@ -865,10 +865,13 @@ export const pl: Texts = {
     waitingHeading: 'Zapisy czekające na swoją grę',
     waiting: (states: number, disks: number): string =>
       `${counted(states, 'zapis stanu', 'zapisy stanu', 'zapisów stanu')} i to, co zapisano na ${counted(disks, 'dyskietce', 'dyskietkach', 'dyskietkach')}, pochodzą z pliku zapisów i należą do gier, których nie ma w bibliotece. Same trafią do swojej gry, gdy zaimportujesz jej obrazy dyskietek w widoku „Biblioteka”.`,
+    waitingKept: (disks: number): string =>
+      `Po usuniętych grach zachowano ${counted(disks, 'dyskietkę', 'dyskietki', 'dyskietek')} na zapisy. ${disks === 1 ? 'Wróci' : 'Wrócą'} do gry, gdy ponownie zaimportujesz jej obrazy dyskietek.`,
     waitingGame: (title: string, items: number): string => `${title}: ${counted(items, 'pozycja', 'pozycje', 'pozycji')}`,
     deleteWaiting: 'Usuń czekające zapisy…',
-    deleteWaitingTip: 'Najpierw pyta, potem usuwa zapisy z pliku zapisów, których gier nie ma w bibliotece.',
-    deleteWaitingConfirm: 'Usunąć zapisy, które czekają na swoją grę? Jeśli nadal masz plik, z którego pochodzą, możesz go później zaimportować ponownie.',
+    deleteWaitingTip: 'Najpierw pyta, potem usuwa zapisy, których gier nie ma w bibliotece.',
+    deleteWaitingConfirm: (kept: number): string =>
+      `Usunąć zapisy, które czekają na swoją grę? Jeśli nadal masz plik, z którego pochodzą, możesz go później zaimportować ponownie.${kept === 0 ? '' : ' Dyskietki na zapisy z usuniętych gier nie pochodzą z pliku: nie będzie można ich odzyskać.'}`,
     deletedWaiting: 'Usunięto czekające zapisy.',
     formatLink: 'Jak zbudowany jest plik zapisów',
   },

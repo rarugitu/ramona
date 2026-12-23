@@ -17,6 +17,7 @@ import {
   MACHINE_OWNER,
   matchGame,
   nextSlotName,
+  keepSaveDisks,
   orderStates,
   placeGame,
   reconcileDisk,
@@ -421,6 +422,23 @@ test('saves of a game that is not in the library wait; states of the machine wit
     { outcome: 'beside', owner: MACHINE_OWNER },
     { outcome: 'attached', owner: MACHINE_OWNER, kind: 'slot' },
   ]);
+});
+
+test('the save disks of a removed game wait for it, and come back as they were', () => {
+  const saver: GameDisk = { ...disk('s1', SHA.blank, 'Scores.adf', true), writeProtected: true, formatted: { name: 'Scores', at: '2026-01-01T00:00:00.000Z' } };
+  const empty: GameDisk = { ...disk('s2', SHA.blank, 'Empty.adf', true), formatted: { name: 'Empty', at: '2026-01-02T00:00:00.000Z' } };
+  const removed = game('g1', 'One', [disk('d1', SHA.a), disk('d2', SHA.b), saver, empty, disk('s3', SHA.blank, 'Never used.adf', true)]);
+  const changes = [
+    { diskId: 'd1', updatedAt: '2026-01-03T00:00:00.000Z' },
+    { diskId: 's1', updatedAt: '2026-01-03T00:00:00.000Z' },
+    { diskId: 's2', updatedAt: '2026-01-02T00:00:00.000Z' },
+  ];
+  const { kept, empty: gone } = keepSaveDisks(removed, changes, ids(), new Date('2026-01-04T00:00:00Z'));
+  assert.deepEqual(gone, ['s2'], 'nothing was saved on a disk that was only formatted');
+  assert.deepEqual(kept.map((entry) => [entry.kind, entry.diskId, entry.title, entry.needs]), [['save-disk', 's1', 'One', [SHA.a, SHA.b]]]);
+
+  const back = game('g9', 'One again', [disk('d1', SHA.a), disk('new', SHA.b)]);
+  assert.deepEqual(settleWaiting(kept, [back], () => [], SHA.blank, 'imported'), [{ waiting: kept[0], step: 'add-disk', gameId: 'g9', disk: saver }]);
 });
 
 test('waiting saves go to their game once the library holds it', () => {

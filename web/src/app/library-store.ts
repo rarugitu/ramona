@@ -28,6 +28,7 @@ import type { TrackChange, TrackForm } from '../emu/disk-changes.ts';
 import { describeError } from '../core/core.ts';
 import { finished, giveUp, request, STORES } from './database.ts';
 import { readGameSettings, usedImages, type StoredDisk, type StoredGame } from './library-model.ts';
+import { keepSaveDisks, type WaitingSave } from './saves-model.ts';
 import { texts } from './texts.ts';
 
 /** One changed track as it is stored. */
@@ -79,6 +80,7 @@ function tracksOf(diskId: string): IDBKeyRange {
 export interface StoredLibrary {
   games: readonly StoredGame[];
   changes: readonly ChangeSummary[];
+  waiting: readonly WaitingSave[];
 }
 
 /** What a change does to the games. */
@@ -91,6 +93,8 @@ export interface GameChange {
   pictures?: readonly (readonly [gameId: string, data: Uint8Array | null])[];
   /** Images to store, unless they are there. */
   images?: readonly { disk: StoredDisk; data: Uint8Array }[];
+  /** Save disks of removed games, which wait for their game to come back. */
+  waiting?: readonly WaitingSave[];
   /** Checksums of the images that were held for this change. */
   release?: readonly string[];
 }
@@ -169,18 +173,19 @@ export class LibraryStore {
    * images that went.
    */
   async changeGames(plan: (stored: StoredLibrary) => GameChange | null, now: Date = new Date()): Promise<string[]> {
-    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.gamePictures];
+    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.gamePictures, STORES.waitingSaves];
     const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
     const meta = transaction.objectStore(STORES.diskMeta);
-    const [before, changes, disks] = await Promise.all([
+    const [before, changes, disks, waiting] = await Promise.all([
       readGames(transaction),
       request(transaction.objectStore(STORES.changesMeta).getAll()) as Promise<ChangeSummary[]>,
       request(meta.getAll()) as Promise<StoredDisk[]>,
+      request(transaction.objectStore(STORES.waitingSaves).getAll()) as Promise<WaitingSave[]>,
     ]);
     let change: GameChange | null;
     try {
-      change = plan({ games: before, changes });
+      change = plan({ games: before, changes, waiting });
     } catch (error) {
       return giveUp(transaction, done, describeError(error));
     }
@@ -219,6 +224,8 @@ export class LibraryStore {
       transaction.objectStore(STORES.changesMeta).delete(diskId);
     }
 
+    for (const entry of change.waiting ?? []) transaction.objectStore(STORES.waitingSaves).put(entry);
+
     const used = usedImages([...left.values()]);
     const release = new Set(change.release);
     const unused: string[] = [];
@@ -236,10 +243,24 @@ export class LibraryStore {
     return unused;
   }
 
-  /** Removes every game and every disk image, except those held for an import. What was written to their disks stays. */
-  async deleteAllGames(now: Date = new Date()): Promise<void> {
-    const transaction = this.#database.transaction([STORES.games, STORES.diskMeta, STORES.diskData, STORES.gamePictures], 'readwrite');
+  /**
+   * Removes every game and every disk image, except those held for an
+   * import. What was written to their disks stays, and the save disks wait
+   * for their games.
+   */
+  async deleteAllGames(newId: () => string, now: Date = new Date()): Promise<void> {
+    const names = [STORES.games, STORES.diskMeta, STORES.diskData, STORES.changes, STORES.changesMeta, STORES.gamePictures, STORES.waitingSaves];
+    const transaction = this.#database.transaction(names, 'readwrite');
     const done = finished(transaction);
+    const [games, changes] = await Promise.all([readGames(transaction), request(transaction.objectStore(STORES.changesMeta).getAll()) as Promise<ChangeSummary[]>]);
+    for (const game of games) {
+      const { kept, empty } = keepSaveDisks(game, changes, newId, now);
+      for (const entry of kept) transaction.objectStore(STORES.waitingSaves).put(entry);
+      for (const diskId of empty) {
+        transaction.objectStore(STORES.changes).delete(tracksOf(diskId));
+        transaction.objectStore(STORES.changesMeta).delete(diskId);
+      }
+    }
     for (const name of [STORES.games, STORES.gamePictures]) transaction.objectStore(name).clear();
     const meta = transaction.objectStore(STORES.diskMeta);
     for (const disk of (await request(meta.getAll())) as StoredDisk[]) {
