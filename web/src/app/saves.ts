@@ -1093,6 +1093,9 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
     const allGames = games.get();
     const inDrives = new Set(driveSlots.get().flatMap((slot) => (slot.disk === null ? [] : [slot.disk.diskId])));
 
+    // What the disks hold once the games of the file before this one are stored: several can go to one game.
+    const given = new Map<string, string>();
+
     for (const found of parsed.games) {
       const incoming: SavedGame = { ...found, disks: await Promise.all(found.disks.map(withWholeTracks)) };
       // What the core makes of each state: one it calls damaged is left out, and said so.
@@ -1108,9 +1111,10 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
       }
       // What is stored for the disks of the games this could go to, as far as stamps are needed.
       const stampsNow = new Map<string, string>();
-      for (const game of allGames) {
+      for (const known of allGames) {
+        const game = write.games.get(known.id) ?? known;
         if (!incoming.disks.some((disk) => disk.sha256 !== null && game.disks.some((own) => own.sha256 === disk.sha256))) continue;
-        for (const disk of game.disks) stampsNow.set(disk.id, await currentStamp(disk.id));
+        for (const disk of game.disks) stampsNow.set(disk.id, given.get(disk.id) ?? (await currentStamp(disk.id)));
       }
       const library: LibraryFacts = {
         games: [...allGames.map((game) => write.games.get(game.id) ?? game)],
@@ -1120,6 +1124,7 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
       };
       const shaped = { title: incoming.title, disks: incoming.disks, states: usable.map((entry) => ({ kind: entry.state.kind, name: entry.state.name, sha256: entry.sha256, disks: entry.state.disks })) };
       const placement = placeGame(shaped, library, newId, mark);
+      for (const [diskId, stamp] of placement.stamps) given.set(diskId, stamp);
       const needs = gameImages(shaped);
       if (placement.gameId === null && incoming.disks.length > 0) report.missingGames.push(incoming.title);
 

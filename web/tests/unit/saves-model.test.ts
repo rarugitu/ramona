@@ -360,6 +360,27 @@ test('a disk that is in a drive is not changed under the machine: the imported t
   assert.deepEqual(placed.disks, [{ outcome: 'beside', diskId: 'new-1', sha256: SHA.a, name: 'd1 (imported).adf', gameId: 'g1' }]);
 });
 
+test('two disks of one image never land on the same disk of the library', () => {
+  const [first, second] = [[sectors(5, 1)], [sectors(5, 2)]];
+  const incoming: IncomingGame = { title: 'One', disks: [incomingDisk('d1', SHA.a, first), incomingDisk('d2', SHA.a, second)], states: [] };
+  // One disk in the library: it takes the first set of tracks, and the second stands beside it.
+  const placed = placeGame(incoming, facts([game('g1', 'One', [disk('d1', SHA.a)])]), ids(), 'imported');
+  assert.deepEqual(placed.disks, [
+    { outcome: 'attached', diskId: 'd1', sha256: SHA.a },
+    { outcome: 'beside', diskId: 'new-1', sha256: SHA.a, name: 'd2.adf', gameId: 'g1' },
+  ]);
+  // Two disks in the library: each takes one.
+  const two = placeGame(incoming, facts([game('g1', 'One', [disk('d1', SHA.a), disk('d2', SHA.a)])]), ids(), 'imported');
+  assert.deepEqual([...two.diskIds], [['d1', 'd1'], ['d2', 'd2']]);
+
+  // The next game of the same file goes to the same game of the library: it is told what the disks hold now.
+  assert.deepEqual([...placed.stamps], [['d1', changesStamp(first)], ['new-1', changesStamp(second)]]);
+  const after = [game('g1', 'One', [disk('d1', SHA.a), disk('new-1', SHA.a, 'd2.adf')])];
+  const third: IncomingGame = { title: 'One', disks: [incomingDisk('d1', SHA.a, [sectors(5, 3)]), incomingDisk('d2', SHA.a, second)], states: [] };
+  const next = placeGame(third, facts(after, { stamps: placed.stamps }), ids(), 'imported');
+  assert.deepEqual(next.disks.map((entry) => entry.outcome), ['beside', 'identical']);
+});
+
 test('a game disk without changes brings nothing, and a foreign disk is found where it is', () => {
   const games = [game('g1', 'One', [disk('d1', SHA.a)]), game('g2', 'Two', [disk('d9', SHA.c)])];
   const incoming: IncomingGame = {

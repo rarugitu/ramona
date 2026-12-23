@@ -372,6 +372,8 @@ export interface GamePlacement {
   states: StatePlacement[];
   /** For each key of an incoming disk: the identity of the library's disk that holds it now, where there is one. */
   diskIds: Map<string, string>;
+  /** By the identity of a disk that gets tracks: their stamp. The next game of the same file has to know. */
+  stamps: Map<string, string>;
 }
 
 /** The checksums of the imported images that are a game's own. */
@@ -427,6 +429,15 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
   const game = machineOnly ? null : matchGame(library.games, needs, incoming.title);
   const diskIds = new Map<string, string>();
   const names = game === null ? [] : game.disks.map((disk) => disk.name);
+  // A disk of the game that stands for one incoming disk is taken: another one never gets its place.
+  const taken = new Set<string>();
+  const stamps = new Map<string, string>();
+  const stampOf = (disk: GameDisk): string => library.stamps.get(disk.id) ?? '';
+  const free = (candidates: readonly GameDisk[]): GameDisk | undefined => candidates.find((candidate) => !taken.has(candidate.id));
+  const settleOn = (key: string, diskId: string): void => {
+    taken.add(diskId);
+    diskIds.set(key, diskId);
+  };
 
   const disks = incoming.disks.map((disk): DiskPlacement => {
     const stamp = changesStamp(disk.tracks);
@@ -446,22 +457,25 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
         return { outcome: 'waiting', diskId };
       }
       const own = game.disks.filter((candidate) => candidate.blank !== true && candidate.sha256 === sha256);
-      const identical = own.find((candidate) => (library.stamps.get(candidate.id) ?? '') === stamp);
-      if (identical !== undefined || stamp === '') {
+      const same = own.filter((candidate) => stampOf(candidate) === stamp);
+      if (stamp === '') {
         // An image without changes carries nothing: the game's own disk stands for it.
-        const diskId = (identical ?? own[0])?.id;
-        if (diskId !== undefined) diskIds.set(disk.key, diskId);
-        return stamp === '' || diskId === undefined ? { outcome: 'nothing' } : { outcome: 'identical', diskId };
+        const diskId = (free(same) ?? free(own) ?? same[0] ?? own[0])?.id;
+        if (diskId !== undefined) settleOn(disk.key, diskId);
+        return { outcome: 'nothing' };
       }
-      const empty = own.find((candidate) => (library.stamps.get(candidate.id) ?? '') === '' && !library.inDrives.has(candidate.id));
-      if (empty !== undefined) {
-        diskIds.set(disk.key, empty.id);
-        return { outcome: 'attached', diskId: empty.id, sha256 };
+      const identical = free(same) ?? same[0];
+      if (identical !== undefined) {
+        settleOn(disk.key, identical.id);
+        return { outcome: 'identical', diskId: identical.id };
       }
-      const diskId = newId();
+      const empty = free(own.filter((candidate) => stampOf(candidate) === '' && !library.inDrives.has(candidate.id)));
+      const diskId = empty?.id ?? newId();
+      settleOn(disk.key, diskId);
+      stamps.set(diskId, stamp);
+      if (empty !== undefined) return { outcome: 'attached', diskId, sha256 };
       const name = freeDiskName(names, disk.name, mark);
       names.push(name);
-      diskIds.set(disk.key, diskId);
       return { outcome: 'beside', diskId, sha256, name, gameId: game.id };
     }
     // A save disk: a blank disk of the game with what was written to it.
@@ -471,17 +485,18 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
       return { outcome: 'waiting', diskId };
     }
     const blanks = game.disks.filter((candidate) => candidate.blank === true);
-    const identical = blanks.find((candidate) => (library.stamps.get(candidate.id) ?? '') === stamp && (stamp !== '' || candidate.name === disk.name));
+    const identical = free(blanks.filter((candidate) => stampOf(candidate) === stamp && (stamp !== '' || candidate.name === disk.name)));
     if (identical !== undefined) {
-      diskIds.set(disk.key, identical.id);
+      settleOn(disk.key, identical.id);
       return { outcome: 'identical', diskId: identical.id };
     }
     const diskId = newId();
-    const taken = names.includes(disk.name);
+    const beside = names.includes(disk.name);
     const name = freeDiskName(names, disk.name, mark);
     names.push(name);
-    diskIds.set(disk.key, diskId);
-    return taken ? { outcome: 'beside', diskId, sha256: null, name, gameId: game.id } : { outcome: 'added', diskId, name, gameId: game.id };
+    settleOn(disk.key, diskId);
+    stamps.set(diskId, stamp);
+    return beside ? { outcome: 'beside', diskId, sha256: null, name, gameId: game.id } : { outcome: 'added', diskId, name, gameId: game.id };
   });
 
   const owner = machineOnly ? MACHINE_OWNER : (game?.id ?? null);
@@ -503,7 +518,7 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
     return { outcome: 'attached', owner, kind: state.kind };
   });
 
-  return { gameId: game?.id ?? null, disks, states, diskIds };
+  return { gameId: game?.id ?? null, disks, states, diskIds, stamps };
 }
 
 // ---------------------------------------------------------------------------
