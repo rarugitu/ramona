@@ -59,6 +59,9 @@ def problem_with(path: str, mode: str, data: bytes) -> str | None:
 
 
 def main() -> None:
+    # From any folder, the whole repository is checked: git lists only what is below the current one.
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, capture_output=True).stdout.removesuffix(b"\n")
+    os.chdir(top)
     listing = subprocess.run(["git", "ls-files", "--stage", "-z"], check=True, capture_output=True).stdout
     problems = []
     count = 0

@@ -66,7 +66,7 @@ class NpmGate(unittest.TestCase):
 
 
 class RepositoryGate(unittest.TestCase):
-    def gate(self, files: dict[str, bytes], remove: str | None = None, link: str | None = None) -> subprocess.CompletedProcess:
+    def gate(self, files: dict[str, bytes], remove: str | None = None, link: str | None = None, start: str = ".") -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as name:
             folder = pathlib.Path(name)
             subprocess.run(["git", "init", "-q"], cwd=folder, check=True)
@@ -78,7 +78,7 @@ class RepositoryGate(unittest.TestCase):
             subprocess.run(["git", "add", "-A", "-f"], cwd=folder, check=True)
             if remove is not None:
                 (folder / remove).unlink()
-            return run("check_repo.py", cwd=folder)
+            return run("check_repo.py", cwd=folder / start)
 
     def test_text_and_own_states_are_fine(self):
         state = "crates/ramona-core/tests/fixtures/states/1/a.state"
@@ -93,6 +93,11 @@ class RepositoryGate(unittest.TestCase):
             result = self.gate({"fine.txt": b"fine", path: data})
             self.assertEqual(result.returncode, 1, path)
             self.assertIn(path, result.stdout)
+
+    def test_the_whole_repository_is_checked_from_any_folder(self):
+        result = self.gate({"web/a.txt": b"a", "game.adf": b"x"}, start="web")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("game.adf", result.stdout)
 
     def test_what_cannot_be_read_is_reported(self):
         self.assertEqual(self.gate({"a.txt": b"a", "b.txt": b"b"}, remove="b.txt").returncode, 1)
