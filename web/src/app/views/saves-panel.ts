@@ -16,6 +16,7 @@ import { gameById, games, playingGame } from '../library.ts';
 import type { ViewName } from '../router.ts';
 import {
   cancelLoad,
+  canUndoLoad,
   confirmLoad,
   deleteState,
   loadState,
@@ -93,6 +94,8 @@ export function noticeWords(notice: SaveNotice): { tone: 'remark' | 'question' |
       return remark(n.noQuickSave);
     case 'no-undo':
       return remark(n.noUndo);
+    case 'undo-elsewhere':
+      return remark(n.undoElsewhere(notice.game));
     case 'full':
       return remark(n.full(MAX_SLOTS));
     case 'confirm':
@@ -147,7 +150,7 @@ export function quickControls(): { group: HTMLElement; status: HTMLElement; prob
     // focus, and a press in that moment is answered with "busy".
     save.disabled = !isOn();
     load.disabled = machineState.get().phase === 'starting' || singleState(stateRecords.get(), owner, 'quick') === null;
-    undo.disabled = loadUndo.get() === null;
+    undo.disabled = !canUndoLoad();
   };
 
   /** Where the focus was when a question was asked: it goes back there with the answer. */

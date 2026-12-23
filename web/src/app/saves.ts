@@ -158,6 +158,8 @@ export type SaveNotice =
   | { kind: 'busy' }
   | { kind: 'no-quick-save' }
   | { kind: 'no-undo' }
+  /** The last load was in the session of another game, and the machine is on with this one. */
+  | { kind: 'undo-elsewhere'; game: string | null }
   | { kind: 'full' }
   /** A load would change what is stored for these disks: it waits for a yes. */
   | { kind: 'confirm'; name: string; disks: string[]; quick: boolean }
@@ -577,6 +579,7 @@ function bringInLine(
       const base = keepUndo ? await undoBase(loaded.before, before, source.label) : null;
       const result = await need().applyLoad(targets, base);
       changesReplaced(result.changed);
+      loadedInSession = isOn();
       loadUndo.set(undoInfo(result.undo));
       return result;
     } catch (error) {
@@ -600,6 +603,13 @@ function machineOf(facts: MachineFacts, romSha1: string | null): Partial<Session
     slowMemory: facts.slowMemory === options?.defaultSlowMemory ? null : facts.slowMemory,
     kickstart: rom === null || rom.id === status?.using?.id ? null : rom.id,
   };
+}
+
+/** Whose the session is once a state has been loaded into a machine that was off (compare {@link sessionOwner}). */
+function ownerAfterLoad(record: StateRecord, disks: readonly { wanted: StateDiskRef; disk: GameDisk }[]): string {
+  if (gameById(record.owner) !== null) return record.owner;
+  const first = [...disks].sort((a, b) => a.wanted.drive - b.wanted.drive)[0];
+  return first === undefined ? MACHINE_OWNER : (diskById(first.disk.id)?.game.id ?? MACHINE_OWNER);
 }
 
 async function loadNow(source: LoadSource, confirmed: boolean, fresh: boolean, again: () => Promise<LoadResult>): Promise<LoadResult> {
@@ -655,7 +665,8 @@ async function loadNow(source: LoadSource, confirmed: boolean, fresh: boolean, a
     });
   }
   const wasOn = isOn();
-  const before: Before = { owner: sessionOwner(), slots: driveSlots.get(), romSha1: machineRom() };
+  // A machine that is off gets the session of the state's game, and an undoing belongs to that session.
+  const before: Before = { owner: wasOn ? sessionOwner() : ownerAfterLoad(record, wanted), slots: driveSlots.get(), romSha1: machineRom() };
 
   const prepared: (DiskForLoad & { drive: number })[] = [];
   const tokens = (): number[] => prepared.map((disk) => disk.disk.token);
@@ -818,13 +829,35 @@ export function continueGame(gameId: string): Promise<LoadResult> {
 }
 
 /**
+ * Whether "Undo load" can be used now: there is a load to undo, and it was
+ * in this session. In a machine that is on with another game it would put
+ * the machine of the earlier game in its place, and the next resume point
+ * of this game would be of the wrong one.
+ */
+export function canUndoLoad(): boolean {
+  const last = loadUndo.get();
+  return last !== null && (machineState.get().phase === 'off' || loadedInSession || last.owner === sessionOwner());
+}
+
+/** The last load was in the machine that is on. A disk that went in since may have changed whose session it is; the load is still its own. */
+let loadedInSession = false;
+machineState.watch((state) => {
+  if (state.phase === 'off' || state.phase === 'starting') loadedInSession = false;
+});
+
+/**
  * "Undo load" (requirement SAVE-7): the machine and the disks as they were
  * just before the last load. It is a load itself, so it can be undone in
  * turn.
  */
 export function undoLoad(): Promise<LoadResult> {
-  if (loadUndo.get() === null) {
+  const last = loadUndo.get();
+  if (last === null) {
     saveNotice.set({ kind: 'no-undo' });
+    return Promise.resolve('problem');
+  }
+  if (!canUndoLoad()) {
+    saveNotice.set({ kind: 'undo-elsewhere', game: gameById(last.owner)?.title ?? null });
     return Promise.resolve('problem');
   }
   if (saveActivity.get() !== 'idle') {
@@ -836,7 +869,8 @@ export function undoLoad(): Promise<LoadResult> {
     'undo',
     async () => {
       const undo = await need().undo();
-      if (undo === null) return { kind: 'gone' };
+      // Another tab may have loaded something since.
+      if (undo === null || undo.createdAt !== loadUndo.get()?.createdAt || !canUndoLoad()) return { kind: 'gone' };
       if (undo.state === null) return undoDisks(undo);
       return { record: undo.state.record, data: new Uint8Array(undo.state.data), label, restore: undo.disks, undoing: true };
     },

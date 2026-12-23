@@ -703,6 +703,49 @@ test('a state whose Kickstart or disk is not stored any more is not loaded, and 
   expect(errors).toEqual([]);
 });
 
+test('"Undo load" does not touch the game that is on when the load was in another one', async ({ page, installHooks, coreFacts }) => {
+  const errors = watchErrors(page);
+  await openMachineWithTestRom(page, installHooks, coreFacts);
+  await page.goto('app/#/library');
+  await addGames(page, [LONE, SAVER]);
+  const undo = page.locator('#machine-undo-load');
+
+  // A load in Lone Star.
+  await game(page, 'Lone Star').getByRole('button', { name: 'Play Lone Star' }).click();
+  await expectPicture(page, testRomColour());
+  await press(page, 'KeyA', AFTER.a);
+  await page.getByRole('button', { name: 'Quick save', exact: true }).click();
+  await saved(page, 1);
+  await press(page, 'KeyB', AFTER.b);
+  await page.getByRole('button', { name: 'Quick load', exact: true }).click();
+  await loaded(page, 1);
+  await expectPicture(page, AFTER.a);
+  await expect(undo).toBeEnabled();
+
+  // Another game is on: neither the button nor the shortcut brings the machine of Lone Star into it.
+  await page.goto('app/#/library');
+  await game(page, 'Saver').getByRole('button', { name: 'Play Saver' }).click();
+  await expectPicture(page, testRomColour());
+  await press(page, 'KeyC', AFTER.c);
+  await expect(undo).toBeDisabled();
+  await page.locator('.screen').focus();
+  await page.keyboard.press('Control+Alt+KeyU');
+  await expect(status(page)).toHaveText('The last load was in Lone Star. Nothing was undone: to undo it, power off first.');
+  // Saver goes on. (The keys of the shortcut itself reach the machine too.)
+  await press(page, 'KeyD', AFTER.d);
+  await expect(status(page)).toHaveAttribute('data-loads', '1');
+  await expect(savesPanel(page)).toContainText('Save states of Saver.');
+
+  // With the machine off, the load can still be undone: Lone Star is as it was before it.
+  await page.getByRole('button', { name: 'Power off' }).click();
+  await expect(page.locator('#machine-status')).toHaveAttribute('data-phase', 'off');
+  await undo.click();
+  await loaded(page, 2);
+  await expectPicture(page, AFTER.b, 'Lone Star is as it was before the load');
+  await expect(savesPanel(page)).toContainText('Save states of Lone Star.');
+  expect(errors).toEqual([]);
+});
+
 test('a damaged state and a state of a newer format are refused in plain words, and the machine keeps running', async ({ page, installHooks, coreFacts }) => {
   const errors = watchErrors(page);
   await openMachineWithTestRom(page, installHooks, coreFacts);

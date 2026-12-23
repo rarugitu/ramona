@@ -935,6 +935,8 @@ export const en = {
       machineOff: 'The machine is off: there is nothing to save.',
       noQuickSave: `There is no quick save here yet. ${MOD}+S makes one.`,
       noUndo: 'There is no load to undo.',
+      undoElsewhere: (game: string | null): string =>
+        `The last load was ${game === null ? 'in another session' : `in ${game}`}. Nothing was undone: to undo it, power off first.`,
       full: (limit: number): string => `There are ${limit} slots already, and that is the most. Save over one, or delete one.`,
       confirm: (name: string, disks: readonly string[]): string => {
         const which = disks.length === 1 ? `the disk ${disks[0]}` : `the disks ${disks.join(', ')}`;

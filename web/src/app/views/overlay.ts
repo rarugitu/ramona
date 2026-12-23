@@ -18,12 +18,13 @@ import type { PadCommand } from '../gamepad.ts';
 import { capture } from '../input.ts';
 import { shortcutOf, type Shortcut } from '../input-map.ts';
 import { nearestBox } from '../pad-focus.ts';
-import { gameForDrive, games, insertGameDisk } from '../library.ts';
+import { gameForDrive, games, insertGameDisk, playingGame } from '../library.ts';
 import { diskPlace } from '../library-model.ts';
 import { nearOverlay, OverlayVisibility } from '../overlay-visibility.ts';
 import { changePlaySettings, playSettings } from '../play-settings.ts';
 import {
   cancelLoad,
+  canUndoLoad,
   confirmLoad,
   loadState,
   loadUndo,
@@ -457,14 +458,14 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
   const refresh = (): void => {
     const records = statesOf(sessionOwner());
     const game = pictureGame();
-    const next = JSON.stringify([records, loadUndo.get() !== null, game?.id, game?.picture]);
+    const next = JSON.stringify([records, canUndoLoad(), game?.id, game?.picture]);
     if (next === signature) return;
     signature = next;
     const saveNew = button(texts.saves.saveNew, texts.saves.saveNewTip, () => void saveToNewSlot(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.saveNew) });
     saveNew.dataset['key'] = 'new';
     const undo = button(texts.saves.undoLoad, texts.saves.undoLoadTip, () => void undoLoad(), { class: 'overlay-button', 'aria-label': t.named(texts.saves.undoLoad) });
     undo.dataset['key'] = 'undo';
-    undo.disabled = loadUndo.get() === null;
+    undo.disabled = !canUndoLoad();
     // Requirement LIB-12: the picture that stands for the game in the library.
     const useScreen =
       game === null ? null : button(s.usePictureNow, s.usePictureNowTip, () => void useScreenPicture().then(pictureSet), { class: 'overlay-button', 'aria-label': t.named(s.usePictureNowNamed) });
@@ -524,7 +525,7 @@ function slotsPanel(): { element: HTMLElement; dispose: () => void } {
       h('p', { class: 'hint' }, t.slotsHint),
     );
   };
-  const ends = [stateRecords.watch(refresh), loadUndo.watch(refresh), driveSlots.watch(refresh), games.watch(refresh)];
+  const ends = [stateRecords.watch(refresh), loadUndo.watch(refresh), driveSlots.watch(refresh), games.watch(refresh), playingGame.watch(refresh), machineState.watch(refresh)];
   element.append(said, list);
   return { element, dispose: () => ends.forEach((end) => end()) };
 }

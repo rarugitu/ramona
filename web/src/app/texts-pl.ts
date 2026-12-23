@@ -1010,6 +1010,8 @@ export const pl: Texts = {
       machineOff: 'Maszyna jest wyłączona: nie ma czego zapisać.',
       noQuickSave: `Nie ma tu jeszcze szybkiego zapisu. ${MOD}+S go zrobi.`,
       noUndo: 'Nie ma wczytania do cofnięcia.',
+      undoElsewhere: (game: string | null): string =>
+        `Ostatnie wczytanie było ${game === null ? 'w innej sesji' : `w grze ${game}`}. Niczego nie cofnięto: aby je cofnąć, najpierw wyłącz maszynę.`,
       full: (limit: number): string =>
         `Wszystkie miejsca są zajęte (${formatCountPl(limit)}) i więcej ich być nie może. Nadpisz któreś albo któreś usuń.`,
       confirm: (name: string, disks: readonly string[]): string => {
