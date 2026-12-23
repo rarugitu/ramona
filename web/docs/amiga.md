@@ -179,6 +179,10 @@ The published books and manuals that Ramona's authors used. Most are long out of
 - **Amiga Hardware ... auf einen Schlag,** by J. Schimanski (1996, in German). A thick hardware book, one of the few printed sources on the AGA chips.
 - **Amiga Spiele selber programmieren, Band 2,** by Niki Laber (Verlag Gabriele Lechner, 1996, in German). Writing games, with examples for the AGA chips.
 
+**From Hyperion Entertainment**
+
+- **Native Developer Kit 3.2.** The include files and notes for programmers of today's AmigaOS: names and addresses of the AGA registers.
+
 **From the chip makers**
 
 - **M68000 8-/16-/32-Bit Microprocessors User's Manual,** ninth edition (Motorola, 1993), and the **MC68000 data sheet** (Motorola, 1983). The Amiga 500's processor, down to the time each instruction takes.

@@ -690,6 +690,7 @@ None are left to confirm. The assumptions made while this document was written w
 | Q16 | Should Kickstart 3.1 revision 40.071 also be accepted for the Amiga 1200? The owner decides when the Amiga 1200 works. | M3 |
 | Q17 | How is the hard disk of the Amiga 1200 connected: by an expansion board of our own, or by the IDE port of the real machine? The recommendation is the board, since the IDE port lacks allowed sources ([Hard disks on the Amiga 1200](hard-disks.md), risk R14). | The hard-disk milestone, after 1.0 |
 | Q18 | When does the app itself take the public address, instead of the project page with the app under `/app/`? | 0.9 |
+| Q19 | Which of these sources are allowed? The include files and autodocs of the Native Developer Kit 3.2, which are published but proprietary. "How to Code 7", whose authors are not known. The documentation of WHDLoad, whose licence has not been read. The website and manual of AROS, published by a project under the AROS Public License: does "copyleft, mixed or unclear" cover it? The first two are cited in the core, the others in the ROM guide and the plan for hard disks. | 0.9; for AROS before ROM-14 |
 
 Closed: Q1 by decision D28, Q2 by D29, Q4 by D30, Q5 by D31, Q6 by D32, Q7 by D27, Q8 by D25, Q9 by D34, Q10 by D35, Q11 by D36, and Q12 by D24.
 

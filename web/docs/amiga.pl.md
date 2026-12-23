@@ -179,6 +179,10 @@ Opublikowane książki i podręczniki, z których korzystali autorzy Ramony. Nak
 - **Amiga Hardware ... auf einen Schlag,** J. Schimanski (1996, po niemiecku). Gruba książka o sprzęcie, jedno z niewielu drukowanych źródeł o układach AGA.
 - **Amiga Spiele selber programmieren, Band 2,** Niki Laber (Verlag Gabriele Lechner, 1996, po niemiecku). Pisanie gier, z przykładami dla układów AGA.
 
+**Od Hyperion Entertainment**
+
+- **Native Developer Kit 3.2.** Pliki nagłówkowe i opisy dla programistów dzisiejszego AmigaOS: nazwy i adresy rejestrów AGA.
+
 **Od producentów układów**
 
 - **M68000 8-/16-/32-Bit Microprocessors User's Manual,** wydanie dziewiąte (Motorola, 1993), oraz **karta katalogowa MC68000** (Motorola, 1983). Procesor Amigi 500, aż po czas wykonania każdej instrukcji.

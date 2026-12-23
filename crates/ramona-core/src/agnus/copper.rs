@@ -36,10 +36,10 @@
 //!   the next slot is the first one of the next line, because the one at
 //!   `$E2` belongs to the memory refresh.
 //!
-//!   The manual does not spell this out. It follows that a Copper that is
-//!   busy over the end of line 255 can go on with a WAIT for a line beyond
-//!   it: that WAIT is not compared with the end of line 255, which is above
-//!   every position.
+//!   UNDOCUMENTED: the manual does not spell this out. It follows that a
+//!   Copper that is busy over the end of line 255 can go on with a WAIT for a
+//!   line beyond it: that WAIT is not compared with the end of line 255, which
+//!   is above every position.
 //!
 //! So a MOVE or a SKIP that begins in slot `h` has its second word in slot
 //! `h + 2`, and the next instruction begins in slot `h + 4`. A WAIT whose

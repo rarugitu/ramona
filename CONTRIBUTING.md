@@ -51,7 +51,7 @@ A **GPL project**, in this policy, is an emulator or a hardware re-implementatio
    - Measurements on real machines.
    - Results of test programs.
 6. **Do not run GPL emulators for comparison.** Nobody working on Ramona runs a GPL emulator to compare pictures, sound or test results: neither people nor AI, and not even outside the repository as a black box. Test data produced with such an emulator is not used. The owner decided this: it is decision D36 in the [PRD](docs/PRD.md#15-decision-log). Compare against real machines, recordings of them, and the allowed sources.
-7. **Record where knowledge came from.** When you implement hardware behaviour that is not obvious, note the source next to it: the document and section, the test, or the measurement.
+7. **Record where knowledge came from.** When you implement hardware behaviour that is not obvious, note the source next to it: the document and section, the test, or the measurement. What no allowed source settles is marked `UNDOCUMENTED:`, with the choice that was made.
 
 Ordinary development tools that happen to be GPL-licensed, such as Git or a compiler, are not affected: their code does not enter the repository or the app.
 
@@ -77,9 +77,9 @@ Third-party code may be added only when all of these hold:
 
 - It is under a permissive licence: MIT, BSD, Apache-2.0, ISC, zlib or similar.
 - It serves a generic purpose such as compression, hashing, WebAssembly bindings, user interface or testing. It never emulates Amiga hardware.
-- It is listed with its licence in the project's third-party notices.
+- If any of it ends up in the app, it is listed with its licence in the third-party notices of the app ([web/docs/notices.md](web/docs/notices.md)). Tools that only build or test the app are not in the notices: they are listed with their licences in [web/package-lock.json](web/package-lock.json).
 
-An automated licence check in continuous integration is part of the first milestone. Until it exists, reviewers check by hand.
+Continuous integration checks the licence of every Rust crate (`cargo deny`, [deny.toml](deny.toml)) and of every npm package in the lockfile ([tools/check_npm_licences.py](tools/check_npm_licences.py)). A licence that is not on their lists fails the build. A version is deployed only from a commit that has passed.
 
 ### What you confirm with every contribution
 

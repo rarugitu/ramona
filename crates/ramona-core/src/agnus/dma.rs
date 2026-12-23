@@ -229,8 +229,12 @@ impl LineSettings {
     /// its effect, and a register written after that counts from the next
     /// line on. A new limit that lies behind the beam is not met any more in
     /// this line: a start there starts nothing, and a stop there leaves the
-    /// end to the hardware stop. No plane moves on when the limits, and then
-    /// the number of planes, are written after the fetch of a line has ended.
+    /// end to the hardware stop.
+    ///
+    /// UNDOCUMENTED: that a limit has no effect on the line it is written in
+    /// once the beam has passed it. So no plane moves on when the limits, and
+    /// then the number of planes, are written after the fetch of a line has
+    /// ended.
     ///
     /// UNDOCUMENTED: whether a fetch can start twice in a line. Here it
     /// cannot.

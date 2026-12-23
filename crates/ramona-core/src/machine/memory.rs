@@ -55,8 +55,8 @@
 //!   the processor's A5 to A2, so its 16 registers repeat every 64 bytes.
 //! - **ROM.** Appendix D has the 256 KB ROM of the A500 at `$FC0000` and the
 //!   512 KB ROM of later machines at `$F80000`. A 256 KB image is also put
-//!   at `$F80000` here. That is the owner's specification for this machine,
-//!   not a statement of the manual.
+//!   at `$F80000` here. UNDOCUMENTED: no manual says so. It is how the owner
+//!   specified this machine.
 //! - **Overlay.** "When the Amiga is turned on or externally reset ... an
 //!   additional copy of the system ROM responds starting at memory location
 //!   $00000000. The system RAM that would normally be located at this
