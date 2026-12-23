@@ -12,7 +12,9 @@ use crate::clock::Clock;
 use crate::denise::{self, Denise, VerticalState};
 use crate::floppy::{DiskController, DiskDma, DriveKind};
 use crate::keyboard::{Keyboard, ResetStyle};
-use crate::paula::{AudioDmaRequest, AudioPointers, IrqSource, Paula, PotInput, PotPin};
+use crate::paula::{
+    AudioDmaRequest, AudioPointers, AudioState, IrqSource, Paula, PotInput, PotPin,
+};
 use crate::state::codec::{Writer, ensure};
 use crate::state::{ImageId, Sections, StateDisk, StateError, StateInfo, tag};
 
@@ -1009,6 +1011,23 @@ impl Board {
         } else {
             0
         };
+        // A request that Agnus took over just before the DMA was switched
+        // off has not been served. Once the channel is idle, nobody waits
+        // for its word any more: when the channel starts again, the word
+        // would be the one that "must be thrown away" (HRM chapter 5, "The
+        // Audio State Machine"), and the next word of the old waveform would
+        // be heard.
+        //
+        // UNDOCUMENTED: when Agnus forgets such a request. Here it does when
+        // the DMA is switched on for a channel that is idle. A channel that
+        // is still playing then goes on where it was, with the word it had
+        // asked for (same chapter: "it may stay on and thus continue from
+        // where it left off").
+        for (channel, request) in self.audio_requests.iter_mut().enumerate() {
+            if audio & 1 << channel != 0 && self.paula.audio_state(channel) == AudioState::Idle {
+                *request = None;
+            }
+        }
         self.paula.set_audio_dma(audio);
         self.disk.set_dmacon(dmacon);
     }

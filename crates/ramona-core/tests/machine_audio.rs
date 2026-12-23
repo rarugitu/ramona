@@ -5,7 +5,10 @@ mod common;
 mod machine_common;
 
 use ramona_core::machine::Machine;
+use ramona_core::paula::AudioState;
 
+use common::Ea;
+use common::asm::{jmp, lea};
 use machine_common::{Asm, CIAA, a500_with, poke_words, reg, run_to};
 
 /// Colour clocks per second of a PAL machine.
@@ -248,4 +251,59 @@ fn the_filter_bit_follows_the_power_light() {
     assert!(machine.power_led() && machine.audio_filter());
     run_to(&mut machine, end, 10);
     assert!(!machine.power_led() && !machine.audio_filter());
+}
+
+/// A note that starts after another one begins with its own first word,
+/// wherever in the raster line the DMA of the old note was switched off.
+#[test]
+fn a_new_note_begins_with_its_own_waveform() {
+    let mut asm = Asm::new();
+    asm.boot();
+    asm.custom_l(reg::AUD0LCH, 0x3000);
+    asm.custom(reg::AUD0LEN, 32);
+    asm.custom(reg::AUD0PER, 150);
+    asm.custom(reg::AUD0VOL, 64);
+    asm.custom(reg::DMACON, 0x8201);
+    // Two loops that the host ends by changing the address register.
+    asm.put(lea(Ea::PcDisp(2), 0));
+    let playing = asm.here();
+    asm.put(jmp(Ea::Ind(0)));
+    let off = asm.here();
+    asm.custom(reg::DMACON, 0x0001);
+    asm.put(lea(Ea::PcDisp(2), 0));
+    let silent = asm.here();
+    asm.put(jmp(Ea::Ind(0)));
+    let on = asm.here();
+    asm.custom_l(reg::AUD0LCH, 0x4000);
+    asm.custom(reg::DMACON, 0x8201);
+    asm.halt();
+    let mut machine = a500_with(&asm);
+    // The old waveform has the samples 1 to 64, the new one only -1.
+    let old: Vec<u16> = (0..32).map(|n| (2 * n + 1) << 8 | (2 * n + 2)).collect();
+    poke_words(&mut machine, 0x3000, &old);
+    poke_words(&mut machine, 0x4000, &[0xFFFF; 32]);
+    run_to(&mut machine, playing, 100_000);
+    machine.run_frame();
+    for trial in 0..600 {
+        machine.step_instruction();
+        let mut machine = machine.clone();
+        let beam = machine.beam();
+        machine.cpu_mut().set_a(0, off);
+        run_to(&mut machine, silent, 10);
+        // The channel goes idle at the end of a word: the interrupt request
+        // of the old waveform is still there.
+        machine.run_clocks(2 * 2000);
+        assert_eq!(machine.paula().audio_state(0), AudioState::Idle);
+        let last = machine.paula().audio_sample(0);
+        machine.cpu_mut().set_a(0, on);
+        for _ in 0..200 {
+            machine.step_instruction();
+            let sample = machine.paula().audio_sample(0);
+            assert!(
+                sample == last || sample == -1,
+                "trial {trial}, off at {beam:?}: {sample} after {last}"
+            );
+        }
+        assert_eq!(machine.paula().audio_sample(0), -1);
+    }
 }
