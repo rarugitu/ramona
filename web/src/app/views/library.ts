@@ -646,7 +646,7 @@ function details(game: StoredGame, around: Surroundings): HTMLElement {
           if (file.ok) {
             download(file.name, file.data);
             noteExport(game.id);
-            say(texts.storage.exported(file.name, file.states, file.disks));
+            say(texts.storage.exported(file.name, file.states, file.disks, file.lost));
           } else say(file.reason === 'nothing' ? texts.storage.exportNothing : texts.storage.exportFailed(file.message));
         });
       },

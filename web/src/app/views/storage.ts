@@ -274,7 +274,7 @@ function savesPanel(): HTMLElement {
         // The user asked for it with this click: the only way user data leaves the device (DATA-3).
         download(file.name, file.data);
         noteExport(null);
-        result.textContent = t.exported(file.name, file.states, file.disks);
+        result.textContent = t.exported(file.name, file.states, file.disks, file.lost);
       } else if (file.reason === 'nothing') result.textContent = t.exportNothing;
       else fail(t.exportFailed(file.message));
     });

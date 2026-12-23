@@ -99,11 +99,13 @@ Nazwy folderów i plików są dla ludzi. Czytnik kieruje się spisem zawartości
 - Dyskietka rodzaju `image` ma `sha256` zaimportowanego obrazu dyskietki i może mieć `tracks`. Nigdy nie ma `adf`.
 - Dyskietka rodzaju `save-disk` ma `adf`, a `tracks` tylko dla ścieżek, których plik ADF nie może przechować. Jej `sha256` ma wartość `null`.
 - `foreign` ma wartość `true` dla dyskietki, która jest wymieniona tylko dlatego, że zapis stanu miał ją w stacji, choć należy ona do innej gry. Taka dyskietka nie ma w tej grze żadnej zawartości.
-- Stan ma `kind`: `slot`, `quick` lub `resume`. Gra ma najwyżej jeden `quick` i jeden `resume`. `stateVersion` to wersja formatu zapisu stanu, `preset` to maszyna, a `drives` to liczba jej stacji dyskietek.
+- Stan ma `kind`: `slot`, `quick` lub `resume`. Gra ma najwyżej jeden `quick`, jeden `resume`, 101 stanów i 64 dyskietki. `stateVersion` to wersja formatu zapisu stanu, `preset` to maszyna, a `drives` to liczba jej stacji dyskietek.
 - `rom` stanu wskazuje Kickstart: `sha1` to suma kontrolna, po której zna go biblioteka Ramony, a `crc32` i `len` to wartości zapisane w samym zapisie stanu.
 - `disks` stanu wymienia stacje, w których była dyskietka, każdą z `key` dyskietki tej samej gry oraz z CRC-32 i długością jej obrazu w postaci, w jakiej zapisał je zapis stanu.
 - `stamp` takiej dyskietki mówi w skrócie, które zmienione ścieżki Ramona przechowywała dla tej dyskietki w chwili zapisania stanu. Jest pustym tekstem, jeśli nie było żadnych, `null`, jeśli nie wiadomo, a w przeciwnym razie liczbą zmienionych ścieżek, dwukropkiem i CRC-32 w postaci 8 cyfr szesnastkowych. CRC-32 obejmuje zmienione ścieżki w kolejności rosnącej, każdą w całości: najpierw 8 bajtów, od których zaczyna się jej rekord w formie 1 lub 2 (patrz niżej), aż do liczby bajtów, a potem jej dane w formie 1 lub 2. Ścieżka, z której plik zawiera tylko zmienione sektory, jest najpierw uzupełniana z zaimportowanego obrazu. Jeśli znacznik jest równy znacznikowi tego, co jest przechowywane dla dyskietki w chwili wczytania stanu, wczytanie niczego na dyskietce nie zmienia i Ramona wczytuje bez pytania.
 - `keys` stanu to surowe kody klawiszy (od 0 do 127) klawiszy, które były wciśnięte na emulowanej klawiaturze w chwili zapisania stanu. Szybki zapis skrótem jest wykonywany przy wciśniętych klawiszach Control i Alt. Po wczytaniu Ramona zwalnia te z nich, których użytkownik nie trzyma.
+
+Większa gra jest na liście więcej niż raz, z tym samym tytułem i za każdym razem z dyskietkami, których potrzebują jej wymienione tam stany. Ten sam obraz dyskietki jest wtedy wymieniony za każdym razem, a jego zmienione ścieżki są przy pierwszym. Dyskietka na zapisy powtarza się w całości. Import przypisuje to wszystko do jednej gry.
 
 Import dopasowuje grę według sum kontrolnych SHA-256 jej obrazów dyskietek, nigdy według tytułu.
 
@@ -126,7 +128,7 @@ Potem jest jeden rekord na ścieżkę, w rosnącej kolejności ścieżek, każda
 | 2 | ścieżkę, od 0 do 159 |
 | 1 | formę: 1 dla całej ścieżki sektorów, 2 dla komórek bitowych, 3 dla zmienionych sektorów ścieżki |
 | 1 | zero |
-| 4 | forma 1: zero; forma 2: liczbę komórek bitowych, najwyżej 200 000; forma 3: które sektory następują, w postaci bitów: bit 0 dla pierwszego sektora ścieżki, aż do bitu 10 dla ostatniego |
+| 4 | forma 1: zero; forma 2: liczbę komórek bitowych, najwyżej 200 000, a zero dla ścieżki, która nie ma żadnej; forma 3: które sektory następują, w postaci bitów: bit 0 dla pierwszego sektora ścieżki, aż do bitu 10 dla ostatniego |
 | 4 | liczbę następujących bajtów |
 | … | dane |
 

@@ -47,6 +47,14 @@ export const MAX_GAMES = 5_000;
 export const MAX_DISKS = 64;
 /** The most states of one game: its slots, its quick save and its resume point. */
 export const MAX_STATES = MAX_SLOTS + 2;
+/** The most characters of a title, and of the name of a disk or a ROM. */
+export const MAX_NAME = 200;
+/** The most characters of the name of a state. */
+export const MAX_STATE_NAME = 120;
+/** The most characters of the version of an app and of the name of a machine. */
+export const MAX_SHORT_NAME = 40;
+/** What the stamp of a disk looks like (`changesStamp` in `saves-model.ts`). */
+export const STAMP = /^(\d{1,3}:[0-9a-f]{8})?$/;
 
 /** The most keys that can be down at once: a raw key code has seven bits. */
 export const MAX_KEYS_DOWN = 128;
@@ -216,7 +224,8 @@ export function decodeTracks(file: Uint8Array, name: string): TrackChange[] {
     if (form === FORM_SECTORS) {
       if (length !== TRACK_BYTES || about !== 0) refuse(`holds a track of sectors that does not have ${TRACK_BYTES} bytes`);
     } else if (form === FORM_BIT_CELLS) {
-      if (about === 0 || about > MAX_TRACK_BIT_CELLS) refuse('holds a track of a length no track has');
+      // None at all is a track, too: the core has it in a state, and what it has must come back.
+      if (about > MAX_TRACK_BIT_CELLS) refuse('holds a track of a length no track has');
       if (length !== Math.ceil(about / 8)) refuse('holds a track whose bit cells do not fill its bytes');
     } else if (form === FORM_CHANGED_SECTORS && version >= 2) {
       if (about > ALL_SECTORS) refuse('names a sector that no track has');
@@ -273,7 +282,10 @@ const README = [
 
 /**
  * Writes a file of saves. Disks and states are named in the archive after
- * their place, so that nothing in the file depends on a title.
+ * their place, so that nothing in the file depends on a title. The games have
+ * to be within the limits above: `saves-export.ts` sees to that.
+ *
+ * @throws ZipFormatError if there is more than one file can hold.
  */
 export function writeSavesFile(file: SavesFile, when: Date): Uint8Array<ArrayBuffer> {
   const entries: ZipEntry[] = [];
@@ -324,9 +336,11 @@ export function writeSavesFile(file: SavesFile, when: Date): Uint8Array<ArrayBuf
   });
   const manifest = { format: SAVES_FORMAT, version: SAVES_VERSION, app: file.appVersion, created: file.createdAt, games };
   const text = new TextEncoder();
+  const list = text.encode(`${JSON.stringify(manifest, null, 2)}\n`);
+  if (list.length > MAX_MANIFEST_BYTES) throw new ZipFormatError('The list of contents is longer than a file of saves can have.');
   return writeStoredZip(
     [
-      { name: MANIFEST_NAME, data: text.encode(`${JSON.stringify(manifest, null, 2)}\n`) },
+      { name: MANIFEST_NAME, data: list },
       { name: README_NAME, data: text.encode(README) },
       ...entries,
     ],
@@ -408,7 +422,7 @@ export function readSavesFile(bytes: Uint8Array): SavesFile {
     );
   }
 
-  const text = (record: Json, key: string, what: string, most = 200): string => {
+  const text = (record: Json, key: string, what: string, most = MAX_NAME): string => {
     const value = record[key];
     if (typeof value !== 'string' || value.length > most) return damaged(`${what} has no ${key}`);
     return value;
@@ -495,7 +509,7 @@ export function readSavesFile(bytes: Uint8Array): SavesFile {
         const key = text(disk, 'key', where, 20);
         if (!keys.has(key)) damaged(`${where} names a disk that its game does not list`);
         const stamp = disk['stamp'] === null || disk['stamp'] === undefined ? null : text(disk, 'stamp', where, 12);
-        if (stamp !== null && !/^(\d{1,3}:[0-9a-f]{8})?$/.test(stamp)) damaged(`${where} has a stamp that is none`);
+        if (stamp !== null && !STAMP.test(stamp)) damaged(`${where} has a stamp that is none`);
         return { drive, key, crc32: hex(disk, 'crc32', where, 8), len: whole(disk, 'len', where, 1, 0xffff_ffff), stamp };
       });
       const held: unknown = state['keys'];
@@ -509,11 +523,11 @@ export function readSavesFile(bytes: Uint8Array): SavesFile {
       if (picture !== null && !isPictureForFile(picture)) damaged(`the picture of ${where} is not a PNG file, or is larger than a picture can be`);
       return {
         kind,
-        name: text(state, 'name', where, 120),
+        name: text(state, 'name', where, MAX_STATE_NAME),
         createdAt: time(state, 'created', where),
         formatVersion: whole(state, 'stateVersion', where, 1, 0xffff_ffff),
-        appVersion: text(state, 'app', where, 40),
-        preset: text(state, 'preset', where, 40),
+        appVersion: text(state, 'app', where, MAX_SHORT_NAME),
+        preset: text(state, 'preset', where, MAX_SHORT_NAME),
         drives,
         rom: {
           sha1: hex(rom, 'sha1', `the ROM of ${where}`, 40),
@@ -536,5 +550,5 @@ export function readSavesFile(bytes: Uint8Array): SavesFile {
   for (const name of files.keys()) {
     if (!used.has(name)) damaged(`it holds the file ${name}, which its list of contents does not name`);
   }
-  return { appVersion: text(manifest, 'app', 'the file', 40), createdAt: time(manifest, 'created', 'the file'), games };
+  return { appVersion: text(manifest, 'app', 'the file', MAX_SHORT_NAME), createdAt: time(manifest, 'created', 'the file'), games };
 }

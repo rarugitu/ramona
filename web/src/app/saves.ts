@@ -77,7 +77,8 @@ import { changePlaySettings } from './play-settings.ts';
 import { drivesOf, sessionPart, type SessionSettings } from './session-settings.ts';
 import { parseRoute, routeHash } from './router.ts';
 import { giveKeyboardToMachine } from './session.ts';
-import { MAX_SAVES_FILE, readSavesFile, SavesFormatError, writeSavesFile, type SavedDisk, type SavedGame, type SavedState, type SavesFile } from './saves-file.ts';
+import { everythingToExport, gamesToExport, makeSavesFile, SavesTooLarge, type ExportContent } from './saves-export.ts';
+import { MAX_SAVES_FILE, readSavesFile, SavesFormatError, type SavedDisk, type SavedGame, type SavedState } from './saves-file.ts';
 import {
   adoptOwner,
   changesStamp,
@@ -93,6 +94,7 @@ import {
   settleWaiting,
   singleState,
   WAITING_OWNER,
+  waitingKey,
   willChangeDisk,
   type LibraryFacts,
   type StateDiskRef,
@@ -892,17 +894,11 @@ export interface SavesImportReport {
 }
 
 export type SavesExport =
-  | { ok: true; name: string; data: ArrayBuffer; states: number; disks: number }
+  /** `lost`: how many states could not be put in the file. */
+  | { ok: true; name: string; data: ArrayBuffer; states: number; disks: number; lost: number }
   /** There is nothing to export. */
   | { ok: false; reason: 'nothing' }
   | { ok: false; reason: 'failed'; message: string };
-
-/** A game as the export sees it: a game of the library, or saves that wait for one. */
-interface ExportGame {
-  title: string | null;
-  disks: Pick<GameDisk, 'id' | 'sha256' | 'name' | 'blank'>[];
-  states: StateRecord[];
-}
 
 /**
  * What was written to a disk, for a file of saves: of a disk of a game only
@@ -924,50 +920,6 @@ async function withWholeTracks(disk: SavedDisk): Promise<SavedDisk> {
   return image === null ? disk : { ...disk, tracks: completeChanges(image, disk.tracks) };
 }
 
-async function exportGame(game: ExportGame, from: SaveStore): Promise<SavedGame | null> {
-  const disks: SavedDisk[] = [];
-  const keys = new Map<string, string>();
-  for (const disk of game.disks) {
-    const key = `d${disks.length + 1}`;
-    keys.set(disk.id, key);
-    const blank = disk.blank === true;
-    disks.push({ key, name: disk.name, kind: blank ? 'save-disk' : 'image', sha256: blank ? null : disk.sha256, foreign: false, tracks: await tracksForFile(disk) });
-  }
-  const states: SavedState[] = [];
-  for (const record of game.states) {
-    const data = await from.data(record.id);
-    if (data === null) continue;
-    const stateDisks = record.disks.map((wanted) => {
-      let key = wanted.diskId === null ? undefined : keys.get(wanted.diskId);
-      // The same image in the game, if the very disk is gone; a disk of another game is listed as that.
-      key ??= disks.find((disk) => !disk.foreign && disk.kind === 'image' && !wanted.blank && disk.sha256 === wanted.sha256)?.key;
-      if (key === undefined) {
-        key = `f${disks.length + 1}`;
-        disks.push({ key, name: wanted.name, kind: wanted.blank ? 'save-disk' : 'image', sha256: wanted.blank ? null : wanted.sha256, foreign: true, tracks: [] });
-        if (wanted.diskId !== null) keys.set(wanted.diskId, key);
-      }
-      return { drive: wanted.drive, key, crc32: wanted.crc32, len: wanted.len, stamp: wanted.stamp };
-    });
-    states.push({
-      kind: record.kind,
-      name: record.name,
-      createdAt: record.createdAt,
-      formatVersion: record.formatVersion,
-      appVersion: record.appVersion,
-      preset: record.preset,
-      drives: record.drives,
-      rom: record.rom,
-      disks: stateDisks,
-      keys: record.keys,
-      data,
-      picture: record.picture ? await from.picture(record.id) : null,
-    });
-  }
-  // A game that has nothing of the user's making is left out.
-  const anything = states.length > 0 || disks.some((disk) => !disk.foreign && (disk.kind === 'save-disk' || disk.tracks.length > 0));
-  return anything ? { title: game.title, disks, states } : null;
-}
-
 /**
  * Makes the file of saves: of one game, or of everything (requirement
  * DATA-4). It holds no ROM and no imported disk image. Nothing leaves the
@@ -981,70 +933,32 @@ export async function exportSaves(gameId: string | null): Promise<SavesExport> {
     const from = need();
     // What the machine wrote until now belongs in the file.
     await flushDisks();
-    const all = games.get();
-    const records = stateRecords.get();
-    const sources: ExportGame[] = (gameId === null ? all : all.filter((game) => game.id === gameId)).map((game) => ({
-      title: game.title,
-      disks: game.disks,
-      states: orderStates(records, game.id),
-    }));
-    if (gameId === null) {
-      sources.push({ title: null, disks: [], states: orderStates(records, MACHINE_OWNER) });
-      // States whose game is gone from the library, and saves that wait for their game: each with the disks it names.
-      const inGames = new Set(all.flatMap((game) => game.disks.map((disk) => disk.id)));
-      const waiting = waitingSaves.get();
-      const groups = new Map<string, ExportGame>();
-      const group = (title: string | null, needs: readonly string[]): ExportGame => {
-        const key = JSON.stringify([title, [...needs].sort()]);
-        let found = groups.get(key);
-        if (found === undefined) {
-          found = { title, disks: needs.map((sha256, index) => ({ id: `image:${key}:${index}`, sha256, name: texts.saves.unnamedDisk(index + 1) })), states: [] };
-          groups.set(key, found);
-        }
-        return found;
-      };
-      for (const entry of waiting) {
-        const target = group(entry.title, entry.needs);
-        if (entry.kind === 'state') {
-          const record = records.find((candidate) => candidate.id === entry.stateId);
-          if (record !== undefined) target.states.push(record);
-        } else if (entry.diskId !== null) {
-          const at = entry.kind === 'changes' ? target.disks.findIndex((disk) => disk.sha256 === entry.sha256 && disk.id.startsWith('image:')) : -1;
-          const disk = { id: entry.diskId, sha256: entry.sha256 ?? '', name: entry.name, ...(entry.kind === 'save-disk' ? { blank: true } : {}) };
-          if (at >= 0) target.disks[at] = disk;
-          else target.disks.push(disk);
-        }
-      }
-      const known = new Set(waiting.flatMap((entry) => (entry.diskId === null ? [] : [entry.diskId])));
-      for (const summary of changeSets.get()) {
-        // What is left of a removed game's disks: named by the image alone.
-        if (inGames.has(summary.diskId) || known.has(summary.diskId)) continue;
-        group(null, [summary.sha256]).disks[0] = { id: summary.diskId, sha256: summary.sha256, name: texts.saves.unnamedDisk(1) };
-      }
-      const owners = new Set([...all.map((game) => game.id), MACHINE_OWNER]);
-      for (const record of records) {
-        if (owners.has(record.owner) || record.owner.startsWith(WAITING_OWNER)) continue;
-        group(null, record.disks.flatMap((disk) => (disk.blank ? [] : [disk.sha256]))).states.push(record);
-      }
-      sources.push(...groups.values());
-    }
-    const file: SavesFile = { appVersion: APP_VERSION, createdAt: new Date().toISOString(), games: [] };
-    for (const source of sources) {
-      const game = await exportGame(source, from);
-      if (game !== null) file.games.push(game);
-    }
-    if (file.games.length === 0) return { ok: false, reason: 'nothing' };
+    const states = stateRecords.get();
+    const sources =
+      gameId === null
+        ? everythingToExport({
+            games: games.get(),
+            states,
+            waiting: waitingSaves.get(),
+            changes: changeSets.get(),
+            blankSha256: (await blankImage()).disk.sha256,
+            unnamedDisk: texts.saves.unnamedDisk,
+          })
+        : gamesToExport({ games: games.get().filter((game) => game.id === gameId), states });
+    const content: ExportContent = { tracks: tracksForFile, data: (id) => from.data(id), picture: (id) => from.picture(id) };
     const now = new Date();
-    const data = writeSavesFile(file, now);
+    const made = await makeSavesFile(sources, content, APP_VERSION, now);
+    if (made.data === null) {
+      return made.lost === 0 ? { ok: false, reason: 'nothing' } : { ok: false, reason: 'failed', message: texts.saves.exportLost(made.lost) };
+    }
     const day = now.toISOString().slice(0, 10);
     const title = gameId === null ? null : (gameById(gameId)?.title ?? null);
-    const states = file.games.reduce((sum, game) => sum + game.states.length, 0);
-    const disks = file.games.reduce((sum, game) => sum + game.disks.filter((disk) => !disk.foreign && (disk.kind === 'save-disk' || disk.tracks.length > 0)).length, 0);
-    log('info', `Saves were exported: ${file.games.length} games, ${states} states, ${disks} disks, ${data.length} bytes.`);
-    return { ok: true, name: texts.saves.fileName(title, day), data: data.buffer, states, disks };
+    log('info', `Saves were exported: ${made.games} games, ${made.states} states, ${made.disks} disks, ${made.data.length} bytes; ${made.lost} states left out.`);
+    return { ok: true, name: texts.saves.fileName(title, day), data: made.data.buffer, states: made.states, disks: made.disks, lost: made.lost };
   } catch (error) {
-    const message = describeError(error);
-    log('error', `Saves could not be exported: ${message}`);
+    const reason = describeError(error);
+    log('error', `Saves could not be exported: ${reason}`);
+    const message = error instanceof SavesTooLarge && gameId === null ? texts.saves.exportTooLarge : reason;
     return { ok: false, reason: 'failed', message };
   } finally {
     saveActivity.set('idle');
@@ -1095,6 +1009,11 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
 
     // What the disks hold once the games of the file before this one are stored: several can go to one game.
     const given = new Map<string, string>();
+    const waitingDisks = new Map<string, string>();
+    for (const entry of waitingSaves.get()) {
+      if (entry.kind === 'state' || entry.diskId === null) continue;
+      waitingDisks.set(waitingKey(entry.title, { kind: entry.kind === 'changes' ? 'image' : 'save-disk', sha256: entry.sha256, name: entry.name }, await currentStamp(entry.diskId)), entry.diskId);
+    }
 
     for (const found of parsed.games) {
       const incoming: SavedGame = { ...found, disks: await Promise.all(found.disks.map(withWholeTracks)) };
@@ -1117,6 +1036,7 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
         for (const disk of game.disks) stampsNow.set(disk.id, given.get(disk.id) ?? (await currentStamp(disk.id)));
       }
       const library: LibraryFacts = {
+        waiting: waitingDisks,
         games: [...allGames.map((game) => write.games.get(game.id) ?? game)],
         stamps: stampsNow,
         inDrives,
@@ -1126,7 +1046,7 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
       const placement = placeGame(shaped, library, newId, mark);
       for (const [diskId, stamp] of placement.stamps) given.set(diskId, stamp);
       const needs = gameImages(shaped);
-      if (placement.gameId === null && incoming.disks.length > 0) report.missingGames.push(incoming.title);
+      if (placement.gameId === null && incoming.disks.length > 0 && !report.missingGames.includes(incoming.title)) report.missingGames.push(incoming.title);
 
       incoming.disks.forEach((disk, index) => {
         const placed = placement.disks[index];
@@ -1141,6 +1061,7 @@ export async function importSaves(file: File): Promise<SavesImportReport> {
           report.disks.added += 1;
         } else if (placed.outcome === 'waiting') {
           report.disks.waiting += 1;
+          waitingDisks.set(waitingKey(incoming.title, disk, changesStamp(disk.tracks)), placed.diskId);
           write.waiting.push({
             id: newId(),
             importedAt: now,

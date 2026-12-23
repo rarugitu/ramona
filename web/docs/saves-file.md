@@ -99,11 +99,13 @@ The names of folders and files are for people. A reader goes by the list of cont
 - A disk of the kind `image` has the `sha256` of the imported disk image and may have `tracks`. It never has an `adf`.
 - A disk of the kind `save-disk` has an `adf`, and `tracks` only for tracks that an ADF file cannot hold. Its `sha256` is `null`.
 - `foreign` is `true` for a disk that is listed only because a save state had it in a drive although it belongs to another game. Such a disk has no content in this game.
-- A state has a `kind`: `slot`, `quick` or `resume`. A game has at most one `quick` and one `resume`. `stateVersion` is the version of the save state format, `preset` the machine, `drives` the number of its disk drives.
+- A state has a `kind`: `slot`, `quick` or `resume`. A game has at most one `quick` and one `resume`, 101 states and 64 disks. `stateVersion` is the version of the save state format, `preset` the machine, `drives` the number of its disk drives.
 - The `rom` of a state names the Kickstart: `sha1` is the checksum Ramona's library knows it by, `crc32` and `len` are what the save state itself records.
 - The `disks` of a state list the drives that held a disk, each with the `key` of a disk of the same game and the CRC-32 and length of its image as the save state records them.
 - The `stamp` of such a disk says in short which changed tracks Ramona had stored for the disk when the state was saved. It is the empty text if there were none, `null` if that is not known, and otherwise the number of changed tracks, a colon, and a CRC-32 as 8 hexadecimal digits. The CRC-32 runs over the changed tracks in rising order, each whole: first the 8 bytes with which its record of form 1 or 2 begins (see below), up to the count of bytes, and then its data of form 1 or 2. A track of which the file holds only the changed sectors is made whole with the imported image first. If the stamp equals the stamp of what is stored for the disk when the state is loaded, the load changes nothing on the disk, and Ramona loads without asking.
 - The `keys` of a state are the raw key codes (0 to 127) of the keys that were held down on the emulated keyboard when the state was saved. A quick save by shortcut is made with Control and Alt held. After loading, Ramona lets go of those that the user does not hold.
+
+A game that is larger than that is in the list more than once, with the same title, and each time with the disks that its states there need. The same disk image is then named each time, and its changed tracks stand with the first. A save disk is repeated whole. An import puts all of it with the same game.
 
 Importing matches a game by the SHA-256 checksums of its disk images, never by its title.
 
@@ -126,7 +128,7 @@ Then one record per track, in rising order of track, each track at most once:
 | 2 | the track, 0 to 159 |
 | 1 | the form: 1 for a whole track of sectors, 2 for bit cells, 3 for the changed sectors of a track |
 | 1 | zero |
-| 4 | form 1: zero; form 2: how many bit cells there are, at most 200,000; form 3: which sectors follow, as bits: bit 0 for the first sector of the track, up to bit 10 for the last |
+| 4 | form 1: zero; form 2: how many bit cells there are, at most 200,000, and none for a track without any; form 3: which sectors follow, as bits: bit 0 for the first sector of the track, up to bit 10 for the last |
 | 4 | the number of bytes that follow |
 | … | the data |
 

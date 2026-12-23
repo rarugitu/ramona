@@ -761,8 +761,8 @@ export const en = {
     exportSaves: 'Export saves',
     exportSavesTip: 'Saves all save states and everything games wrote to their disks into one ZIP file, through the browser’s download. No ROM and no imported disk image goes into it.',
     exporting: 'Putting the file together…',
-    exported: (name: string, states: number, disks: number): string =>
-      `${name} was handed to the browser as a download: ${states === 1 ? '1 save state' : `${formatCount(states)} save states`} and what was written to ${disks === 1 ? '1 disk' : `${formatCount(disks)} disks`}.`,
+    exported: (name: string, states: number, disks: number, lost: number): string =>
+      `${name} was handed to the browser as a download: ${states === 1 ? '1 save state' : `${formatCount(states)} save states`} and what was written to ${disks === 1 ? '1 disk' : `${formatCount(disks)} disks`}.${lost === 0 ? '' : ` ${lost === 1 ? '1 save state is' : `${formatCount(lost)} save states are`} not in it: the browser’s storage does not have ${lost === 1 ? 'its' : 'their'} content any more.`}`,
     exportNothing: 'There is nothing to export: no save state is stored, and no machine has written to a disk.',
     exportFailed: (reason: string): string => `The file could not be made: ${reason}`,
     importSaves: 'Import saves…',
@@ -917,6 +917,8 @@ export const en = {
     lost: 'The emulation stopped before it answered.',
     busy: 'Another save or load is under way. Try again in a moment.',
     unknownDisk: (drive: number): string => `The disk in DF${drive} is not a disk of the library, so a state cannot name it.`,
+    exportTooLarge: 'All the saves together are too large for one file. Export the saves of each game by itself: the button is in the details of the game on the Library view.',
+    exportLost: (lost: number): string => `The browser’s storage does not have the content of ${lost === 1 ? 'the save state' : `the ${formatCount(lost)} save states`} any more.`,
     fileTooLarge: 'The file is larger than a file of saves can be. It was not read.',
     coreNotReady: 'The emulation core, which examines save states, is not loaded.',
 

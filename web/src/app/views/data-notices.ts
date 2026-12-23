@@ -70,7 +70,7 @@ export function exportReminder(): HTMLElement {
       }
       download(file.name, file.data);
       noteExport(null);
-      away(texts.storage.exported(file.name, file.states, file.disks));
+      away(texts.storage.exported(file.name, file.states, file.disks, file.lost));
     });
   });
   const later = button(

@@ -335,6 +335,13 @@ export interface LibraryFacts {
   inDrives: ReadonlySet<string>;
   /** The stored states, as far as matching needs them. */
   states: readonly Pick<StateRecord, 'id' | 'owner' | 'kind' | 'sha256'>[];
+  /** The disks that wait for their game, by {@link waitingKey}: their identities. A disk that waits already is not kept twice. */
+  waiting?: ReadonlyMap<string, string>;
+}
+
+/** What tells a disk that waits for its game from others: the title of the game, the disk, and the stamp of its tracks. */
+export function waitingKey(title: string | null, disk: Pick<IncomingDisk, 'kind' | 'sha256' | 'name'>, stamp: string): string {
+  return JSON.stringify([title, disk.kind === 'image' ? disk.sha256 : disk.name, disk.kind, stamp]);
 }
 
 /** Where an incoming disk ends up. */
@@ -439,6 +446,14 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
     diskIds.set(key, diskId);
   };
 
+  /** No game has the disk: it waits, unless the very same one waits already. */
+  const wait = (disk: IncomingDisk, stamp: string): DiskPlacement => {
+    const there = library.waiting?.get(waitingKey(incoming.title, disk, stamp));
+    const diskId = there ?? newId();
+    diskIds.set(disk.key, diskId);
+    return there === undefined ? { outcome: 'waiting', diskId } : { outcome: 'identical', diskId };
+  };
+
   const disks = incoming.disks.map((disk): DiskPlacement => {
     const stamp = changesStamp(disk.tracks);
     if (disk.foreign) {
@@ -451,10 +466,7 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
     if (disk.kind === 'image' && disk.sha256 !== null) {
       const sha256 = disk.sha256;
       if (game === null) {
-        if (stamp === '') return { outcome: 'nothing' };
-        const diskId = newId();
-        diskIds.set(disk.key, diskId);
-        return { outcome: 'waiting', diskId };
+        return stamp === '' ? { outcome: 'nothing' } : wait(disk, stamp);
       }
       const own = game.disks.filter((candidate) => candidate.blank !== true && candidate.sha256 === sha256);
       const same = own.filter((candidate) => stampOf(candidate) === stamp);
@@ -479,11 +491,7 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
       return { outcome: 'beside', diskId, sha256, name, gameId: game.id };
     }
     // A save disk: a blank disk of the game with what was written to it.
-    if (game === null) {
-      const diskId = newId();
-      diskIds.set(disk.key, diskId);
-      return { outcome: 'waiting', diskId };
-    }
+    if (game === null) return wait(disk, stamp);
     const blanks = game.disks.filter((candidate) => candidate.blank === true);
     const identical = free(blanks.filter((candidate) => stampOf(candidate) === stamp && (stamp !== '' || candidate.name === disk.name)));
     if (identical !== undefined) {
@@ -504,10 +512,12 @@ export function placeGame(incoming: IncomingGame, library: LibraryFacts, newId: 
   let hasQuick = own.some((state) => state.kind === 'quick');
   let hasResume = own.some((state) => state.kind === 'resume');
   const seen = new Set(own.map((state) => state.sha256));
+  // The same state waits already.
+  if (owner === null) for (const state of library.states) if (state.owner.startsWith(WAITING_OWNER)) seen.add(state.sha256);
   const states = incoming.states.map((state): StatePlacement => {
-    if (owner === null) return { outcome: 'waiting' };
     if (seen.has(state.sha256)) return { outcome: 'identical' };
     seen.add(state.sha256);
+    if (owner === null) return { outcome: 'waiting' };
     if (state.kind === 'quick') {
       if (hasQuick) return { outcome: 'beside', owner };
       hasQuick = true;

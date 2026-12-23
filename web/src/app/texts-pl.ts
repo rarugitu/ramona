@@ -836,8 +836,8 @@ export const pl: Texts = {
     exportSaves: 'Eksportuj zapisy',
     exportSavesTip: 'Zapisuje wszystkie zapisy stanu i wszystko, co gry zapisały na swoich dyskietkach, w jednym pliku ZIP przez pobieranie w przeglądarce. Nie trafia do niego żaden ROM ani żaden zaimportowany obraz dyskietki.',
     exporting: 'Tworzenie pliku…',
-    exported: (name: string, states: number, disks: number): string =>
-      `Plik ${name} został przekazany przeglądarce do pobrania: ${counted(states, 'zapis stanu', 'zapisy stanu', 'zapisów stanu')} i to, co zapisano na ${counted(disks, 'dyskietce', 'dyskietkach', 'dyskietkach')}.`,
+    exported: (name: string, states: number, disks: number, lost: number): string =>
+      `Plik ${name} został przekazany przeglądarce do pobrania: ${counted(states, 'zapis stanu', 'zapisy stanu', 'zapisów stanu')} i to, co zapisano na ${counted(disks, 'dyskietce', 'dyskietkach', 'dyskietkach')}.${lost === 0 ? '' : ` Brakuje w nim: ${counted(lost, 'zapis stanu', 'zapisy stanu', 'zapisów stanu')}. Pamięć przeglądarki nie ma już ich zawartości.`}`,
     exportNothing: 'Nie ma czego eksportować: nie ma żadnego zapisu stanu i żadna maszyna nie zapisała niczego na dyskietce.',
     exportFailed: (reason: string): string => `Nie udało się utworzyć pliku: ${reason}`,
     importSaves: 'Importuj zapisy…',
@@ -992,6 +992,8 @@ export const pl: Texts = {
     lost: 'Emulacja zatrzymała się, zanim odpowiedziała.',
     busy: 'Trwa inny zapis lub wczytywanie. Spróbuj ponownie za chwilę.',
     unknownDisk: (drive: number): string => `Dyskietka w DF${drive} nie pochodzi z biblioteki, więc zapis stanu nie może jej wskazać.`,
+    exportTooLarge: 'Wszystkie zapisy razem nie mieszczą się w jednym pliku. Wyeksportuj zapisy każdej gry osobno: przycisk jest w szczegółach gry w widoku „Biblioteka”.',
+    exportLost: (lost: number): string => `Pamięć przeglądarki nie ma już zawartości zapisów stanu, które miały trafić do pliku (${formatCountPl(lost)}).`,
     fileTooLarge: 'Plik jest większy, niż może być plik zapisów. Pliku nie przeczytano.',
     coreNotReady: 'Rdzeń emulacji, który sprawdza zapisy stanu, nie jest wczytany.',
 
