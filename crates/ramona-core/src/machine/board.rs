@@ -118,8 +118,17 @@ pub const fn cpu_can_use(h: u16, ec020: bool) -> bool {
 /// Agnus has for a raster line from this count of the line to the count
 /// before it in the next line: the vertical window and vertical blanking
 /// apply to whole picture lines, from horizontal blanking to horizontal
-/// blanking.
+/// blanking. A program can make the lines of the Enhanced Chip Set so short
+/// (HTOTAL) that they do not have this count: their picture lines start at
+/// count 0. Of fields that take less time than [`SHORTEST_FIELD_CCKS`], at
+/// most one in that time goes to the host.
 pub const PICTURE_LINE_START_H: u16 = super::video::TAIL_CCKS;
+
+/// How often fields of very short lines can end for the host, in colour
+/// clocks: the time of one ordinary line. Every field that ends costs the
+/// host a whole picture, and with HTOTAL and VTOTAL near 0 there would be one
+/// every few colour clocks.
+const SHORTEST_FIELD_CCKS: u64 = 227;
 
 /// For how long after a word has been read from a disk the machine counts
 /// as loading, in milliseconds of its own time. See
@@ -599,6 +608,26 @@ impl Board {
         }
         self.line = v;
         self.line_length = self.agnus.line_length();
+        if self.line_length <= PICTURE_LINE_START_H {
+            // ECS: HTOTAL makes the line so short that it does not have the
+            // count at which a picture line starts. The picture line starts
+            // with it then, so that such fields end as well.
+            let length = u64::from(self.line_length);
+            let waiting = self.field_end;
+            // In every period of `SHORTEST_FIELD_CCKS` one line begins
+            // within the first `length` colour clocks.
+            let too_soon = waiting.is_some_and(|(lines, ..)| {
+                u64::from(lines) * length < SHORTEST_FIELD_CCKS
+                    && self.ccks % SHORTEST_FIELD_CCKS >= length
+            });
+            if too_soon {
+                self.field_end = None;
+            }
+            self.picture_line_start();
+            if too_soon {
+                self.field_end = waiting;
+            }
+        }
         // CIA-B TOD: "Horizontal sync event counter" (Appendix F).
         //
         // UNDOCUMENTED: where in the line the edge of the sync pulse is.

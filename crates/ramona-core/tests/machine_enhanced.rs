@@ -365,6 +365,52 @@ fn a_31_khz_mode_delivers_fields_that_the_buffer_holds_in_part() {
     assert!((0..FRAME_WIDTH).all(|x| pixel(&machine, x, 0) == 0));
 }
 
+/// Lines that end before the count at which a picture line usually starts
+/// (`$0E`) make fields all the same.
+#[test]
+fn fields_end_however_short_the_lines_are() {
+    for htotal in [0, 1, 7, 12, 13, 14, 15] {
+        let mut machine = plus(|asm| {
+            asm.custom(HTOTAL, htotal);
+            asm.custom(VTOTAL, 311);
+            asm.custom(BEAMCON0, HARDDIS | VARBEAMEN);
+        });
+        assert!(machine.run_frame(), "HTOTAL {htotal}");
+        for _ in 0..5 {
+            let (start, fields) = (machine.clock(), machine.frames());
+            assert!(machine.run_frame(), "HTOTAL {htotal}");
+            assert_eq!(machine.frames(), fields + 1);
+            let field = 312 * (u64::from(htotal) + 1) * 2;
+            let ran = machine.clock() - start;
+            assert!(ran.abs_diff(field) < 40, "HTOTAL {htotal}: {ran}");
+        }
+    }
+}
+
+/// Fields of a few colour clocks do not each give the host a picture: that
+/// would take it more time than it has.
+#[test]
+fn tiny_fields_do_not_flood_the_host_with_pictures() {
+    for (htotal, vtotal) in [(0, 0), (3, 1), (13, 0), (13, 15), (13, 16)] {
+        let mut machine = plus(|asm| {
+            asm.custom(HTOTAL, htotal);
+            asm.custom(VTOTAL, vtotal);
+            asm.custom(BEAMCON0, HARDDIS | VARBEAMEN);
+        });
+        machine.run_frame();
+        let (start, fields) = (machine.colour_clocks(), machine.frames());
+        machine.run_clocks(40_000);
+        let time = machine.colour_clocks() - start;
+        let fields = machine.frames() - fields;
+        let field = (u64::from(vtotal) + 1) * (u64::from(htotal) + 1);
+        let expected = time / field.max(227);
+        assert!(
+            fields.abs_diff(expected) <= 2,
+            "HTOTAL {htotal}, VTOTAL {vtotal}: {fields} and not {expected}"
+        );
+    }
+}
+
 #[test]
 fn totals_out_of_any_range_do_no_harm() {
     for (htotal, vtotal) in [(0, 0), (0, 2047), (5, 3), (13, 0), (14, 1), (255, 2047)] {
