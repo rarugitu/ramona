@@ -1,7 +1,7 @@
 //! Tests of the gzip reader.
 
 use super::vectors::{GZIP_NAMED, GZIP_PLAIN, TEXT_SHORT, text_long};
-use crate::gzip::{GzipError, gunzip, is_gzip};
+use crate::gzip::{GzipError, MAX_MEMBERS, gunzip, is_gzip};
 use crate::inflate::InflateError;
 use crate::testutil::{
     BitWriter, GzipOptions, Random, Token, deflate_dynamic, deflate_fixed, deflate_stored,
@@ -278,4 +278,19 @@ fn a_gzip_bomb_stops_at_the_limit() {
     file.extend_from_slice(&[0; 8]);
     assert!(file.len() < 450_000);
     assert_eq!(gunzip(&file, 4 * 1024 * 1024), Err(GzipError::TooLarge));
+}
+
+#[test]
+fn a_file_of_too_many_members_is_refused() {
+    let mut file = gzip(b"data");
+    for _ in 1..MAX_MEMBERS {
+        file.extend_from_slice(&gzip(b""));
+    }
+    let unpacked = gunzip(&file, 4).unwrap();
+    assert_eq!(
+        (unpacked.data.as_slice(), unpacked.members),
+        (&b"data"[..], MAX_MEMBERS)
+    );
+    file.extend_from_slice(&gzip(b""));
+    assert_eq!(gunzip(&file, 4), Err(GzipError::TooManyMembers));
 }

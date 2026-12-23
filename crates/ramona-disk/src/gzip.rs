@@ -27,6 +27,11 @@ const FIXED_HEADER_SIZE: usize = 10;
 /// The trailer of a member: CRC-32 and size of the uncompressed data.
 const TRAILER_SIZE: usize = 8;
 
+/// The most members that a file may have. Almost every file has one. Packers
+/// that work on several parts at once make one for each part of 64 KB or
+/// more, which gives a disk image about fourteen.
+pub const MAX_MEMBERS: usize = 64;
+
 /// Why a gzip file could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GzipError {
@@ -48,6 +53,8 @@ pub enum GzipError {
     Size,
     /// The decompressed data would be larger than the caller allows.
     TooLarge,
+    /// The file has more than [`MAX_MEMBERS`] members.
+    TooManyMembers,
 }
 
 impl fmt::Display for GzipError {
@@ -67,6 +74,7 @@ impl fmt::Display for GzipError {
             GzipError::Checksum => f.write_str("the decompressed data fails its checksum"),
             GzipError::Size => f.write_str("the decompressed data has the wrong size"),
             GzipError::TooLarge => f.write_str("the decompressed data is larger than allowed"),
+            GzipError::TooManyMembers => f.write_str("the gzip file has too many parts"),
         }
     }
 }
@@ -98,7 +106,9 @@ pub fn is_gzip(data: &[u8]) -> bool {
 ///
 /// The decompressed data may be up to `max_output` bytes long in total; a
 /// file that would give more is refused with [`GzipError::TooLarge`]. The
-/// CRC-32 and the size in the trailer of every member are verified.
+/// CRC-32 and the size in the trailer of every member are verified. A file
+/// of more than [`MAX_MEMBERS`] members is refused: a member may be empty, so
+/// their number would not be limited by `max_output`.
 pub fn gunzip(input: &[u8], max_output: usize) -> Result<Gunzipped, GzipError> {
     if !is_gzip(input) {
         return Err(GzipError::NotGzip);
@@ -110,6 +120,9 @@ pub fn gunzip(input: &[u8], max_output: usize) -> Result<Gunzipped, GzipError> {
     // A file is a series of members (section 2.2). What follows the last
     // member without being one, such as padding, is left alone.
     while is_gzip(rest) {
+        if members == MAX_MEMBERS {
+            return Err(GzipError::TooManyMembers);
+        }
         let member = read_member(rest, max_output - data.len())?;
         if members == 0 {
             // The first member decides the name, and its data is taken over

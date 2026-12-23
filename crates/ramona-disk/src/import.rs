@@ -19,6 +19,10 @@ const DMS_SIGNATURE: &[u8; 4] = b"DMS!";
 /// How many bytes are enough to recognise a file by its signature.
 const SIGNATURE_SIZE: usize = 4;
 
+/// What each further member of a gzip file counts as decompressed in vain. A
+/// member costs work even if it is empty.
+const WASTE_PER_MEMBER: usize = 64 * 1024;
+
 /// The limits that the import keeps to, whatever a file claims about itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -333,7 +337,9 @@ pub fn inspect(file_name: &str, data: &[u8]) -> ImportReport {
 /// refused, and no more than [`Limits::max_total_size`] bytes of disk images
 /// are returned. Inside an archive only files that can be disk images are
 /// decompressed in full; of the others only the first bytes are looked at.
-/// The work spent on files that turn out to be damaged is limited as well:
+/// The work spent on files that turn out to be damaged is limited as well,
+/// also if they hold next to nothing (see [`gunzip`] and
+/// [`InflateError::TooManyBlocks`](crate::inflate::InflateError::TooManyBlocks)):
 /// once more than [`Limits::max_total_size`] bytes were decompressed in
 /// vain, the rest of the archive is left out. Checksums of gzip files and of
 /// the archive members that are read are verified.
@@ -549,6 +555,7 @@ impl Import<'_> {
             match gunzip(&data, self.limits.max_image_size) {
                 Ok(unpacked) => {
                     let images = self.report.images.len();
+                    self.waste((unpacked.members - 1) * WASTE_PER_MEMBER);
                     self.unpacked(name, unpacked.data, Packing::Zip);
                     if self.report.images.len() == images {
                         // Reading the member was for nothing too. Members

@@ -5,7 +5,8 @@ use super::vectors::{
     TEXT_SHORT, text_long,
 };
 use crate::inflate::{
-    CODE_LENGTH_ORDER, DISTANCE_BASE, DISTANCE_EXTRA_BITS, InflateError, inflate, inflate_prefix,
+    CODE_LENGTH_ORDER, DISTANCE_BASE, DISTANCE_EXTRA_BITS, FREE_BLOCKS, InflateError, inflate,
+    inflate_prefix,
 };
 use crate::testutil::{
     BitWriter, Random, Token, deflate_dynamic, deflate_fixed, deflate_stored, dynamic_block,
@@ -741,4 +742,31 @@ fn random_bytes_never_panic() {
     }
     // Nearly all random input is invalid; the count shows the loop did work.
     assert!(failures > 10_000);
+}
+
+#[test]
+fn a_stream_of_far_more_blocks_than_its_output_needs_is_refused() {
+    let stream = |empty: usize, data: &[u8]| {
+        let mut writer = BitWriter::new();
+        for _ in 0..empty {
+            fixed_block(&mut writer, &[], false);
+        }
+        fixed_block(&mut writer, &literal_tokens(data), true);
+        writer.finish()
+    };
+    assert_eq!(inflate_all(&stream(FREE_BLOCKS - 1, b"data")), b"data");
+    let many = stream(FREE_BLOCKS, b"data");
+    assert_eq!(inflate(&many, PLENTY), Err(InflateError::TooManyBlocks));
+    assert_eq!(inflate_prefix(&many, 4), Err(InflateError::TooManyBlocks));
+
+    // A packer that ends its blocks after each sector, with an empty block
+    // behind it, is read.
+    let sector = [0x5A; 512];
+    let mut writer = BitWriter::new();
+    for _ in 0..1760 {
+        stored_block(&mut writer, &sector, false);
+        stored_block(&mut writer, &[], false);
+    }
+    stored_block(&mut writer, &[], true);
+    assert_eq!(inflate_all(&writer.finish()).len(), 1760 * 512);
 }

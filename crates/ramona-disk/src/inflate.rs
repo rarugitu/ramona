@@ -6,6 +6,8 @@
 //!
 //! - it never produces more than the number of bytes the caller allows;
 //! - it never reserves memory on the word of a size found in the input;
+//! - it refuses a stream of far more blocks than its output needs, so that
+//!   the work follows the size of the output;
 //! - every malformed input ends in an [`InflateError`], never in a panic.
 
 use std::fmt;
@@ -32,6 +34,9 @@ pub enum InflateError {
     DistanceTooFar,
     /// The output would be larger than the caller allows.
     OutputTooLarge,
+    /// The stream has far more blocks than its output needs (see
+    /// [`FREE_BLOCKS`]).
+    TooManyBlocks,
 }
 
 impl fmt::Display for InflateError {
@@ -48,6 +53,7 @@ impl fmt::Display for InflateError {
                 "the compressed data refers to data before its own start"
             }
             InflateError::OutputTooLarge => "the decompressed data is larger than allowed",
+            InflateError::TooManyBlocks => "the compressed data is split into too many blocks",
         })
     }
 }
@@ -90,6 +96,17 @@ pub fn inflate_prefix(input: &[u8], len: usize) -> Result<Vec<u8>, InflateError>
     decoder.run()?;
     Ok(decoder.output)
 }
+
+/// How many blocks a stream may have whatever its output is, and how many
+/// bytes of output allow one block more.
+///
+/// The format sets no limit, and a block may be empty and take only ten bits.
+/// Each costs the decoder its code tables all the same, so a small file of
+/// empty blocks would keep it busy for a long time. Packers make blocks of
+/// thousands of bytes. One that ends its blocks early, twice for each sector
+/// of 512 bytes, still stays far within these numbers.
+pub(crate) const FREE_BLOCKS: usize = 64;
+pub(crate) const OUTPUT_PER_BLOCK: usize = 64;
 
 /// The longest Huffman code the format allows (section 3.2.7).
 const MAX_CODE_LENGTH: usize = 15;
@@ -330,7 +347,12 @@ impl<'a> Decoder<'a> {
         }
         // The codes of blocks of type 1 never change, so they are built once.
         let (fixed_literals, fixed_distances) = fixed_codes()?;
+        let mut blocks = 0;
         loop {
+            blocks += 1;
+            if blocks > FREE_BLOCKS + self.output.len() / OUTPUT_PER_BLOCK {
+                return Err(InflateError::TooManyBlocks);
+            }
             let is_final = self.input.bit()? == 1;
             let progress = match self.input.bits(2)? {
                 0 => self.stored_block()?,

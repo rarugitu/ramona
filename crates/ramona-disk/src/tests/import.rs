@@ -3,7 +3,7 @@
 use super::vectors::{GZIP_NAMED, GZIP_PLAIN, TEXT_SHORT, ZIP_SMALL, text_long};
 use crate::adf::{ADF_HD_SIZE, ADF_SIZE, SizeClass};
 use crate::amigados::disk_info;
-use crate::gzip::GzipError;
+use crate::gzip::{GzipError, MAX_MEMBERS};
 use crate::testutil::{
     BitWriter, GzipOptions, Random, Token, ZipFile, blank_disk, deflate_dynamic, deflate_stored,
     dos_disk, end_record_offset, fixed_block, gzip, gzip_member, random_disk, zip,
@@ -1016,4 +1016,40 @@ fn the_debug_form_of_an_image_leaves_out_its_data() {
     let text = format!("{:?}", report.images[0]);
     assert!(text.contains("901120 bytes"), "{text}");
     assert!(text.len() < 200, "{text}");
+}
+
+#[test]
+fn work_on_members_that_hold_nothing_is_limited() {
+    let given_up = SkipReason::TooLarge(Limit::TotalSize);
+    let archive_of = |payload: &[u8]| {
+        let files: Vec<ZipFile> = (0..200)
+            .map(|index| ZipFile::stored(&format!("{index}.gz"), payload))
+            .collect();
+        inspect("nothing.zip", &zip(&files))
+    };
+
+    // As many empty gzip members as are allowed: read, but each of them
+    // counts, so 128 MB are used up after a few dozen files.
+    let most = gzip(b"").repeat(MAX_MEMBERS);
+    let report = archive_of(&most);
+    let read = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason != given_up)
+        .count();
+    assert!((1..40).contains(&read), "{read} files were read");
+
+    // One more: refused, which counts too.
+    let more = gzip(b"").repeat(MAX_MEMBERS + 1);
+    let report = archive_of(&more);
+    let read = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason != given_up)
+        .count();
+    assert!((1..40).contains(&read), "{read} files were read");
+    assert_eq!(
+        report.skipped[0].reason,
+        SkipReason::Damaged(Damage::Gzip(GzipError::TooManyMembers))
+    );
 }
