@@ -427,16 +427,18 @@ type Files = Map<string, Uint8Array>;
 async function buildApp(version: string, core: Uint8Array, guide: ByLanguage<Guide>, savesFormat: ByLanguage<HelpPage>, pages: ByLanguage<HelpPages>, icon: Uint8Array): Promise<Files> {
   step('Building the app');
   // Files are named after their content. `index.html` names the script and
-  // the style sheet, and the script names the core, the emulation worker
+  // the style sheet, and the script names the core, the two workers
   // and the audio worklet: one `index.html` therefore pins down a complete
   // version, and a page can never run with files of two versions, even
   // while the site is being updated.
   const coreFile = hashedName('ramona-core', 'wasm', core);
   // Classic scripts, not modules: a worker and a worklet that are modules
-  // cannot be started in every browser the app supports. The page tells the
+  // cannot be started in every browser the app supports. The page tells a
   // worker where the core is, so the worker itself names no other file.
   const worker = await bundle('worker/emu-worker.ts', 'iife');
   const workerFile = hashedName('emu-worker', 'js', worker);
+  const inspector = await bundle('worker/inspect-worker.ts', 'iife');
+  const inspectorFile = hashedName('inspect-worker', 'js', inspector);
   const worklet = await bundle('worker/audio-worklet.ts', 'iife');
   const workletFile = hashedName('audio-worklet', 'js', worklet);
   const script = await bundle('app/main.ts', 'esm', {
@@ -444,6 +446,7 @@ async function buildApp(version: string, core: Uint8Array, guide: ByLanguage<Gui
       __APP_VERSION__: JSON.stringify(version),
       __CORE_FILE__: JSON.stringify(coreFile),
       __WORKER_FILE__: JSON.stringify(workerFile),
+      __INSPECT_WORKER_FILE__: JSON.stringify(inspectorFile),
       __WORKLET_FILE__: JSON.stringify(workletFile),
     },
     plugins: [guidePlugin(guide, savesFormat, pages)],
@@ -478,6 +481,7 @@ async function buildApp(version: string, core: Uint8Array, guide: ByLanguage<Gui
     [cssFile, css],
     [coreFile, core],
     [workerFile, worker],
+    [inspectorFile, inspector],
     [workletFile, worklet],
     [iconFile, icon],
     [manifestFile, text(webManifest)],

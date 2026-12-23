@@ -26,6 +26,7 @@ import { parseFormatAnswer, parseInspection } from '../core/disk-json.ts';
 import type { InsertReport } from '../core/machine-json.ts';
 import { applyChanges, decodeChanges, DISK_BYTES, DISK_TRACKS, diffImages, encodeChanges, sortChanges, type TrackChange } from '../emu/disk-changes.ts';
 import { adfFileName } from '../shared/format.ts';
+import { endInspector, inspectFile } from './disk-inspector.ts';
 import { Observable } from './dom.ts';
 import {
   driveSlots,
@@ -355,7 +356,7 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
       continue;
     }
     try {
-      const { json, images, picture } = await core.core.inspectDisks(file.name, data);
+      const { json, images, picture } = await inspectFile(file.name, data);
       const inspection = parseInspection(json);
       for (const item of inspection.skipped) {
         // Something inside an archive is named with the archive.
@@ -383,6 +384,8 @@ async function importNow(files: readonly CandidateFile[], truncated: boolean, pr
       skip(file.name, 'failed', describeError(error));
     }
   }
+  // Its core has grown to the size of the largest file.
+  endInspector();
 
   // A disk whose game was removed while its changes were kept gets them back.
   const inUse = new Set(games.get().flatMap((game) => game.disks.map((disk) => disk.id)));

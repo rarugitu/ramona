@@ -44,10 +44,11 @@ test('with no network the machine still starts: its worker, the audio worklet an
   test.skip(!supported, `service workers are not available in ${browserName} as Playwright runs it`);
   await expect(page.locator('#offline-status')).toHaveText('Ready for offline use.');
 
-  // The stored copy holds the two scripts beside the app's own, named after their content.
+  // The stored copy holds the three scripts beside the app's own, named after their content.
   const manifest = ownSite.manifest();
   const paths = manifest.files.map((file) => file.path);
   expect(paths.filter((name) => /^emu-worker\.[0-9a-f]{10}\.js$/.test(name))).toHaveLength(1);
+  expect(paths.filter((name) => /^inspect-worker\.[0-9a-f]{10}\.js$/.test(name))).toHaveLength(1);
   expect(paths.filter((name) => /^audio-worklet\.[0-9a-f]{10}\.js$/.test(name))).toHaveLength(1);
   expect(paths.filter((name) => /^ramona-core\.[0-9a-f]{10}\.wasm$/.test(name))).toHaveLength(1);
 

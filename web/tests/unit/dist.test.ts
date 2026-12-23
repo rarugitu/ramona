@@ -111,7 +111,7 @@ test('the app names its files after their content', () => {
   // The worker that runs the machine and the audio worklet: named after
   // their content, named by the script, and part of the offline copy.
   const manifest = parseBuildManifest(JSON.parse(read('app/build-manifest.json')));
-  for (const pattern of [/^app\/emu-worker\.[0-9a-f]{10}\.js$/, /^app\/audio-worklet\.[0-9a-f]{10}\.js$/]) {
+  for (const pattern of [/^app\/emu-worker\.[0-9a-f]{10}\.js$/, /^app\/inspect-worker\.[0-9a-f]{10}\.js$/, /^app\/audio-worklet\.[0-9a-f]{10}\.js$/]) {
     const found = files.filter((file) => pattern.test(file));
     assert.equal(found.length, 1, String(pattern));
     const name = path.posix.basename(found[0] ?? '');
