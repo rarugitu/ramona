@@ -645,9 +645,10 @@ test('sound: the audio worklet receives the machine’s samples', async ({ page,
 });
 
 test('when the core stops, the page says why and the machine can be started again', async ({ page, installHooks, coreFacts }) => {
-  // The test keeps hold of the workers the page starts, to be able to send
-  // one the message that makes the core stop on purpose. Nothing in the
-  // interface can send it.
+  // The test keeps hold of the workers the page starts for the machine, to
+  // be able to send one the message that makes the core stop on purpose.
+  // Nothing in the interface can send it. The worker that reads imported
+  // files is another one, and ends with the import.
   await page.addInitScript(() => {
     const started: Worker[] = [];
     (window as Window & { __startedWorkers?: Worker[] }).__startedWorkers = started;
@@ -655,7 +656,7 @@ test('when the core stops, the page says why and the machine can be started agai
     window.Worker = class extends Original {
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
-        started.push(this);
+        if (String(url).includes('emu-worker')) started.push(this);
       }
     };
   });
