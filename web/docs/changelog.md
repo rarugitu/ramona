@@ -2,6 +2,23 @@
 
 Versions before 1.0 are previews: expect things that do not work, and save states that a later version cannot load.
 
+## Version 0.1.1
+
+Corrections, most of them for saves and for the library.
+
+- An exported file of saves can always be imported again. If something cannot be put in the file, Ramona says so.
+- Two disks of a file of saves no longer end up on one disk of the library.
+- If you remove a game and keep its saves, the disks it saved on come back with it when you import it again. The "Storage" view lists them until then. This holds for games removed from this version on.
+- Ramona can be open in two tabs: they no longer overwrite each other's library.
+- "Undo load" works only in the game the load was in, and no longer replaces the machine of another one.
+- When there is too little memory for a file, the machine goes on and only the file is refused.
+- On the first visit, "Ready for offline use" is true for the page that is open, too.
+- AltGr types characters instead of opening the overlay or saving.
+- Disk images with names in the old character set of ZIP archives show them correctly, and damaged or hostile archives no longer hold up the page.
+- Keys, joysticks and buttons that are held stay held when the machine is turned off and on.
+- The Amiga itself: notes begin without a small click, the right edge of an NTSC picture is even, very short raster lines no longer stop the picture, and two errors of the Amiga 1200's processor are gone.
+- A disk image saved while the disk is in the drive no longer has sectors that a game has replaced by a format of its own.
+
 ## Version 0.1.0
 
 The first public preview. Only a few games have been tried on it so far.

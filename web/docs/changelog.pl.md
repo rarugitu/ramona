@@ -2,6 +2,23 @@
 
 Wersje przed 1.0 są wersjami zapoznawczymi: spodziewaj się rzeczy, które nie działają, oraz zapisów stanu, których późniejsza wersja nie wczyta.
 
+## Wersja 0.1.1
+
+Poprawki, w większości dotyczące zapisów i biblioteki.
+
+- Wyeksportowany plik zapisów zawsze da się z powrotem zaimportować. Jeśli czegoś nie można umieścić w pliku, Ramona o tym mówi.
+- Dwie dyskietki z pliku zapisów nie trafiają już na jedną dyskietkę w bibliotece.
+- Jeśli usuniesz grę i zachowasz jej zapisy, dyskietki, na których zapisywała, wrócą razem z nią, gdy zaimportujesz ją ponownie. Do tego czasu pokazuje je widok „Dane”. Dotyczy to gier usuniętych od tej wersji.
+- Ramona może być otwarta w dwóch kartach: nie nadpisują już sobie nawzajem biblioteki.
+- „Cofnij wczytanie” działa tylko w grze, w której wczytano zapis, i nie zastępuje już maszyny innej gry.
+- Gdy na plik brakuje pamięci, maszyna działa dalej, a odrzucany jest tylko plik.
+- Przy pierwszej wizycie „Gotowe do pracy offline” dotyczy także otwartej strony.
+- AltGr wpisuje znaki, zamiast otwierać nakładkę albo zapisywać stan.
+- Obrazy dyskietek o nazwach w starym zestawie znaków archiwów ZIP mają poprawne nazwy, a uszkodzone lub wrogie archiwa nie zatrzymują już strony.
+- Przytrzymane klawisze, joysticki i przyciski pozostają wciśnięte po wyłączeniu i włączeniu maszyny.
+- Sama Amiga: dźwięki zaczynają się bez cichego trzasku, prawa krawędź obrazu NTSC jest równa, bardzo krótkie linie obrazu nie zatrzymują już obrazu, a dwa błędy procesora Amigi 1200 zniknęły.
+- Obraz dyskietki zapisany, gdy jest ona w stacji, nie zawiera już sektorów, które gra zastąpiła własnym formatem.
+
 ## Wersja 0.1.0
 
 Pierwsza publiczna wersja zapoznawcza. Wypróbowano na niej dopiero kilka gier.
