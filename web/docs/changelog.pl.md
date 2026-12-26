@@ -2,6 +2,10 @@
 
 Wersje przed 1.0 są wersjami zapoznawczymi: spodziewaj się rzeczy, które nie działają, oraz zapisów stanu, których późniejsza wersja nie wczyta.
 
+## Wersja 0.1.2
+
+W aplikacji nic się nie zmieniło. Ta wersja sprawdza, czy aktualizacja zachowuje Twoje ROM-y i gry.
+
 ## Wersja 0.1.1
 
 Poprawki, w większości dotyczące zapisów i biblioteki.

@@ -1,6 +1,6 @@
 {
   "name": "ramona-web",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The web shell of Ramona. The version shown in the app comes from the Cargo workspace, not from this file.",
   "private": true,
   "license": "MIT",

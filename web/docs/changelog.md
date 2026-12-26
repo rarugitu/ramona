@@ -2,6 +2,10 @@
 
 Versions before 1.0 are previews: expect things that do not work, and save states that a later version cannot load.
 
+## Version 0.1.2
+
+Nothing in the app has changed. This version checks that an update keeps your ROMs and games.
+
 ## Version 0.1.1
 
 Corrections, most of them for saves and for the library.
